@@ -288,3 +288,40 @@ describe('a new comment written in front of another', () => {
     expect(document.querySelector('.lens-comment-card.is-open')?.textContent).toContain('new one');
   });
 });
+
+describe('cards while someone types above them', () => {
+  it('keep their measured heights when their threads move, so they do not jump', () => {
+    // Every card measures 40px tall, once its observer reports
+    const observed: [Element, ResizeObserverCallback][] = [];
+    (globalThis as any).ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(el: Element) { observed.push([el, this.cb]); }
+      unobserve() {}
+      disconnect() {}
+    };
+    const report = () => act(() => {
+      for (const [el, cb] of observed.splice(0)) {
+        cb([{ target: el, contentRect: { height: 40 } } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+      }
+    });
+    const props = {
+      resolveAnchorY: () => 100,
+      getViewportRect: () => ({ top: 0, height: 800 }),
+      scrollSource: fakeScrollSource(),
+      onReply: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(),
+    };
+    const two = (shift: number) => [
+      thread({ key: String(100 + shift), root: msg({ id: 'a|1', body: 'first' }) }),
+      thread({ key: String(200 + shift), root: msg({ id: 'b|2', body: 'second' }), order: 2 }),
+    ];
+    const tops = () => ['first', 'second'].map((text) =>
+      parseFloat((screen.getByText(text).closest('[style*="top"]') as HTMLElement).style.top));
+
+    const { rerender } = render(<CommentsLayer threads={two(0)} {...props} />);
+    report();
+    const before = tops();
+    // A letter typed above both: every key moves, nothing is measured again yet
+    rerender(<CommentsLayer threads={two(1)} {...props} />);
+    expect(tops()).toEqual(before);
+  });
+});

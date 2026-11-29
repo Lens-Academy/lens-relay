@@ -1859,10 +1859,32 @@
 .cm-comment-badges .cm-comment-badge {
   vertical-align: 0;
 }
+/* A comment on highlighted text: its number, small and raised, just after
+   the highlight, without the speech bubble (the highlight marks it) */
+.cm-comment-badges.is-on-highlight {
+  vertical-align: 0.45em;
+}
+.cm-comment-badges.is-on-highlight .cm-comment-badge {
+  height: 15px;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 15px;
+  background-color: var(--lens-hover-bg);
+}
+.cm-comment-badges.is-on-highlight .cm-comment-badge::before {
+  content: none;
+}
+.cm-comment-badges.is-on-highlight .cm-comment-badge[data-comment-focused] {
+  background-color: #2563eb;
+}
 @media (min-width: 500px) {
-  .lens-page-area .cm-comment-badges {
+  .lens-page-area .cm-comment-badges:not(.is-on-highlight) {
     position: absolute;
-    right: -12px;
+    /* from just after the text, growing right into the margin, so a line's
+       second badge doesn't cover its text */
+    left: calc(100% - 22px);
     margin-top: 2px;
   }
 }

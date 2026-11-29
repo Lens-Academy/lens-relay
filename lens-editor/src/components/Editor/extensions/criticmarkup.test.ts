@@ -969,7 +969,7 @@ describe('CriticMarkup Extension', () => {
       expect(calls).toEqual([[doc.indexOf('{>>'), { fromText: true }]]);
     });
 
-    it('marks a comment on highlighted text by its highlight alone, and a comment on a point in the margin', () => {
+    it('numbers a comment on highlighted text just after its highlight, and a comment on a point in the margin', () => {
       const { view, cleanup: c } = createCriticMarkupEditor(
         'see {==this part==}{>>on the text<<}{>>a reply<<} and here{>>on a point<<} end',
         0
@@ -977,9 +977,12 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       const badges = [...view.contentDOM.querySelectorAll('.cm-comment-badge')];
-      expect(badges).toHaveLength(1);
-      expect(badges[0].parentElement?.classList.contains('cm-comment-badges')).toBe(true);
-      expect(badges[0].textContent).toBe('2');
+      expect(badges.map((b) => b.textContent)).toEqual(['1', '2']);
+      // The highlight's number sits right after it, in the text; the point's in the margin
+      expect(badges[0].parentElement?.classList.contains('is-on-highlight')).toBe(true);
+      expect(view.contentDOM.querySelector('.cm-line')?.textContent).toMatch(/this part==}1 and here2/);
+      expect(badges[1].parentElement?.classList.contains('cm-comment-badges')).toBe(true);
+      expect(badges[1].parentElement?.classList.contains('is-on-highlight')).toBe(false);
       expect(view.contentDOM.querySelector('.cm-comment-target')?.textContent).toBe('this part');
       // The comments' text stays hidden
       expect(view.contentDOM.textContent).not.toContain('on the text');
@@ -1012,10 +1015,10 @@ describe('CriticMarkup Extension', () => {
       const focused = () => [...view.contentDOM.querySelectorAll('[data-comment-focused]')].map((el) => el.textContent);
 
       view.dispatch({ effects: setFocusedComment.of(doc.indexOf('{>>on the text')) });
-      expect(focused()).toEqual(['this part']);
+      expect(focused()).toEqual(['this part', '1']);
       // Someone types before it: the editor redraws the line, still open
       view.dispatch({ changes: { from: 0, insert: 'You ' } });
-      expect(focused()).toEqual(['this part']);
+      expect(focused()).toEqual(['this part', '1']);
 
       view.dispatch({ effects: setFocusedComment.of(view.state.doc.toString().indexOf('{>>on a point')) });
       expect(focused()).toEqual(['2']);

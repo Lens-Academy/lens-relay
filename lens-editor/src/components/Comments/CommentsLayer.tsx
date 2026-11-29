@@ -93,6 +93,12 @@ export interface DraftComment {
 }
 
 /** Clamp a value to [0, 1]. */
+/** A card's key for its measured height: its root comment, which lasts through edits. */
+function heightKey(thread: ThreadView): string {
+  return `thread:${thread.root.id}`;
+}
+const DRAFT_HEIGHT_KEY = 'draft';
+
 function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x));
 }
@@ -246,12 +252,16 @@ export const CommentsLayer = forwardRef<CommentsLayerHandle, CommentsLayerProps>
     applyFocus(typeof created === 'string' ? created : key, true);
   };
 
-  const cardHeightsRef = useRef(new Map<ThreadKey, number>());
+  // Card heights by the card's lasting identity (heightKey), not by thread.key:
+  // the key is an offset that moves with every keystroke above the thread, so
+  // keyed by it every card above someone typing lost its height for a frame,
+  // was laid out at DEFAULT_CARD_HEIGHT and jumped (Luc, 29 Nov 2026).
+  const cardHeightsRef = useRef(new Map<string, number>());
   const [layoutTick, setLayoutTick] = useState(0);
 
-  const observersRef = useRef(new Map<ThreadKey, ResizeObserver>());
+  const observersRef = useRef(new Map<string, ResizeObserver>());
 
-  const attachObserver = (el: HTMLDivElement | null, key: ThreadKey) => {
+  const attachObserver = (el: HTMLDivElement | null, key: string) => {
     const existing = observersRef.current.get(key);
     if (existing) {
       existing.disconnect();
@@ -342,7 +352,7 @@ export const CommentsLayer = forwardRef<CommentsLayerHandle, CommentsLayerProps>
       items.push({
         key: thread.key,
         anchorY,
-        height: cardHeightsRef.current.get(thread.key) ?? DEFAULT_CARD_HEIGHT,
+        height: cardHeightsRef.current.get(heightKey(thread)) ?? DEFAULT_CARD_HEIGHT,
         weight,
       });
     }
@@ -353,7 +363,7 @@ export const CommentsLayer = forwardRef<CommentsLayerHandle, CommentsLayerProps>
       items.push({
         key: draft.key,
         anchorY,
-        height: cardHeightsRef.current.get(draft.key) ?? DEFAULT_CARD_HEIGHT,
+        height: cardHeightsRef.current.get(DRAFT_HEIGHT_KEY) ?? DEFAULT_CARD_HEIGHT,
         weight: Number.POSITIVE_INFINITY,
       });
       anyPositiveWeight = true;
@@ -493,7 +503,7 @@ export const CommentsLayer = forwardRef<CommentsLayerHandle, CommentsLayerProps>
           <div
             key={`draft:${draft.key}`}
             data-comment-draft=""
-            ref={(el) => attachObserver(el, draft.key)}
+            ref={(el) => attachObserver(el, DRAFT_HEIGHT_KEY)}
             style={{ position: 'absolute', top: Math.max(4, layoutY - layerTop), left: 4, right: 4, pointerEvents: 'auto', zIndex: 3 }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -544,7 +554,7 @@ export const CommentsLayer = forwardRef<CommentsLayerHandle, CommentsLayerProps>
             // and threw away a reply being written.
             key={thread.root.id}
             data-comment-thread={thread.key}
-            ref={(el) => attachObserver(el, thread.key)}
+            ref={(el) => attachObserver(el, heightKey(thread))}
             // Inset so a card can move left as Notion's do when hovered or open
             style={{
               position: 'absolute',

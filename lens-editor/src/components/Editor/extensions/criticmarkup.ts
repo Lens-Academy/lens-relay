@@ -149,19 +149,22 @@ function toSuperscript(n: number): string {
  * column, at its line, as Notion marks a block's comments (index.css). All of
  * a line's badges are one widget, side by side: drawn one each, they all took
  * the same place in the margin and only the last could be seen. A comment on
- * highlighted text has none, its highlight marks it.
+ * highlighted text gets its number in the text, just after the highlight
+ * (`onHighlight`), so each card's number can be found in the text (Luc, 29 Nov
+ * 2026).
  */
 class CommentBadgesWidget extends WidgetType {
   constructor(
     private badges: readonly { number: number; threadFrom: number }[],
     private focused: number | null,
+    private onHighlight = false,
   ) {
     super();
   }
 
   toDOM(): HTMLElement {
     const group = document.createElement('span');
-    group.className = 'cm-comment-badges';
+    group.className = this.onHighlight ? 'cm-comment-badges is-on-highlight' : 'cm-comment-badges';
     for (const { number, threadFrom } of this.badges) {
       const span = document.createElement('span');
       span.className = 'cm-comment-badge';
@@ -176,6 +179,7 @@ class CommentBadgesWidget extends WidgetType {
 
   eq(other: CommentBadgesWidget): boolean {
     return this.focused === other.focused
+      && this.onHighlight === other.onHighlight
       && this.badges.length === other.badges.length
       && this.badges.every((b, i) => b.number === other.badges[i].number && b.threadFrom === other.badges[i].threadFrom);
   }
@@ -444,6 +448,11 @@ function buildHiddenComments(state: EditorState): DecorationSet {
     const badge = onHighlight.has(range.from) ? undefined : commentBadgeMap.get(range.from);
     return badge?.isFirst ? badge : undefined;
   };
+  // A thread on highlighted text: its number just after the highlight
+  const highlightBadgeAt = (range: CriticMarkupRange) => {
+    const badge = onHighlight.has(range.from) ? commentBadgeMap.get(range.from) : undefined;
+    return badge?.isFirst ? badge : undefined;
+  };
   for (const range of ranges) {
     if (range.type !== 'comment') continue;
     const badge = badgeAt(range);
@@ -469,11 +478,19 @@ function buildHiddenComments(state: EditorState): DecorationSet {
     if (from >= to) continue;
     const badges = badgeAt(range) ? lineBadges.get(start.number) : undefined;
     if (badges) lineBadges.delete(start.number);
-    builder.add(from, to, Decoration.replace({
-      widget: badges
-        ? new CommentBadgesWidget(badges, badges.some((b) => b.threadFrom === focused) ? focused : null)
-        : undefined,
-    }));
+    const onText = highlightBadgeAt(range);
+    let widget: CommentBadgesWidget | undefined;
+    if (badges) {
+      widget = new CommentBadgesWidget(badges, badges.some((b) => b.threadFrom === focused) ? focused : null);
+    } else if (onText) {
+      const threadFrom = translateOffset(onText.threadFrom);
+      widget = new CommentBadgesWidget(
+        [{ number: onText.badgeNumber, threadFrom }],
+        threadFrom === focused ? focused : null,
+        true,
+      );
+    }
+    builder.add(from, to, Decoration.replace({ widget }));
     last = to;
   }
   return builder.finish();
