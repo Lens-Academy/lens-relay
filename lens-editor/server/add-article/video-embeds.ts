@@ -7,7 +7,7 @@ import { importVideo } from "../add-video/pipeline";
 /**
  * Resolve the `__lensvideo:<url>__` markers that extraction emits for video
  * embeds (see adapters/util.ts videoEmbedMarker) into the platform's canonical
- * `::video[[../video_transcripts/…]]` directive:
+ * `<clip>[[../video_transcripts/…]]</clip>` tag (once `::video[[…]]`):
  *
  *   - a video that already has a transcript document on the relay is linked;
  *   - a YouTube video without one is imported first (transcript document, no
@@ -47,6 +47,11 @@ export function transcriptWikilinkTarget(transcriptPath: string): string {
     .replace(/\.md$/, "");
 }
 
+/** The embed of a transcript's video, alone on its line. */
+function clipTag(transcriptPath: string): string {
+  return `<clip>[[${transcriptWikilinkTarget(transcriptPath)}]]</clip>`;
+}
+
 /** Prefer the canonical watch URL over an embed/player URL for plain links,
  * preserving a timestamp (`t`/`start`) when the source link carried one. */
 function displayUrl(raw: string): string {
@@ -76,10 +81,10 @@ function displayUrl(raw: string): string {
 }
 
 /** Whether the marker at `offset` stands alone on an unindented line — the
- * only position where a `::video` directive is valid and renders. Markers
+ * only position where a `<clip>` tag is valid and renders. Markers
  * inside footnote definitions, list items, or other indented/inline contexts
  * must degrade to a plain link: the platform only resolves own-line top-level
- * imports, and a directive inside a footnote would break its continuation. */
+ * imports, and a clip inside a footnote would break its continuation. */
 function isTopLevelMarker(body: string, offset: number, length: number): boolean {
   const lineStart = body.lastIndexOf("\n", offset - 1) + 1;
   const prefix = body.slice(lineStart, offset);
@@ -161,7 +166,7 @@ export async function resolveVideoEmbeds(
         resolutions.push({ url, outcome: "linked-existing", transcriptPath });
         replacementByUrl.set(
           url,
-          `::video[[${transcriptWikilinkTarget(transcriptPath)}]]`,
+          clipTag(transcriptPath),
         );
         return;
       }
@@ -185,7 +190,7 @@ export async function resolveVideoEmbeds(
         resolutions.push({ url, outcome: "imported", transcriptPath });
         replacementByUrl.set(
           url,
-          `::video[[${transcriptWikilinkTarget(transcriptPath)}]]`,
+          clipTag(transcriptPath),
         );
       } catch (err) {
         signal?.throwIfAborted();
@@ -199,7 +204,7 @@ export async function resolveVideoEmbeds(
 
   const resolved = bodies.map((body) =>
     body.replace(VIDEO_MARKER_RE, (whole, url: string, offset: number) => {
-      // A `::video` directive is only valid alone on an unindented line; any
+      // A `<clip>` tag is only valid alone on an unindented line; any
       // other occurrence (footnote definition, list item, inline) degrades to
       // a plain link even when the video was imported for a top-level embed.
       if (!isTopLevelMarker(body, offset, whole.length)) return `<${displayUrl(url)}>`;

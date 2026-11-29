@@ -5,14 +5,32 @@
  * Lens takes two things out of a lens file before it reads the markdown:
  * `%% ... %%` comments and CriticMarkup (`{++ ++}`, `{-- --}`, `{~~ ~~}`,
  * `{== ==}`, `{>> <<}`). It then reads `key::` lines and `#` lines as the
- * file's structure, and in the text `:::name` fences and `:name` directives.
+ * file's structure, and in the text its tags (`<callout>`, `<note>`, ...:
+ * shared/lens-tags.ts), `:::name` fences and `:name` directives, which the
+ * tags replace and Lens still reads.
  */
 
-/** Running text: `%%` would open a comment, and `10:30` holds the directive `:30`, which Lens would drop. */
+import { LENS_TAG_NAMES } from "../../../shared/lens-tags";
+
+/** `<` that starts one of Lens's tags, or its closing tag. Other HTML is left as written. */
+const LENS_TAG_START = new RegExp(`<(?=/?(?:${LENS_TAG_NAMES.join("|")})(?![\\w-]))`, "gi");
+
+/**
+ * Running text: `%%` would open a comment, `10:30` holds the directive `:30`,
+ * which Lens would drop, and `<note>` written as text would be a tag (`&lt;`
+ * shows the same `<`).
+ */
 export function escapeText(text: string): string {
   return text
     .split(/(https?:\/\/[^\s<>]*)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/%%/g, "\\%\\%").replace(/(?<!:):(?=[^\s\p{P}\p{S}])/gu, "\\:")))
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part
+            .replace(/%%/g, "\\%\\%")
+            .replace(/(?<!:):(?=[^\s\p{P}\p{S}])/gu, "\\:")
+            .replace(LENS_TAG_START, "&lt;"),
+    )
     .join("");
 }
 

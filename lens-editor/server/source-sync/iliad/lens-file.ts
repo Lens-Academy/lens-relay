@@ -6,7 +6,8 @@
  * a link to the video's transcript). Two things in a lens do not come from
  * the source and are carried from the old file into the new one:
  *
- *   - reading cards (`::card[[lens|title]]`, alone or inside a
+ *   - reading cards (`<card>[[lens|title]]</card>`, or `::card[[lens|title]]`
+ *     as they were written before Lens had tags, alone or inside a
  *     `:::require_x_optional_lenses{x=1}` list), which a person adds below
  *     the text that names the readings. A card whose reading is in a
  *     choice group of the module leaves the lens (course-files.ts);
@@ -14,6 +15,7 @@
  */
 
 import { yamlQuote } from "../../yaml";
+import { lensTagLine } from "../../../shared/lens-tags";
 import { SYNC_MARKER_KEY } from "../../../shared/source-sync";
 import { inert, linkTargets, linkTo, plainTitle, sourceLink } from "./layout";
 import { setFrontmatter, splitFrontmatter } from "./module-file";
@@ -27,7 +29,8 @@ export const ILIAD_SOURCE = "iliad";
 /**
  * Where a card stands: below the lines `after`, the `nth` time those lines
  * occur under its heading (0 for the first). `after` is the last line of
- * text before the card with the container fences (`:::`) that follow it:
+ * text before the card with the container fences (`:::`) or tag lines
+ * (`</callout>`) that follow it:
  * a fence alone repeats too often to say where the card was. Empty lines
  * do not count. Null when the card opens a segment.
  */
@@ -64,7 +67,10 @@ export interface LensBody {
 const SEGMENT = /^####\s+([^:\n]+?)(?::.*)?\s*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^[\\!]?#{2,4}\s+(\S.*?)\s*$/;
-const CARD = /^::card\[\[/;
+/** A card line: `<card>[[...]]</card>` (`<card allow-external>` too), or `::card[[...]]{...}` from before tags. */
+const CARD = /^(?:::card|<card(?:\s+[\w-]+)*\s*>)\[\[/;
+/** Whether `line` is a card. */
+export const isCard = (line: string): boolean => CARD.test(line);
 /** A card list of the hand import, `:::require_x_optional_lenses{x=k}`: k of its cards. */
 const CARD_LIST = /^:{3,}\s*require_x_optional_lenses\b(?:\{[^}]*?\bx\s*=\s*(\d+)[^}]*\})?/;
 const CONTAINER_OPEN = /^:{3,}\s*[\w-]/;
@@ -111,6 +117,7 @@ function contentLines(segment: Segment): string[] {
 const trimBlankLines = (text: string): string => text.replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
 
 const FENCE_LINE = /^\s*:{3,}/;
+const isFence = (line: string): boolean => FENCE_LINE.test(line) || lensTagLine(line) !== null;
 
 /** The lines a card that follows `lines` is placed below: the last line of text and the fences after it. */
 function contextOf(lines: string[]): string[] | null {
@@ -119,7 +126,7 @@ function contextOf(lines: string[]): string[] | null {
     const line = lines[i].trimEnd();
     if (!line) continue;
     context.unshift(line);
-    if (!FENCE_LINE.test(line)) break;
+    if (!isFence(line)) break;
   }
   return context.length ? context : null;
 }
@@ -302,7 +309,7 @@ export function cardChoice(block: string, lensPath: string): { pick: number; rea
 
 /** The titles of the cards in a card block, for a person to recognise it: "CEV", "Corrigibility". */
 export function cardNames(block: string): string {
-  return [...block.matchAll(/^::card\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/gm)].map((m) => `"${(m[2] ?? m[1]).trim()}"`).join(", ");
+  return [...block.matchAll(/^(?:::card|<card(?:\s+[\w-]+)*\s*>)\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/gm)].map((m) => `"${(m[2] ?? m[1]).trim()}"`).join(", ");
 }
 
 /**

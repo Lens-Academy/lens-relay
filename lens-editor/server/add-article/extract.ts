@@ -447,7 +447,7 @@ function makeTurndown(baseUrl: string): TurndownService {
 
   // Preserve video embeds (YouTube / Vimeo) as a private marker that the
   // pipeline's resolving-videos stage replaces with the platform's canonical
-  // `::video[[…]]` directive (importing the video first when needed) — see
+  // `<clip>[[…]]</clip>` tag (importing the video first when needed) — see
   // video-embeds.ts. Turndown otherwise drops iframes entirely; non-video
   // iframes are still dropped — we never pass through arbitrary frames.
   td.addRule("videoEmbed", {

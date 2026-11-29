@@ -41,7 +41,7 @@ import { yamlQuote } from "../../yaml";
 import { choicesIn, countOf } from "./choices";
 import type { CourseState, LensState, ModuleBlock, ModuleState, Reading } from "./course-state";
 import { LAYOUT, lensFileName, linkTargets, linkTo, plainTitle, relink, safeName, withFullLinks, type Layout } from "./layout";
-import { cardChoice, cardNames, composeLens, type Card } from "./lens-file";
+import { cardChoice, cardNames, composeLens, isCard, type Card } from "./lens-file";
 import { atLevel, headingLevel, lensEntry, moduleLine, setFrontmatter, spaced, submoduleHeading } from "./module-file";
 import { lensKey, type CourseFiles, type PlannedLens, type SyncReport, type Worksheet } from "./types";
 
@@ -368,7 +368,7 @@ function placeCards(state: CourseState, after: LensAfter[], moved: ReadonlyMap<s
 const cardsDropped = (block: string, lens: LensState): string[] =>
   block
     .split("\n")
-    .filter((line) => line.startsWith("::card"))
+    .filter(isCard)
     .map((line) => `Card dropped: ${cardNames(line)} in the lens "${lens.title}" (${lens.path}). Why: the lens is retired, and the heading the card stood under is gone from the source.`);
 
 /**
@@ -389,8 +389,8 @@ function settleCards(placed: PlacedCard[], grouped: ReadonlySet<string>, removes
     const { lens, card: at } = card.holder;
     // The relinked block has the old block's lines, one for one.
     const was = card.block.split("\n");
-    const kept = at.block.split("\n").filter((_, i) => card.pick === undefined && !(was[i].startsWith("::card") && grouped.has(linkTargets(was[i], card.lens.path)[0])));
-    if (kept.some((line) => line.startsWith("::card"))) at.block = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    const kept = at.block.split("\n").filter((_, i) => card.pick === undefined && !(isCard(was[i]) && grouped.has(linkTargets(was[i], card.lens.path)[0])));
+    if (kept.some(isCard)) at.block = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     else lens.cards.splice(lens.cards.indexOf(at), 1);
   }
 }

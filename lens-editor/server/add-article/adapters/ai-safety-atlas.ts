@@ -134,8 +134,9 @@ function atlasNoteboxes(doc: Document): AtlasNotebox[] {
     .filter((box) => box.title.length > 0);
 }
 
-function escapeDirectiveAttribute(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+/** An attribute value ends at the first `"`. */
+function tagAttribute(value: string): string {
+  return value.replace(/"/g, "'");
 }
 
 function wrapAtlasNoteboxes(md: string, noteboxes: AtlasNotebox[]): string {
@@ -160,8 +161,8 @@ function wrapAtlasNoteboxes(md: string, noteboxes: AtlasNotebox[]): string {
     const time = box.readingTime
       ? ` · ${box.readingTime}${/\bread\b/i.test(box.readingTime) ? "" : " read"}`
       : "";
-    const title = escapeDirectiveAttribute(`${box.title} — Optional${time}`);
-    const callout = `:::callout {title="${title}" tone="neutral" collapse="closed"}\n${body}\n\n:::\n`;
+    const title = tagAttribute(`${box.title} — Optional${time}`);
+    const callout = `<callout title="${title}" tone="neutral" collapse="closed">\n\n${body}\n\n</callout>\n`;
     result = [...lines.slice(0, start), callout, ...lines.slice(end)].join("\n");
   }
   return result;

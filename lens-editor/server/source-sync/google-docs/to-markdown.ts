@@ -16,7 +16,7 @@
  *     definition, noteBox, callout, section-description; and Lens's own
  *     `chart`, an interactive figure drawn from data (../charts/definition.ts).
  * Components map onto what Lens articles already render: images with an
- * italic "Figure N.M: caption" line, `:::callout` boxes, blockquotes and
+ * italic "Figure N.M: caption" line, `<callout>` boxes, blockquotes and
  * `**Definition: term**` paragraphs, matching the Atlas's earlier import.
  * An interactive figure (an iframe, or a chart table) whose chart has a file
  * gets the title "chart:<id>" on its still image, and lens-platform draws
@@ -405,7 +405,7 @@ function cellLink(elements: StructuralElement[] | undefined): string | null {
   return null;
 }
 
-/** Double quotes and braces would end a directive attribute early. */
+/** A double quote would end the attribute early. Braces ended the attributes of the colon directives that tags replaced, and are still left out. */
 function attrValue(text: string): string {
   return text.replace(/"/g, "'").replace(/[{}]/g, "");
 }
@@ -863,7 +863,7 @@ class Converter {
     const label = this.opts.numberDefinitions ? this.label("Definition") : "Definition";
     const source = this.cellInline(attrs.get("source"));
     // Only running text can follow the term on its line; a list or box starts below it.
-    const blocksFirst = /^([-*>|#]|\d+\.|:{3}|!\[|\$\$)/.test(first);
+    const blocksFirst = /^([-*>|#]|\d+\.|<callout\b|!\[|\$\$)/.test(first);
     const lead = `**${label}${term ? `: ${term}` : ""}**` + (first && !blocksFirst ? ` — ${first}` : "");
     const body = first && blocksFirst ? [first, ...rest] : rest;
     if (!body.length) return [source ? `${lead} ${source}` : lead];
@@ -882,13 +882,11 @@ class Converter {
     return this.box(this.blocks(attrs.get("content") ?? []), null, CALLOUT_TONES[flavor] ?? "neutral", false);
   }
 
-  /** A `:::callout` container; its fence outgrows any fence nested inside. */
+  /** A `<callout>` box; one nested inside is just a tag pair between its tags. */
   private box(inner: string[], title: string | null, tone: string, collapsed: boolean): string[] {
-    const nested = Math.max(2, ...inner.flatMap((b) => [...b.matchAll(/^(:{3,})/gm)].map((m) => m[1].length)));
-    const fence = ":".repeat(nested + 1);
     const titled = title ? `title="${attrValue(title)}" ` : "";
     const collapse = collapsed ? ` collapse="closed"` : "";
-    return [`${fence}callout{${titled}tone="${tone}"${collapse}}`, ...inner, fence];
+    return [`<callout ${titled}tone="${tone}"${collapse}>`, ...inner, "</callout>"];
   }
 
   private gfmTable(cells: StructuralElement[][][]): string {

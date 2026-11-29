@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PermanentImageError } from "../types";
 import { convertWorksheet } from "./convert";
+import { escapeText } from "./convert-escape";
 import type { Converted, Worksheet } from "./types";
 
 const page = (mdx: string): Worksheet => ({
@@ -123,23 +124,33 @@ describe("atoms", () => {
       {
         kind: "text",
         markdown: [
-          ':::callout {title="Exercise" tone="amber"}',
+          '<callout title="Exercise" tone="amber">',
+          "",
           "**Exercise 1.1.** A.",
-          ":::",
           "",
-          ':::callout {title="Solution" tone="neutral" collapse="closed"}',
+          "</callout>",
+          "",
+          '<callout title="Solution" tone="neutral" collapse="closed">',
+          "",
           "S.",
-          ":::",
           "",
-          ':::callout {title="Exercise" tone="amber"}',
+          "</callout>",
+          "",
+          '<callout title="Exercise" tone="amber">',
+          "",
           "**Exercise 1.2.** No id.",
-          ":::",
           "",
-          '::::callout {title="Note" tone="blue"}',
-          ':::callout {title="Exercise" tone="amber"}',
+          "</callout>",
+          "",
+          '<callout title="Note" tone="blue">',
+          "",
+          '<callout title="Exercise" tone="amber">',
+          "",
           "Nested.",
-          ":::",
-          "::::",
+          "",
+          "</callout>",
+          "",
+          "</callout>",
         ].join("\n"),
       },
     ]);
@@ -187,24 +198,32 @@ describe("boxes", () => {
       ),
     ).toBe(
       [
-        ':::callout {title="Definition" tone="blue"}',
+        '<callout title="Definition" tone="blue">',
         "",
         "**Definition 0.2.** A policy.",
         "",
-        ":::",
+        "</callout>",
         "",
-        ':::callout {title="Theorem" tone="green"}',
+        '<callout title="Theorem" tone="green">',
+        "",
         "T",
-        ":::",
-        ':::callout {title="Solution" tone="neutral" collapse="closed"}',
+        "",
+        "</callout>",
+        '<callout title="Solution" tone="neutral" collapse="closed">',
+        "",
         "S",
-        ":::",
-        ':::callout {title="Proof of Theorem 4.1" tone="neutral" collapse="closed"}',
+        "",
+        "</callout>",
+        '<callout title="Proof of Theorem 4.1" tone="neutral" collapse="closed">',
+        "",
         "P",
-        ":::",
-        ':::callout {title="What you\'ll learn" tone="neutral"}',
+        "",
+        "</callout>",
+        '<callout title="What you\'ll learn" tone="neutral">',
+        "",
         "- L",
-        ":::",
+        "",
+        "</callout>",
       ].join("\n"),
     );
   });
@@ -224,37 +243,45 @@ describe("boxes", () => {
       ),
     ).toBe(
       [
-        ':::callout {title="Note" tone="blue"}',
+        '<callout title="Note" tone="blue">',
+        "",
         "n",
-        ":::",
-        ':::callout {title="Observation return" tone="green"}',
+        "",
+        "</callout>",
+        '<callout title="Observation return" tone="green">',
+        "",
         "t",
-        ":::",
-        ':::callout {title="Warning" tone="amber"}',
+        "",
+        "</callout>",
+        '<callout title="Warning" tone="amber">',
+        "",
         "w",
-        ":::",
+        "",
+        "</callout>",
       ].join("\n"),
     );
   });
 
-  it("gives a box more colons than the boxes inside it", async () => {
+  it("nests a box inside a box as tags inside tags", async () => {
     expect(await lens('<Exercise id="a">', "**Exercise 1.1.** Show it.", "", "<Hint>", "", "Use 0.2.", "", "</Hint>", "</Exercise>")).toBe(
       [
-        '::::callout {title="Exercise" tone="amber"}',
+        '<callout title="Exercise" tone="amber">',
+        "",
         "**Exercise 1.1.** Show it.",
         "",
-        ':::callout {title="Hint" tone="neutral" collapse="closed"}',
+        '<callout title="Hint" tone="neutral" collapse="closed">',
         "",
         "Use 0.2.",
         "",
-        ":::",
-        "::::",
+        "</callout>",
+        "",
+        "</callout>",
       ].join("\n"),
     );
   });
 
   it("reads a component written on one line as the same box", async () => {
-    expect(await lens("<Hint>Try $n = 2$.</Hint>")).toBe(':::callout {title="Hint" tone="neutral" collapse="closed"}\nTry $$n = 2$$.\n:::');
+    expect(await lens("<Hint>Try $n = 2$.</Hint>")).toBe('<callout title="Hint" tone="neutral" collapse="closed">\n\nTry $$n = 2$$.\n\n</callout>');
   });
 
   it("keeps a heading inside a box in its atom", async () => {
@@ -275,7 +302,7 @@ describe("boxes", () => {
 
   it("closes a box the page leaves open, and warns", async () => {
     const converted = await convert("<Exercise>", "E");
-    expect(textOf(converted)).toBe(':::callout {title="Exercise" tone="amber"}\nE\n:::');
+    expect(textOf(converted)).toBe('<callout title="Exercise" tone="amber">\n\nE\n\n</callout>');
     expect(converted.warnings).toEqual(["aixi: line 2: <Exercise> is never closed"]);
   });
 });
@@ -451,7 +478,7 @@ describe("footnotes", () => {
 describe("what is written for the teacher", () => {
   it("writes a JSX comment as a Lens comment, with the boxes inside it converted", async () => {
     expect(await lens("Text. {/* TODO: check $x$ */}", "", "{/*", "<Solution>", "", "Answer: 10:30.", "", "</Solution>", "*/}")).toBe(
-      'Text. %% TODO: check $x$ %%\n\n%% :::callout {title="Solution" tone="neutral" collapse="closed"}\n\nAnswer: 10:30.\n\n::: %%',
+      'Text. %% TODO: check $x$ %%\n\n%% <callout title="Solution" tone="neutral" collapse="closed">\n\nAnswer: 10:30.\n\n</callout> %%',
     );
   });
 
@@ -514,6 +541,13 @@ describe("what Lens would read as its own syntax", () => {
   it("escapes a directive, a comment marker, a field and a fence in text, and nothing in a link target", async () => {
     expect(await lens("At 10:30 see arXiv:2304.065 (ratio 3:1), 100%% sure: yes.", "", "source:: not a field", "", ":::note", "", "<https://example.org/a:b> and https://example.org/c:d")).toBe(
       "At 10\\:30 see arXiv\\:2304.065 (ratio 3\\:1), 100\\%\\% sure: yes.\n\nsource\\:: not a field\n\n\\:::note\n\n<https://example.org/a:b> and https://example.org/c:d",
+    );
+  });
+
+  it("escapes text that would read as a Lens tag, and leaves other HTML as written", async () => {
+    expect(await lens("Type <note or </Callout to tag it; a <b and a <notes stay.")).toBe("Type &lt;note or &lt;/Callout to tag it; a <b and a <notes stay.");
+    expect(escapeText("<callout> <hide>x</hide> <card allow-external> <clip> <answer> <question> <footnote> <sup>")).toBe(
+      "&lt;callout> &lt;hide>x&lt;/hide> &lt;card allow-external> &lt;clip> &lt;answer> &lt;question> &lt;footnote> <sup>",
     );
   });
 

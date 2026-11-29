@@ -46,8 +46,8 @@ describe("document structure", () => {
     expect(escapeInline("a*b [x] `c` $5 ~3 <br> snake_case _x_ 100%%")).toBe(
       "a\\*b \\[x\\] \\`c\\` \\$5 \\~3 \\<br\\> snake_case \\_x\\_ 100\\%\\%",
     );
-    const out = convert([text("# not a heading"), text("1. not a list"), text(":::callout not a box")]);
-    expect(out.body).toBe("\\# not a heading\n\n1\\. not a list\n\n\\::\\:callout not a box\n");
+    const out = convert([text("# not a heading"), text("1. not a list"), text(":::callout not a box"), text("<callout> not a box")]);
+    expect(out.body).toBe("\\# not a heading\n\n1\\. not a list\n\n\\::\\:callout not a box\n\n\\<callout\\> not a box\n");
   });
 
   it("nests lists by level and numbers ordered ones", () => {
@@ -222,7 +222,7 @@ describe("Atlas components", () => {
     expect(out.body).toBe("**Definition: AGI** — General AI. (Morris, 2024)\n");
   });
 
-  it("turns note boxes and callouts into callouts (a callout untitled, as in the Doc), growing the fence around nested ones", () => {
+  it("turns note boxes and callouts into callouts (a callout untitled, as in the Doc), nesting the tags of one inside another", () => {
     const out = convert([
       table([
         ["type", [text("noteBox")]],
@@ -235,9 +235,9 @@ describe("Atlas components", () => {
       table([["type", [text("noteBox")]], ["title", [text("Open box")]], ["collapsed", [text("no")]], ["content", [text("Shown.")]]]),
     ]);
     expect(out.body).toBe(
-      `::::callout{title="The 'bitter' lesson 1" tone="neutral" collapse="closed"}\n\nOuter text.\n\n` +
-        `:::callout{tone="amber"}\n\nCareful.\n\n:::\n\n::::\n\n` +
-        `:::callout{title="Open box" tone="neutral"}\n\nShown.\n\n:::\n`,
+      `<callout title="The 'bitter' lesson 1" tone="neutral" collapse="closed">\n\nOuter text.\n\n` +
+        `<callout tone="amber">\n\nCareful.\n\n</callout>\n\n</callout>\n\n` +
+        `<callout title="Open box" tone="neutral">\n\nShown.\n\n</callout>\n`,
     );
   });
 
@@ -436,8 +436,8 @@ describe("convertSlice", () => {
     );
     const box = table([["type", [text("noteBox")]], ["title", [text("Box")]], ["content", [figure("b"), definition("ASI")]]]);
     expect(slice([box, figure("c")])).toBe(
-      `:::callout{title="Box" tone="neutral" collapse="closed"}\n\n![Figure 4.2](https://img.test/b.png)\n\n*Figure 4.2*\n\n` +
-        "**Definition 4.2: ASI** — Meaning.\n\n:::\n\n![Figure 4.3](https://img.test/c.png)\n\n*Figure 4.3*\n",
+      `<callout title="Box" tone="neutral" collapse="closed">\n\n![Figure 4.2](https://img.test/b.png)\n\n*Figure 4.2*\n\n` +
+        "**Definition 4.2: ASI** — Meaning.\n\n</callout>\n\n![Figure 4.3](https://img.test/c.png)\n\n*Figure 4.3*\n",
     );
     expect(counters).toEqual(new Map([["Figure", 3], ["Definition", 2]]));
   });

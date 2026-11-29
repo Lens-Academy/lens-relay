@@ -53,7 +53,7 @@ describe("resolveVideoEmbeds", () => {
       OPTS,
     );
     expect(result.bodies[0]).toBe(
-      "Before\n\n::video[[../video_transcripts/existing-video]]\n\nAfter",
+      "Before\n\n<clip>[[../video_transcripts/existing-video]]</clip>\n\nAfter",
     );
     expect(result.resolutions).toEqual([
       {
@@ -73,7 +73,7 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("::video[[../video_transcripts/fresh-video]]");
+    expect(result.bodies[0]).toBe("<clip>[[../video_transcripts/fresh-video]]</clip>");
     expect(result.resolutions[0]).toMatchObject({ outcome: "imported" });
     expect(mockImport).toHaveBeenCalledWith(
       "job1-video-abc123XYZ_1",
@@ -92,8 +92,8 @@ describe("resolveVideoEmbeds", () => {
     const result = await resolveVideoEmbeds([marker, embedMarker], OPTS);
     expect(mockImport).toHaveBeenCalledTimes(1);
     expect(result.bodies).toEqual([
-      "::video[[../video_transcripts/shared]]",
-      "::video[[../video_transcripts/shared]]",
+      "<clip>[[../video_transcripts/shared]]</clip>",
+      "<clip>[[../video_transcripts/shared]]</clip>",
     ]);
   });
 
@@ -128,7 +128,7 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("::video[[../video_transcripts/v]]");
+    expect(result.bodies[0]).toBe("<clip>[[../video_transcripts/v]]</clip>");
   });
 
   it("keeps a video id containing double underscores intact", async () => {
@@ -138,7 +138,7 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=ab__c123XYZ__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("::video[[../video_transcripts/u]]");
+    expect(result.bodies[0]).toBe("<clip>[[../video_transcripts/u]]</clip>");
     expect(mockImport).toHaveBeenCalledWith(
       "job1-video-ab__c123XYZ",
       expect.anything(),
@@ -174,13 +174,13 @@ describe("resolveVideoEmbeds — inline/footnote contexts", () => {
       OPTS,
     );
     expect(result.bodies[0]).toContain("    <https://www.youtube.com/watch?v=JJSxe7ytfgY&t=4100>");
-    expect(result.bodies[0]).not.toContain("::video");
+    expect(result.bodies[0]).not.toContain("<clip>");
     expect(result.resolutions[0]).toMatchObject({ outcome: "inline-link" });
     expect(mockImport).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("keeps the directive for a top-level occurrence while linking an indented one", async () => {
+  it("keeps the clip for a top-level occurrence while linking an indented one", async () => {
     mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/v.md" });
     const result = await resolveVideoEmbeds(
@@ -196,7 +196,7 @@ describe("resolveVideoEmbeds — inline/footnote contexts", () => {
       OPTS,
     );
     const lines = result.bodies[0].split("\n");
-    expect(lines[0]).toBe("::video[[../video_transcripts/v]]");
+    expect(lines[0]).toBe("<clip>[[../video_transcripts/v]]</clip>");
     expect(lines[4]).toBe("    <https://www.youtube.com/watch?v=abc123XYZ_1>");
     expect(mockImport).toHaveBeenCalledTimes(1);
   });

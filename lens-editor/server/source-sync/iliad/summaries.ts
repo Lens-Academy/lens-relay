@@ -21,6 +21,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { isClaudeRefusal, REFUSAL_FALLBACK_MODEL, REVIEW_MODEL } from "../../add-article/claude";
 import { spawnClaude } from "../../add-video/claude";
+import { lensTagLine } from "../../../shared/lens-tags";
 
 // ------------------------------------------------------------ the model
 
@@ -113,8 +114,34 @@ const OUTLINE_PARAGRAPH_CHARS = 240;
 
 // A callout the learner sees closed: a solution, a hint or a proof. The
 // closing fence has as many colons as the opening one, so a callout nested
-// inside another does not end the outer one.
+// inside another does not end the outer one. This is the colon form, from
+// before Lens had tags; closedTagCallouts reads the tag form.
 const CLOSED_CALLOUT = /^(:{3,})(callout[ \t]*\{[^}\n]*collapse="closed"[^}\n]*\})[ \t]*\n([\s\S]*?)\n\1[ \t]*$/gm;
+
+/**
+ * `markdown` with the body of each closed `<callout ... collapse="closed">`
+ * replaced by `left(body)`. A `<callout>` inside it is counted, so that its
+ * `</callout>` does not end the outer one.
+ */
+function closedTagCallouts(markdown: string, left: (body: string) => string): string {
+  const lines = markdown.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const tag = lensTagLine(lines[i]);
+    if (tag?.name !== "callout" || tag.closing || tag.attributes.collapse !== "closed") continue;
+    let end = i + 1;
+    for (let depth = 1; end < lines.length; end++) {
+      const inner = lensTagLine(lines[end]);
+      if (inner?.name === "callout") depth += inner.closing ? -1 : 1;
+      if (depth === 0) break;
+    }
+    if (end === lines.length) continue;
+    out.push(left(lines.slice(i + 1, end).join("\n")), lines[end]);
+    i = end;
+  }
+  return out.join("\n");
+}
 
 function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
@@ -129,10 +156,10 @@ function wordCount(text: string): number {
  */
 export function lensTextForModel(markdown: string, limit = MAX_LENS_CHARS): string {
   if (markdown.length <= limit) return markdown;
-  const open = markdown.replace(
-    CLOSED_CALLOUT,
-    (_all, fence: string, callout: string, body: string) =>
-      `${fence}${callout}\n[${wordCount(body)} words, closed for the learner, left out of this copy]\n${fence}`,
+  const leftOut = (body: string) => `[${wordCount(body)} words, closed for the learner, left out of this copy]`;
+  const open = closedTagCallouts(
+    markdown.replace(CLOSED_CALLOUT, (_all, fence: string, callout: string, body: string) => `${fence}${callout}\n${leftOut(body)}\n${fence}`),
+    leftOut,
   );
   if (open.length <= limit) return open;
   const outline = open

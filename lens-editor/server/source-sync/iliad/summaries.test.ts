@@ -95,6 +95,23 @@ describe("lensTextForModel", () => {
     expect(cut).toContain("**Definition 6.1 (Pareto domination).**");
   });
 
+  it("leaves out closed callouts written as tags the same way, a callout inside one counted", () => {
+    const tagged = [
+      '<callout title="Exercise" tone="amber">', "", "Do it.", "",
+      '<callout title="Hint" tone="neutral" collapse="closed">', "", "hint ".repeat(30), "", "</callout>", "", "</callout>", "",
+      '<callout title="Solution" tone="neutral" collapse="closed">', "", "a ".repeat(50), "", '<callout title="Inner" collapse="closed">', "", "d e", "", "</callout>", "", "f", "", "</callout>", "",
+      `After. ${"x ".repeat(200)}`,
+    ].join("\n");
+    expect(lensTextForModel(tagged, tagged.length - 1)).toBe(
+      [
+        '<callout title="Exercise" tone="amber">', "", "Do it.", "",
+        '<callout title="Hint" tone="neutral" collapse="closed">', "[30 words, closed for the learner, left out of this copy]", "</callout>", "", "</callout>", "",
+        '<callout title="Solution" tone="neutral" collapse="closed">', "[57 words, closed for the learner, left out of this copy]", "</callout>", "",
+        `After. ${"x ".repeat(200)}`,
+      ].join("\n"),
+    );
+  });
+
   it("keeps all the open text of a long lens when dropping the closed text is enough", () => {
     expect(long.length).toBeGreaterThan(MAX_LENS_CHARS);
     const cut = lensTextForModel(long);

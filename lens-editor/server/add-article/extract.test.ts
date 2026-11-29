@@ -430,10 +430,10 @@ Export controls are a central policy lever.`;
       { fetchText: async () => md },
     );
     expect(ex.body).toContain(
-      ':::callout {title="Optional hardware detail — Optional · 1 min read" tone="neutral" collapse="closed"}',
+      '<callout title="Optional hardware detail — Optional · 1 min read" tone="neutral" collapse="closed">',
     );
     expect(ex.body).toMatch(
-      /:::callout[^\n]*\nSpecialized accelerators[\s\S]*!\[Figure 4\.7\]\(https:\/\/ai-safety-atlas\.com\/_astro\/optional\.webp\)[\s\S]*\n:::\n\n## Export controls/,
+      /<callout [^\n]*>\n\nSpecialized accelerators[\s\S]*!\[Figure 4\.7\]\(https:\/\/ai-safety-atlas\.com\/_astro\/optional\.webp\)[\s\S]*\n<\/callout>\n\n## Export controls/,
     );
     expect(ex.body).not.toContain("**Optional hardware detail**");
   });

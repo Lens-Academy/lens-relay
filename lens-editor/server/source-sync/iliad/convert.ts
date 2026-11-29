@@ -7,7 +7,7 @@
  * changed it:
  *
  *   - `<Exercise>`, `<Solution>`, `<Hint>`, `<Definition>`, `<Theorem>`,
- *     `<Callout>` and `<LearningOutcomes>` become `:::callout` boxes;
+ *     `<Callout>` and `<LearningOutcomes>` become `<callout>` boxes;
  *   - `$x$` becomes `$$x$$`, and the page's macros are expanded
  *     (mdx-macros.ts), because Lens draws each formula alone;
  *   - a heading is escaped (`\## Title`): a bare `#` line is structure in a
@@ -137,12 +137,8 @@ interface Footnote {
 interface Open {
   name: string;
   indent: string;
-  /** Its `:::callout` fence without the colons; "" for a component that is no box. */
-  fence: string;
-  /** The line of that fence in the text: it gets its colons when the box closes. */
-  fenceAt: number;
-  /** Depth of the boxes inside it. A fence needs more colons than any fence inside. */
-  inner: number;
+  /** It opened a `<callout>` box, which its closing tag closes. */
+  box: boolean;
   /** It opened a hidden block, which its closing tag ends. */
   hides: boolean;
 }
@@ -421,7 +417,7 @@ class Conversion {
     if (fence) this.warn("a code fence is never closed");
     for (const left of open.reverse()) {
       this.warn(`<${left.name}> is never closed`);
-      this.close(left, []);
+      this.close(left);
     }
   }
 
@@ -496,12 +492,12 @@ class Conversion {
       if (at < 0) return this.warn(`${raw} closes nothing and is left out`);
       for (const left of open.splice(at + 1).reverse()) {
         this.warn(`<${left.name}> is closed by ${raw}`);
-        this.close(left, open);
+        this.close(left);
       }
-      return this.close(open.pop()!, open);
+      return this.close(open.pop()!);
     }
 
-    const entry: Open = { name: tag.name, indent: /^\s*/.exec(line)![0], fence: "", fenceAt: -1, inner: 0, hides: false };
+    const entry: Open = { name: tag.name, indent: /^\s*/.exec(line)![0], box: false, hides: false };
     const { title } = tag.attributes;
     const box = tag.name === "Callout" ? (CALLOUTS[tag.attributes.type ?? "note"] ?? null) : (BOXES[tag.name] ?? null);
 
@@ -518,17 +514,18 @@ class Conversion {
       if (tag.name === "Exercise" && tag.attributes.id && at !== null) this.exercise(tag.attributes.id, at);
       if (!box) this.warn(`${raw} has a type this sync does not know; it is shown as a note`);
       const { tone, closed } = box ?? CALLOUTS.note;
-      // An attribute value ends at the first `"`, and the attributes at the first `}`.
+      // An attribute value ends at the first `"`. Braces ended the attributes of the colon directive, and are still left out.
       const shown = (title || (box ?? CALLOUTS.note).title).replace(/"/g, "'").replace(/[{}]/g, "");
       if (title && shown !== title) this.warn(`the title of ${raw} is written as "${shown}"`);
-      entry.fence = `callout {title="${shown}" tone="${tone}"${closed ? ' collapse="closed"' : ""}}`;
-      entry.fenceAt = this.text.lines.length;
-      this.emit(`${entry.indent}:::${entry.fence}`);
+      entry.box = true;
+      // An empty line after the tag (and before the closing one): without it markdown reads the text below as part of the HTML tag.
+      this.emit(`${entry.indent}<callout title="${shown}" tone="${tone}"${closed ? ' collapse="closed"' : ""}>`);
+      this.blank();
     } else if (!isAnchor(tag)) {
       this.warn(`${raw} ${UNKNOWN}`);
     }
 
-    if (tag.selfClosing) this.close(entry, open);
+    if (tag.selfClosing) this.close(entry);
     else open.push(entry);
   }
 
@@ -544,13 +541,10 @@ class Conversion {
     this.start({ level: 5, heading: -1, exercise: id, hidden: false, from });
   }
 
-  private close(entry: Open, open: Open[]): void {
-    if (entry.fence) {
-      const colons = entry.indent + ":".repeat(3 + entry.inner);
-      this.text.lines[entry.fenceAt] = colons + entry.fence;
-      this.emit(colons);
-      const outer = open[open.length - 1];
-      if (outer) outer.inner = Math.max(outer.inner, entry.inner + 1);
+  private close(entry: Open): void {
+    if (entry.box) {
+      this.blank();
+      this.emit(`${entry.indent}</callout>`);
     } else if (entry.name === "TeachingNote") {
       this.hidden--;
       if (entry.hides) this.endHidden();
