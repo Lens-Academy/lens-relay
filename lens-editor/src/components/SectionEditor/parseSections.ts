@@ -6,6 +6,8 @@
  * in the original text.
  */
 
+import { lensTagLine } from "../../../shared/lens-tags";
+
 export interface Section {
   /** Section type: 'frontmatter', 'video', 'text', 'chat', 'heading', or 'unknown' */
   type: string;
@@ -28,6 +30,8 @@ export interface Section {
  * - #### Video / #### Text / #### Chat sections
  * - ## Lens: / ## Test: / ## Learning Outcome: sections
  * - # Lens: / # Module: / # Learning Outcome: / # Meeting: top-level sections
+ * - a callout box around whole segments, as headers (`#### Callout: T` ...
+ *   `#### End Callout`) or as tag lines (`<callout title="T">` ... `</callout>`)
  */
 export function parseSections(text: string): Section[] {
   const sections: Section[] = [];
@@ -62,6 +66,8 @@ export function parseSections(text: string): Section[] {
     title: string;
     from: number;
     lineEnd: number;
+    /** Set for a callout tag line, which is no `#` header. */
+    tag?: { type: string; label: string };
   }[] = [];
 
   let match: RegExpExecArray | null;
@@ -74,6 +80,9 @@ export function parseSections(text: string): Section[] {
       lineEnd: match.index + match[0].length,
     });
   }
+
+  headers.push(...calloutTagLines(text, pos, headers));
+  headers.sort((a, b) => a.from - b.from);
 
   // If no headers found after frontmatter, the rest is one section
   if (headers.length === 0) {
@@ -120,8 +129,8 @@ export function parseSections(text: string): Section[] {
     const nextFrom = i + 1 < headers.length ? headers[i + 1].from : text.length;
 
     const sectionContent = text.slice(header.from, nextFrom);
-    const type = classifyHeader(header.title, header.level);
-    const label = cleanLabel(header.title, header.level);
+    const type = header.tag?.type ?? classifyHeader(header.title);
+    const label = header.tag?.label ?? cleanLabel(header.title);
 
     sections.push({
       type,
@@ -136,7 +145,72 @@ export function parseSections(text: string): Section[] {
   return sections;
 }
 
-function classifyHeader(title: string, level: number): string {
+/**
+ * The `<callout ...>` and `</callout>` lines that box whole segments: a pair
+ * with a `#### ` header between them. They open and close a box just as
+ * `#### Callout: T` and `#### End Callout` do (level 4, like those headers).
+ * A pair with no header between is text inside a segment's field, as the
+ * colon form `:::callout` is, and an opening line with no closing one too.
+ */
+function calloutTagLines(
+  text: string,
+  pos: number,
+  headers: { level: number; from: number }[],
+) {
+  const open: { from: number; lineEnd: number; label: string }[] = [];
+  const found: {
+    level: number;
+    title: string;
+    from: number;
+    lineEnd: number;
+    tag: { type: string; label: string };
+  }[] = [];
+  for (const m of text.slice(pos).matchAll(/^.*$/gm)) {
+    const tag = lensTagLine(m[0]);
+    if (tag?.name !== "callout") continue;
+    const from = pos + m.index;
+    const line = { from, lineEnd: from + m[0].length };
+    if (!tag.closing) {
+      const title = tag.attributes.title?.trim();
+      open.push({ ...line, label: title ? `Callout: ${title}` : "Callout" });
+      continue;
+    }
+    const opener = open.pop();
+    if (!opener) continue;
+    const boxes = headers.some(
+      (h) => h.level === 4 && h.from > opener.from && h.from < from,
+    );
+    if (!boxes) continue;
+    const { label } = opener;
+    found.push(
+      {
+        level: 4,
+        title: label,
+        from: opener.from,
+        lineEnd: opener.lineEnd,
+        tag: { type: "callout", label },
+      },
+      {
+        level: 4,
+        title: "End Callout",
+        ...line,
+        tag: { type: "end-callout", label: "End Callout" },
+      },
+    );
+  }
+  return found;
+}
+
+/** The attributes of a callout section written as a tag line; null for the `#### Callout` form (its tone:: and collapse:: are fields). */
+export function calloutTagAttributes(
+  section: Section,
+): Record<string, string> | null {
+  if (section.type !== "callout") return null;
+  const tag = lensTagLine(section.content.split("\n", 1)[0]);
+  return tag?.name === "callout" && !tag.closing ? tag.attributes : null;
+}
+
+function classifyHeader(title: string): string {
   const cleaned = stripCriticMarkup(title);
   const lower = cleaned.toLowerCase().replace(/:$/, "").trim();
 
@@ -172,7 +246,7 @@ function stripCriticMarkup(text: string): string {
   return result.trim() || text;
 }
 
-function cleanLabel(title: string, level: number): string {
+function cleanLabel(title: string): string {
   const cleaned = stripCriticMarkup(title);
   const lower = cleaned.toLowerCase().replace(/:$/, "").trim();
 
@@ -205,8 +279,9 @@ function cleanLabel(title: string, level: number): string {
 }
 
 /**
- * How many callouts each section sits inside. A `#### Callout:` header opens
- * a box around the sections after it until the matching `#### End Callout`;
+ * How many callouts each section sits inside. A `#### Callout:` header (or a
+ * `<callout>` line) opens a box around the sections after it until the
+ * matching `#### End Callout` (or `</callout>`);
  * boxes nest to any depth. The opener itself is reported at the depth of its
  * box (so it renders as the box's header), the closer at the depth outside;
  * the content panel adds one for the closer so its end marker draws inside.

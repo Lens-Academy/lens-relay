@@ -42,6 +42,10 @@ vi.mock('./ContentPanel/renderers', () => ({
     React.createElement('div', { 'data-testid': 'question-renderer' }, content),
   HeadingRenderer: ({ label }: { label: string }) =>
     React.createElement('div', { 'data-testid': 'heading-renderer' }, label),
+  CalloutRenderer: ({ title, tone, collapse }: { title?: string; tone?: string; collapse?: string }) =>
+    React.createElement('div', { 'data-testid': 'callout-renderer' }, `${title}|${tone}|${collapse}`),
+  EndCalloutRenderer: () =>
+    React.createElement('div', { 'data-testid': 'end-callout-renderer' }, 'end'),
 }));
 
 vi.mock('../../contexts/NavigationContext', () => ({
@@ -88,6 +92,28 @@ describe('ContentPanel', () => {
       expect(screen.getByText(/PASTA is a framework\./)).toBeInTheDocument();
     });
     expect(screen.getByText(/Why does it matter\?/)).toBeInTheDocument();
+  });
+
+  it('draws a <callout> around segments as the same box as #### Callout, with its attributes', async () => {
+    seedLensDoc(
+      'lens-pasta-uuid',
+      '---\ntitle: PASTA\n---\n' +
+      '<callout title="Tagged" tone="blue" collapse="closed">\n#### Text\ncontent:: In the tag box.\n</callout>\n' +
+      '#### Callout: Headed\ntone:: green\ncollapse:: open\n#### Text\ncontent:: In the heading box.\n#### End Callout\n',
+    );
+    render(
+      React.createElement(ContentPanel, {
+        scope: { kind: 'full-doc' as const, docId: `${RELAY_ID}-lens-pasta-uuid`, docName: 'PASTA', docPath: 'Lenses/PASTA.md' },
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getAllByTestId('callout-renderer').map((el) => el.textContent)).toEqual([
+        'Tagged|blue|closed',
+        'Headed|green|open',
+      ]);
+    });
+    expect(screen.getAllByTestId('end-callout-renderer')).toHaveLength(2);
+    expect(screen.getByText(/In the tag box\./).closest('.border-l-2')).not.toBeNull();
   });
 
   it('shows a placeholder when scope is null', () => {

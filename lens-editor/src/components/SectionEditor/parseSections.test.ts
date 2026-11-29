@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseSections, calloutDepths } from "./parseSections";
+import { parseSections, calloutDepths, calloutTagAttributes } from "./parseSections";
 
 describe("parseSections", () => {
   it("returns empty for empty string", () => {
@@ -333,5 +333,63 @@ describe("callout headers", () => {
     expect(calloutDepths(parseSections(text))).toEqual([
       0, 1, 1, 2, 2, 1, 0, 0,
     ]);
+  });
+
+  it("reads a <callout> pair around whole segments as the same box, title and attributes from the tag", () => {
+    const text = [
+      "#### Text",
+      "content:: Top.",
+      '<callout title="Outer" tone="blue" collapse="closed">',
+      "#### Text",
+      "content:: One deep.",
+      "#### Callout: Inner",
+      "#### Text",
+      "content:: Two deep.",
+      "#### End Callout",
+      "</callout>",
+      "<callout>",
+      "",
+      "#### Text",
+      "content:: Untitled box.",
+      "",
+      "</callout>",
+      "#### Text",
+      "content:: Top again.",
+    ].join("\n");
+    const sections = parseSections(text);
+    expect(sections.map((s) => [s.type, s.label, s.level])).toEqual([
+      ["text", "Text", 4],
+      ["callout", "Callout: Outer", 4],
+      ["text", "Text", 4],
+      ["callout", "Callout: Inner", 4],
+      ["text", "Text", 4],
+      ["end-callout", "End Callout", 4],
+      ["end-callout", "End Callout", 4],
+      ["callout", "Callout", 4],
+      ["text", "Text", 4],
+      ["end-callout", "End Callout", 4],
+      ["text", "Text", 4],
+    ]);
+    expect(calloutDepths(sections)).toEqual([0, 1, 1, 2, 2, 1, 0, 1, 1, 0, 0]);
+    expect(sections[1].content).toBe('<callout title="Outer" tone="blue" collapse="closed">\n');
+    expect(sections.map((s) => s.content).join("")).toBe(text);
+    expect(calloutTagAttributes(sections[1])).toEqual({ title: "Outer", tone: "blue", collapse: "closed" });
+    expect(calloutTagAttributes(sections[3])).toBeNull();
+  });
+
+  it("leaves a <callout> inside a segment's text as text, like :::callout", () => {
+    const text = [
+      "#### Text",
+      "content::",
+      '<callout title="Hint" collapse="closed">',
+      "",
+      "Try n = 2.",
+      "",
+      "</callout>",
+      "<callout>",
+      "#### Text",
+      "content:: An opening line with no closing one is text too.",
+    ].join("\n");
+    expect(parseSections(text).map((s) => s.type)).toEqual(["text", "text"]);
   });
 });
