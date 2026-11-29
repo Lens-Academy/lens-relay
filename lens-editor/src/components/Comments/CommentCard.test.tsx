@@ -218,3 +218,18 @@ describe('CommentCard', () => {
     expect(onCopyLink).toHaveBeenCalledWith(t);
   });
 });
+
+describe('the header line', () => {
+  it('puts the number, then the name, then the time on the first message, with no avatar', () => {
+    const t = thread({ replies: [message({ id: 'bob|2', author: 'Bob', body: 'a reply' })] });
+    const { container } = render(
+      <CommentCard thread={t} number={3} focused={false} onFocus={vi.fn()} onReply={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} />,
+    );
+    const heads = [...container.querySelectorAll('.lens-comment-head')];
+    expect(heads).toHaveLength(2);
+    expect(heads[0].firstElementChild?.className).toBe('lens-comment-number');
+    expect(heads[0].textContent).toMatch(/^3/);
+    expect(heads[1].querySelector('.lens-comment-number')).toBeNull();
+    expect(container.querySelector('.lens-comment-avatar')).toBeNull();
+  });
+});
