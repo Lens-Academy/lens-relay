@@ -1527,16 +1527,22 @@
 }
 /* The page area (EditorArea) is a container. Where it is too narrow for the
    dashes beside the 580px text column (comments and the right panel open on
-   a laptop), the text column leaves them a strip at its right, so the
-   outline stays where it always is (Luc, 29 Nov 2026). Only where the dashes
-   are drawn: phones have none (their outline is in the right drawer), nor a
-   page with fewer than two headings. */
+   a laptop), the text column leaves them a strip at its right, just wide
+   enough for the dashes (they end 40px from the edge), so the outline stays
+   where it always is (Luc, 29 Nov 2026). The margin's comment badges would
+   sit on the dashes there, so they stay in the text, as on phones. Only
+   where the dashes are drawn: phones have none (their outline is in the
+   right drawer), nor a page with fewer than two headings. */
 .lens-page-area {
   container: lens-page / inline-size;
 }
 @container lens-page (max-width: 700px) {
   .lens-page-area:has(> .lens-outline) .cm-content {
-    margin-right: 64px;
+    margin-right: 32px;
+  }
+  .lens-page-area:has(> .lens-outline) .cm-content .cm-comment-badges {
+    position: static;
+    margin-top: 0;
   }
 }
 
