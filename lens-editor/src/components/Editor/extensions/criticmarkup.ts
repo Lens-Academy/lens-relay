@@ -378,8 +378,8 @@ interface CommentBadge {
  * Which comments show a badge, and its number. Section editors can provide a
  * badge map sliced from the full document, so an open field keeps the same
  * comment numbers as the course comments sidebar. Threads on highlighted text
- * ({==text==}{>>…<<}) get none: their highlight marks them, as Notion's
- * comments (onHighlight, by each comment's from).
+ * ({==text==}{>>…<<}) are in onHighlight (by each comment's from): their
+ * number goes just after the highlight, not in the margin.
  */
 function commentBadges(state: EditorState, ranges: readonly CriticMarkupRange[]) {
   const threads = parseThreads([...ranges]);

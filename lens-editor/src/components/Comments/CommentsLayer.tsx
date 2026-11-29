@@ -92,13 +92,13 @@ export interface DraftComment {
   onCancel: (unsent: string) => void;
 }
 
-/** Clamp a value to [0, 1]. */
 /** A card's key for its measured height: its root comment, which lasts through edits. */
 function heightKey(thread: ThreadView): string {
   return `thread:${thread.root.id}`;
 }
 const DRAFT_HEIGHT_KEY = 'draft';
 
+/** Clamp a value to [0, 1]. */
 function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x));
 }
