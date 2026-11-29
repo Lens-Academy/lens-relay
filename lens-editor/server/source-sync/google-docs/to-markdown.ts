@@ -120,7 +120,7 @@ function escapeText(text: string): string {
   return escapeLensTags(
     text
       // `^` after `[`: "[^x]" typed as text must not read as a footnote.
-      // The `<` of a Lens tag is written `&lt;` (last): the platform reads `\<callout>` as a tag too.
+      // The `<` of a Lens tag is written `&lt;` (last): the one escape every reader of course files honours.
       .replace(/[\\`*[\]~$<>]|(?<=\[)\^/g, (c, at: number, all: string) => (c === "<" && isLensTagStart(all, at) ? c : `\\${c}`))
       .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
       // `:name` is a remark-directive; "Note:important" would lose its second word.

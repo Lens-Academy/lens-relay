@@ -37,7 +37,7 @@ export function lensTagLine(line: string): LensTag | null {
   return { name: m[2], closing: m[1] === "/", selfClosing: m[4] === "/", attributes };
 }
 
-/** A `<` that starts one of the tags (or its closing tag). The platform reads one even after a backslash. */
+/** A `<` that starts one of the tags (or its closing tag). `&lt;` is the escape every reader honours (the platform also takes `\<callout>` as text). */
 export const LENS_TAG_START = new RegExp(`<(?=\\/?(?:${NAMES})(?![\\w-]))`, "g");
 
 const TAG_START_AT = new RegExp(LENS_TAG_START.source, "y");
