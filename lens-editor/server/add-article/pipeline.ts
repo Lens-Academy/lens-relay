@@ -731,7 +731,7 @@ export async function processArticle(
     }
   }
 
-  // 4.7. Resolve video-embed markers into `::video[[…]]` directives, importing
+  // 4.7. Resolve video-embed markers into `<clip>[[…]]</clip>` tags, importing
   //      each video's transcript first when the relay doesn't have it yet.
   //      Both review candidates share one resolution so a video is imported at
   //      most once; unresolvable embeds degrade to plain links (recorded), so

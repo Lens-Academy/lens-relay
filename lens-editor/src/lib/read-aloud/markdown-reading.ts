@@ -3,20 +3,25 @@
  * live preview, split into sentences, with every character mapped back to its
  * position in the document so highlights and clicks work on the source.
  *
- * Skipped: frontmatter, `key:: value` field lines, code blocks, HTML blocks,
- * tables, images, URLs, comments (`%%…%%`, `<!-- -->`, CriticMarkup
- * comments), pending deletions, and the syntax marks themselves (`#`, `**`,
- * `[`, `](…)`, `>` and list bullets). Pending additions are read.
+ * Skipped: frontmatter, `key:: value` field lines, `:::` fence lines, code
+ * blocks, HTML blocks, tables, images, URLs, comments (`%%…%%`, `<!-- -->`,
+ * CriticMarkup comments), pending deletions, and the syntax marks themselves (`#`, `**`,
+ * `[`, `](…)`, `>` and list bullets). Pending additions are read. Lens's tag
+ * lines (`<callout …>`, `</callout>`) are not read, but the text in their box
+ * is, even when markdown takes it into the tag's HTML block (no empty line
+ * after the tag).
  *
  * Works from the whole document (not CodeMirror's visible ranges), so it is
  * independent of what is scrolled into view.
  */
 
 import type { EditorState } from '@codemirror/state';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
+import type { Tree } from '@lezer/common';
 import { parse as parseCriticMarkup } from '../criticmarkup-parser';
 import { splitSentences, type CharRange } from './text';
 import type { ReadingUnit } from './engine';
+import { lensTagLine } from '../../../shared/lens-tags';
 
 export interface MarkdownReading {
   units: ReadingUnit[];
@@ -47,6 +52,33 @@ const READ_BLOCKS = /^(Paragraph|ATXHeading\d|SetextHeading\d)$/;
 /** Silence before the first sentence of a block. */
 const BLOCK_PAUSE_S = 0.3;
 
+const firstLine = (doc: string, from: number, to: number) => {
+  const end = doc.indexOf('\n', from);
+  return doc.slice(from, end < 0 || end > to ? to : end);
+};
+
+/**
+ * The runs of text in an HTML block that starts with a Lens tag line: the
+ * lines between its tag lines and empty lines. The tag lines are hidden.
+ */
+function tagBlockRuns(doc: string, from: number, to: number, hide: (start: number, end: number) => void): CharRange[] {
+  const runs: CharRange[] = [];
+  let at = from;
+  let run: CharRange | null = null;
+  for (const line of doc.slice(from, to).split('\n')) {
+    const tag = lensTagLine(line);
+    if (tag || !line.trim()) {
+      if (tag) hide(at, at + line.length);
+      if (run) runs.push(run);
+      run = null;
+    } else if (run) run.end = at + line.length;
+    else run = { start: at, end: at + line.length };
+    at += line.length + 1;
+  }
+  if (run) runs.push(run);
+  return runs;
+}
+
 /**
  * `complete` parses the whole document first (up to 500 ms), as playback
  * needs; without it the tree CodeMirror already has is used, which covers at
@@ -67,6 +99,8 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
   for (const m of doc.matchAll(/%%[\s\S]*?%%|<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
   // Dataview-style fields (`id:: …`) and callout markers (`[!tip]`).
   for (const m of doc.matchAll(/^[ \t>]*[\w-]+::.*$/gm)) hide(m.index, m.index + m[0].length);
+  // Lens's colon fences (`:::callout {…}`, `:::`); its tag lines (`<callout …>`) are HTML, skipped below.
+  for (const m of doc.matchAll(/^[ \t>]*:{3,}.*$/gm)) hide(m.index, m.index + m[0].length);
   for (const m of doc.matchAll(/\[![\w-]+\][+-]?/g)) hide(m.index, m.index + m[0].length);
   for (const r of parseCriticMarkup(doc)) {
     if (r.type === 'deletion' || r.type === 'comment') {
@@ -81,9 +115,20 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
     }
   }
 
-  tree.iterate({
-    enter(node) {
-      const name = node.name;
+  const parser = state.facet(language)?.parser;
+  // `offset`: where the text `tree` was parsed from starts in the document.
+  const visit = (tree: Tree, offset: number) => tree.iterate({
+    enter(at) {
+      const name = at.name;
+      const node = { from: at.from + offset, to: at.to + offset };
+      if (name === 'HTMLBlock' && lensTagLine(firstLine(doc, node.from, node.to))) {
+        // Markdown took the text after the tag into its HTML block: read it as markdown of its own.
+        for (const run of tagBlockRuns(doc, node.from, node.to, hide)) {
+          if (parser) visit(parser.parse(doc.slice(run.start, run.end)), run.start);
+          else blocks.push(run);
+        }
+        return false;
+      }
       if (SKIP_NODES.has(name)) {
         hide(node.from, node.to);
         return false;
@@ -107,6 +152,7 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
       return undefined;
     },
   });
+  visit(tree, 0);
 
   // Flatten: the readable characters of each block, a "\n" after each.
   const chars: string[] = [];

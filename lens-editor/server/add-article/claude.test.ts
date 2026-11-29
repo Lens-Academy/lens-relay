@@ -80,7 +80,11 @@ describe("direct source review", () => {
     expect(buildVerifyPrompt("/tmp/review")).toContain(
       "Keep the appendix's own `## ... ^id` heading and its ID as the first line inside the callout",
     );
-    expect(buildVerifyPrompt("/tmp/review")).toContain('titled "Appendix" (`:::callout {title="Appendix" collapse="closed"}`');
+    expect(buildVerifyPrompt("/tmp/review")).toContain('titled "Appendix" (`<callout title="Appendix" collapse="closed">`');
+    // Lens tags, not the colon directives they replace.
+    expect(buildVerifyPrompt("/tmp/review")).toContain("an exact `<hide>` / `</hide>` block");
+    expect(buildVerifyPrompt("/tmp/review")).toContain("`<clip>[[../video_transcripts/...]]</clip>`");
+    expect(buildVerifyPrompt("/tmp/review")).not.toMatch(/::video\[\[|:::callout \{|nest with more colons/);
     expect(buildVerifyPrompt("/tmp/review")).toContain(
       "unless the body's own prose treats it as something to read inline rather than skip",
     );

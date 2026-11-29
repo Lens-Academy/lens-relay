@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { cardChoice, composeLens, readLensBody, type FoundCard, type LensFile } from "./lens-file";
+import { cardChoice, cardNames, composeLens, readLensBody, type FoundCard, type LensFile } from "./lens-file";
 import { splitFrontmatter } from "./module-file";
 import type { Atom } from "./types";
 
@@ -378,6 +378,39 @@ field:: value
       lens({ atoms: [atom], cards: under("one", cards), transcripts: new Map([["v", "Lens Edu/video_transcripts/v.md"]]) }),
     );
     expect(splitFrontmatter(content).body).toBe(original);
+  });
+});
+
+describe("cards written as tags", () => {
+  const original =
+    "\n#### Text\ncontent::\n\\### Exercises\n\n" +
+    '<callout title="Exercise" tone="amber">\n\nExercise One.\n\n</callout>\n\n<card>[[../Lenses/cev|CEV]]</card>\n\n' +
+    "<card allow-external>[[../Lenses/x|X]]</card>\n<card optional=\"yes\">[[../Lenses/z|Z]]</card>\n::card[[../Lenses/y|Y]]\n\nAfter.\n";
+
+  it("are read like the colon form, mixed with it, below the tag lines they followed", () => {
+    const read = readLensBody(original);
+    expect(read.cards).toEqual([
+      {
+        heading: 0,
+        after: ["Exercise One.", "</callout>"],
+        nth: 0,
+        block: '<card>[[../Lenses/cev|CEV]]</card>\n\n<card allow-external>[[../Lenses/x|X]]</card>\n<card optional="yes">[[../Lenses/z|Z]]</card>\n::card[[../Lenses/y|Y]]',
+      },
+    ]);
+    expect(read.parts).toEqual([{ text: '\\### Exercises\n\n<callout title="Exercise" tone="amber">\n\nExercise One.\n\n</callout>\n\nAfter.' }]);
+    expect(cardNames(read.cards[0].block)).toBe('"CEV", "X", "Z", "Y"');
+  });
+
+  it("are written back as they were written", () => {
+    const read = readLensBody(original);
+    const part = read.parts[0] as { text: string };
+    const atom: Atom = { anchor: "exercises", level: 3, title: "Exercises", words: 0, links: [], parts: [{ kind: "text", markdown: part.text }] };
+    expect(splitFrontmatter(composeLens(lens({ atoms: [atom], cards: under("exercises", read.cards) })).content).body).toBe(original);
+  });
+
+  it("make a card list's choice like the colon form", () => {
+    const at = "Lens Edu/Lenses/Iliad/A.3 Practice/Iliad A.3.7 - AI control.md";
+    expect(cardChoice(":::require_x_optional_lenses{x=1}\n<card>[[../../a|A]]</card>\n<card>[[../../b|B]]</card>\n:::", at)).toEqual({ pick: 1, readings: ["Lens Edu/Lenses/a.md", "Lens Edu/Lenses/b.md"] });
   });
 });
 

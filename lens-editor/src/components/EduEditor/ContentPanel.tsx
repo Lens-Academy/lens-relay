@@ -2,7 +2,11 @@ import { useEffect, useState, useRef, type ReactNode } from "react";
 import type { Section } from "../SectionEditor/parseSections";
 import { findOrphanCommentOffsets } from "./orphan-comments";
 import { OrphanCommentAnchors } from "./OrphanCommentAnchors";
-import { parseSections, calloutDepths } from "../SectionEditor/parseSections";
+import {
+  parseSections,
+  calloutDepths,
+  calloutTagAttributes,
+} from "../SectionEditor/parseSections";
 import {
   parseFields,
   parseFrontmatterFields,
@@ -160,7 +164,7 @@ export function ContentPanel({
   const { getOrConnect } = useDocConnection();
   const { metadata, folderNames } = useNavigation();
   const [sections, setSections] = useState<Section[]>([]);
-  // How deep each section sits in `#### Callout:` boxes (indented below)
+  // How deep each section sits in callout boxes (indented below)
   const depths = calloutDepths(sections);
   const [synced, setSynced] = useState(false);
   const [frontmatter, setFrontmatter] = useState<Map<string, string>>(
@@ -983,12 +987,14 @@ export function ContentPanel({
               const title = section.label.startsWith("Callout:")
                 ? section.label.slice("Callout:".length).trim()
                 : undefined;
+              // `<callout tone="..." collapse="...">`, or the fields under `#### Callout:`
+              const tag = calloutTagAttributes(section);
               return (
                 <CalloutRenderer
                   key={i}
                   title={title}
-                  tone={fields.get("tone")}
-                  collapse={fields.get("collapse")}
+                  tone={tag ? tag.tone : fields.get("tone")}
+                  collapse={tag ? tag.collapse : fields.get("collapse")}
                   onStartEdit={() => startEditingSection(i)}
                 />
               );

@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { convertWorksheet } from "./convert";
+import { isCard } from "./lens-file";
 import type { Converted, Worksheet } from "./types";
 
 const CORPUS = process.env.ILIAD_FIXTURES ?? "";
@@ -46,11 +47,14 @@ function handImport(edu: string): Map<string, HandImport> {
   return sheets;
 }
 
-/** Lines of text to compare: no empty lines, and every image at the same URL. */
+/** A line of the hand import, which wrote callouts as colon fences, in the tag form the converter writes. */
+const asTags = (line: string): string => line.replace(/^(\s*):{3,}callout\s*\{(.*)\}\s*$/, "$1<callout $2>").replace(/^(\s*):{3,}\s*$/, "$1</callout>");
+
+/** Lines of text to compare: no empty lines, every image at the same URL, and callouts as tags. */
 const comparable = (text: string): string[] =>
   text
     .split("\n")
-    .map((line) => line.trimEnd().replace(/(!\[[^\]]*\])\([^)]*\)/g, "$1(IMAGE)"))
+    .map((line) => asTags(line.trimEnd()).replace(/(!\[[^\]]*\])\([^)]*\)/g, "$1(IMAGE)"))
     .filter(Boolean);
 
 /**
@@ -65,7 +69,7 @@ function sourceLines(body: string): string[] {
     if (line === "#### Text" || line === "content::" || line.startsWith("source:: ")) continue;
     if (/^:::require_x_optional_lenses/.test(line)) cards = true;
     else if (cards && line.trim() === ":::") cards = false;
-    else if (!cards && !line.startsWith("::card")) kept.push(line === "#### Video" ? "[video]" : line);
+    else if (!cards && !isCard(line)) kept.push(line === "#### Video" ? "[video]" : line);
   }
   return comparable(kept.join("\n"));
 }
@@ -123,8 +127,8 @@ describe.skipIf(!CORPUS)("the whole course", { timeout: 120_000 }, () => {
       expect(await convert(slug), slug).toEqual(converted);
       warnings.push(...converted.warnings);
       const text = textOf(converted);
-      // Outside maths and code: no comment, component, relative link or single dollar of the source.
-      const prose = text.replace(/```[\s\S]*?```|\$\$[\s\S]*?\$\$|`[^`\n]*`|\\\$/g, "");
+      // Outside maths and code: no comment, component, relative link or single dollar of the source. Lens's own `<callout>` lines are no component.
+      const prose = text.replace(/```[\s\S]*?```|\$\$[\s\S]*?\$\$|`[^`\n]*`|\\\$|^[ \t]*<\/?callout\b.*$/gm, "");
       expect(prose.match(/\{\/\*|\*\/\}|<\/?[A-Za-z][^<>\n]*>|\]\([#/][^)]*\)|\$/g) ?? [], slug).toEqual([]);
       expect(text.match(/^#.*$/gm) ?? [], slug).toEqual([]);
       const anchors = converted.atoms.map((atom) => atom.anchor);

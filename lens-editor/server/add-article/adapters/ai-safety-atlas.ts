@@ -1,5 +1,6 @@
 import type { AdapterContext, AdapterExtract, SiteAdapter } from "./types";
 import { isVideoEmbedUrl, videoEmbedMarker } from "./util";
+import { calloutOpen } from "../../../shared/lens-tags";
 
 const SITE_NAME = "AI Safety Atlas";
 const ORIGIN = "https://ai-safety-atlas.com";
@@ -134,10 +135,6 @@ function atlasNoteboxes(doc: Document): AtlasNotebox[] {
     .filter((box) => box.title.length > 0);
 }
 
-function escapeDirectiveAttribute(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
 function wrapAtlasNoteboxes(md: string, noteboxes: AtlasNotebox[]): string {
   let result = md;
   for (const box of noteboxes) {
@@ -160,8 +157,8 @@ function wrapAtlasNoteboxes(md: string, noteboxes: AtlasNotebox[]): string {
     const time = box.readingTime
       ? ` · ${box.readingTime}${/\bread\b/i.test(box.readingTime) ? "" : " read"}`
       : "";
-    const title = escapeDirectiveAttribute(`${box.title} — Optional${time}`);
-    const callout = `:::callout {title="${title}" tone="neutral" collapse="closed"}\n${body}\n\n:::\n`;
+    const open = calloutOpen({ title: `${box.title} — Optional${time}`, tone: "neutral", collapse: "closed" });
+    const callout = `${open}\n\n${body}\n\n</callout>\n`;
     result = [...lines.slice(0, start), callout, ...lines.slice(end)].join("\n");
   }
   return result;

@@ -51,6 +51,7 @@
  * How atoms are packed by size (`pack`): see there.
  */
 
+import { lensTagLine } from "../../../shared/lens-tags";
 import { headingAnchor } from "./anchor";
 import { lensKey, type Atom, type Pin, type PlannedLens } from "./types";
 
@@ -185,6 +186,7 @@ function tokens(markdown: string): string[] {
       .replace(/\$\$[\s\S]*?\$\$/g, " ")
       .replace(/\$[^$\n]*\$/g, " ")
       .replace(/^:::.*$/gm, " ")
+      .replace(/^.*$/gm, (line) => (lensTagLine(line) ? " " : line))
       .replace(/<[^>\n]*>/g, " ")
       .replace(/\]\([^)\s]*\)/g, "] ")
       .toLowerCase()

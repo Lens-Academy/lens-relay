@@ -1,6 +1,7 @@
 /**
- * The header of a callout box (`#### Callout: Title` with tone::/collapse::)
- * and the closing marker (`#### End Callout`). The sections between them are
+ * The header of a callout box (`#### Callout: Title` with tone::/collapse::,
+ * or `<callout title="Title" tone="..." collapse="...">`) and the closing
+ * marker (`#### End Callout`, or `</callout>`). The sections between them are
  * the box's contents; ContentPanel indents them under this header.
  */
 
@@ -14,7 +15,7 @@ const TONE_CLASSES: Record<string, string> = {
 };
 
 interface CalloutRendererProps {
-  /** The title after `Callout:`, if any. */
+  /** The title after `Callout:` (or in `title=""`), if any. */
   title?: string;
   tone?: string;
   collapse?: string;

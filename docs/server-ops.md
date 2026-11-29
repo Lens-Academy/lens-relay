@@ -600,7 +600,8 @@ The sync puts the readings after an Iliad lens into a group in three cases:
 - The lens's text says to pick ("Pick one", "one of these papers"), and a
   list of the readings follows.
 - A card list of the hand import (`:::require_x_optional_lenses{x=k}`) in
-  the lens asks for k of them.
+  the lens asks for k of them. Its cards may be written `::card[[...]]` or
+  `<card>[[...]]</card>`; the sync reads both and copies them as written.
 
 A card in a lens whose reading is now in a group leaves the lens, because
 the module offers the reading in the group. A card list leaves only when a

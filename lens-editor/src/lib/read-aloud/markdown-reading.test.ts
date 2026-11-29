@@ -35,6 +35,19 @@ describe('buildMarkdownReading', () => {
     expect(texts(doc)).toEqual(['See the paper and now.', 'Done.']);
   });
 
+  it('skips Lens tag lines and colon fences, and reads what they hold', () => {
+    const doc = [
+      '<callout title="Hint" collapse="closed">', '', 'Try two.', '', '</callout>', '',
+      ':::callout {title="Old hint"}', 'Try three.', ':::', '',
+      'A <note>side note</note> here.',
+    ].join('\n');
+    expect(texts(doc)).toEqual(['Try two.', 'Try three.', 'A side note here.']);
+  });
+
+  it('reads the text that markdown takes into a tag line\'s HTML block, without the tags', () => {
+    expect(texts('<callout title="Hint">\nTry **two**,\nsee [this](https://x.test) and [[Page|that]].\n</callout>\n\nAfter.')).toEqual(['Try two, see this and that.', 'After.']);
+  });
+
   it('reads list items and quotes without their marks, each as its own unit', () => {
     expect(texts('- First item\n- Second item\n\n> A quote that\n> spans lines.\n')).toEqual([
       'First item',

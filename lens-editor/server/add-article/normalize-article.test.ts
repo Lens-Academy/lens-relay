@@ -10,7 +10,7 @@ describe("normalizeArticleBody", () => {
     expect(normalizeArticleBody(once.body, "https://example.com/post").body).toBe(once.body);
   });
 
-  it("never inserts collapse directives", () => {
+  it("never inserts hide blocks", () => {
     const input = [
       "Intro.",
       "",
@@ -26,6 +26,7 @@ describe("normalizeArticleBody", () => {
     ].join("\n");
     const normalized = normalizeArticleBody(input, "https://example.com/post");
     expect(normalized.body).not.toContain(":::collapse");
+    expect(normalized.body).not.toContain("<hide>");
     expect(normalized.body).toContain("## Acknowledgements");
     expect(normalized.body).toContain("## References");
     expect(normalized.body).toContain("[The sequel](https://example.com/next)");

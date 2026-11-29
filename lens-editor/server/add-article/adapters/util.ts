@@ -149,10 +149,10 @@ export function isVideoEmbedUrl(src: string | null | undefined): boolean {
 /**
  * Emit a private placeholder line for a video embed. Raw <iframe>s are
  * rejected by the Lens article validator; the canonical form is a
- * `::video[[../video_transcripts/…]]` directive backed by an imported
+ * `<clip>[[../video_transcripts/…]]</clip>` tag backed by an imported
  * transcript document. The transcript path needs network work, so extraction
  * emits this marker and the pipeline's resolving-videos stage replaces every
- * marker with the directive (importing the video first when needed) or, when
+ * marker with the clip (importing the video first when needed) or, when
  * that is impossible, a plain link — see server/add-article/video-embeds.ts.
  * Only call on a src that passed `isVideoEmbedUrl`.
  */
