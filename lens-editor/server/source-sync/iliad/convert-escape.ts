@@ -10,10 +10,7 @@
  * tags replace and Lens still reads.
  */
 
-import { LENS_TAG_NAMES } from "../../../shared/lens-tags";
-
-/** `<` that starts one of Lens's tags, or its closing tag. Other HTML is left as written. */
-const LENS_TAG_START = new RegExp(`<(?=/?(?:${LENS_TAG_NAMES.join("|")})(?![\\w-]))`, "gi");
+import { escapeLensTags, isLensTagStart } from "../../../shared/lens-tags";
 
 /**
  * Running text: `%%` would open a comment, `10:30` holds the directive `:30`,
@@ -26,10 +23,7 @@ export function escapeText(text: string): string {
     .map((part, i) =>
       i % 2
         ? part
-        : part
-            .replace(/%%/g, "\\%\\%")
-            .replace(/(?<!:):(?=[^\s\p{P}\p{S}])/gu, "\\:")
-            .replace(LENS_TAG_START, "&lt;"),
+        : escapeLensTags(part.replace(/%%/g, "\\%\\%").replace(/(?<!:):(?=[^\s\p{P}\p{S}])/gu, "\\:")),
     )
     .join("");
 }
@@ -37,10 +31,13 @@ export function escapeText(text: string): string {
 /**
  * A line of text Lens would read as structure: a `key::` field of the
  * segment, a `:::` fence, or the `\#` that escapes a heading, which Lens
- * turns back into `#`.
+ * turns back into `#`. And a `\<note>` anywhere in it, which Lens reads as
+ * a tag (a backslash escapes nothing there).
  */
 export function escapeLineStart(line: string): string {
   return line
+    // The page's `\<note>` is copied as written, and the platform reads it as a tag all the same.
+    .replace(/\\</g, (escaped, at: number) => (isLensTagStart(line, at + 1) ? "&lt;" : escaped))
     .replace(/^([\w-]+)(::)/, "$1\\$2")
     .replace(/^( {0,3})(:{2,})/, "$1\\$2")
     .replace(/^\\#/, "&#35;")

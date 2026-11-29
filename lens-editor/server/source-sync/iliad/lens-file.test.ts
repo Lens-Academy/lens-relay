@@ -385,7 +385,7 @@ describe("cards written as tags", () => {
   const original =
     "\n#### Text\ncontent::\n\\### Exercises\n\n" +
     '<callout title="Exercise" tone="amber">\n\nExercise One.\n\n</callout>\n\n<card>[[../Lenses/cev|CEV]]</card>\n\n' +
-    "<card allow-external>[[../Lenses/x|X]]</card>\n::card[[../Lenses/y|Y]]\n\nAfter.\n";
+    "<card allow-external>[[../Lenses/x|X]]</card>\n<card optional=\"yes\">[[../Lenses/z|Z]]</card>\n::card[[../Lenses/y|Y]]\n\nAfter.\n";
 
   it("are read like the colon form, mixed with it, below the tag lines they followed", () => {
     const read = readLensBody(original);
@@ -394,11 +394,11 @@ describe("cards written as tags", () => {
         heading: 0,
         after: ["Exercise One.", "</callout>"],
         nth: 0,
-        block: "<card>[[../Lenses/cev|CEV]]</card>\n\n<card allow-external>[[../Lenses/x|X]]</card>\n::card[[../Lenses/y|Y]]",
+        block: '<card>[[../Lenses/cev|CEV]]</card>\n\n<card allow-external>[[../Lenses/x|X]]</card>\n<card optional="yes">[[../Lenses/z|Z]]</card>\n::card[[../Lenses/y|Y]]',
       },
     ]);
     expect(read.parts).toEqual([{ text: '\\### Exercises\n\n<callout title="Exercise" tone="amber">\n\nExercise One.\n\n</callout>\n\nAfter.' }]);
-    expect(cardNames(read.cards[0].block)).toBe('"CEV", "X", "Y"');
+    expect(cardNames(read.cards[0].block)).toBe('"CEV", "X", "Z", "Y"');
   });
 
   it("are written back as they were written", () => {

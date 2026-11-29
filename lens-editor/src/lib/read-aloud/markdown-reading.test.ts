@@ -45,7 +45,7 @@ describe('buildMarkdownReading', () => {
   });
 
   it('reads the text that markdown takes into a tag line\'s HTML block, without the tags', () => {
-    expect(texts('<callout title="Hint">\nTry two,\nthen three.\n</callout>\n\nAfter.')).toEqual(['Try two, then three.', 'After.']);
+    expect(texts('<callout title="Hint">\nTry **two**,\nsee [this](https://x.test) and [[Page|that]].\n</callout>\n\nAfter.')).toEqual(['Try two, see this and that.', 'After.']);
   });
 
   it('reads list items and quotes without their marks, each as its own unit', () => {

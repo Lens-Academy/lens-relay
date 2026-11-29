@@ -6,7 +6,7 @@
  * in the original text.
  */
 
-import { lensTagLine } from "../../../shared/lens-tags";
+import { isSegmentLine, lensTagLine } from "../../../shared/lens-tags";
 
 export interface Section {
   /** Section type: 'frontmatter', 'video', 'text', 'chat', 'heading', or 'unknown' */
@@ -81,7 +81,7 @@ export function parseSections(text: string): Section[] {
     });
   }
 
-  headers.push(...calloutTagLines(text, pos, headers));
+  headers.push(...calloutTagLines(text, pos));
   headers.sort((a, b) => a.from - b.from);
 
   // If no headers found after frontmatter, the rest is one section
@@ -147,16 +147,13 @@ export function parseSections(text: string): Section[] {
 
 /**
  * The `<callout ...>` and `</callout>` lines that box whole segments: a pair
- * with a `#### ` header between them. They open and close a box just as
- * `#### Callout: T` and `#### End Callout` do (level 4, like those headers).
- * A pair with no header between is text inside a segment's field, as the
- * colon form `:::callout` is, and an opening line with no closing one too.
+ * with a segment between them, by the platform's rule (`isSegmentLine`: a
+ * `#### <Type>` header of a segment type, or a question embed). They open and
+ * close a box just as `#### Callout: T` and `#### End Callout` do (level 4,
+ * like those headers). Any other pair is text inside a segment's field, as
+ * the colon form `:::callout` is, and an opening line with no closing one too.
  */
-function calloutTagLines(
-  text: string,
-  pos: number,
-  headers: { level: number; from: number }[],
-) {
+function calloutTagLines(text: string, pos: number) {
   const open: { from: number; lineEnd: number; label: string }[] = [];
   const found: {
     level: number;
@@ -167,7 +164,7 @@ function calloutTagLines(
   }[] = [];
   for (const m of text.slice(pos).matchAll(/^.*$/gm)) {
     const tag = lensTagLine(m[0]);
-    if (tag?.name !== "callout") continue;
+    if (tag?.name !== "callout" || tag.selfClosing) continue;
     const from = pos + m.index;
     const line = { from, lineEnd: from + m[0].length };
     if (!tag.closing) {
@@ -177,10 +174,8 @@ function calloutTagLines(
     }
     const opener = open.pop();
     if (!opener) continue;
-    const boxes = headers.some(
-      (h) => h.level === 4 && h.from > opener.from && h.from < from,
-    );
-    if (!boxes) continue;
+    if (!text.slice(opener.lineEnd, from).split("\n").some(isSegmentLine))
+      continue;
     const { label } = opener;
     found.push(
       {

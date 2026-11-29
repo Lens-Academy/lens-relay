@@ -47,7 +47,7 @@ describe("document structure", () => {
       "a\\*b \\[x\\] \\`c\\` \\$5 \\~3 \\<br\\> snake_case \\_x\\_ 100\\%\\%",
     );
     const out = convert([text("# not a heading"), text("1. not a list"), text(":::callout not a box"), text("<callout> not a box")]);
-    expect(out.body).toBe("\\# not a heading\n\n1\\. not a list\n\n\\::\\:callout not a box\n\n\\<callout\\> not a box\n");
+    expect(out.body).toBe("\\# not a heading\n\n1\\. not a list\n\n\\::\\:callout not a box\n\n&lt;callout\\> not a box\n");
   });
 
   it("nests lists by level and numbers ordered ones", () => {
@@ -235,7 +235,7 @@ describe("Atlas components", () => {
       table([["type", [text("noteBox")]], ["title", [text("Open box")]], ["collapsed", [text("no")]], ["content", [text("Shown.")]]]),
     ]);
     expect(out.body).toBe(
-      `<callout title="The 'bitter' lesson 1" tone="neutral" collapse="closed">\n\nOuter text.\n\n` +
+      `<callout title="The &quot;bitter&quot; lesson {1}" tone="neutral" collapse="closed">\n\nOuter text.\n\n` +
         `<callout tone="amber">\n\nCareful.\n\n</callout>\n\n</callout>\n\n` +
         `<callout title="Open box" tone="neutral">\n\nShown.\n\n</callout>\n`,
     );
@@ -327,6 +327,8 @@ describe("escaping", () => {
     ["{++added++} {--gone--} {==marked==}", "\\{++added++} \\{--gone--} \\{==marked==}"],
     ["Fill ____ in, use __name__", "Fill \\_\\_\\_\\_ in, use \\_\\_name\\_\\_"],
     ["see <https://x.test> or <x>", "see <https://x.test> or \\<x\\>"],
+    // The platform reads `\<callout>` as a tag, so a Lens tag's `<` is written `&lt;`; other HTML keeps its backslash.
+    ["a <callout> or </note> or <notes>", "a &lt;callout\\> or &lt;/note\\> or \\<notes\\>"],
   ])("%s", (input, expected) => {
     expect(escapeInline(input)).toBe(expected);
   });

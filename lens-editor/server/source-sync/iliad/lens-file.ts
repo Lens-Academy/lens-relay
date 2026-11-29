@@ -67,8 +67,15 @@ export interface LensBody {
 const SEGMENT = /^####\s+([^:\n]+?)(?::.*)?\s*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^[\\!]?#{2,4}\s+(\S.*?)\s*$/;
-/** A card line: `<card>[[...]]</card>` (`<card allow-external>` too), or `::card[[...]]{...}` from before tags. */
-const CARD = /^(?:::card|<card(?:\s+[\w-]+)*\s*>)\[\[/;
+/**
+ * The start of a card line, up to its link: `<card>[[`, with attributes as
+ * the platform reads them (`<card allow-external>`, `<card x="y">`), or
+ * `::card[[` from before tags.
+ */
+const CARD_START = String.raw`(?:::card|<card(?:\s+[\w-]+(?:\s*=\s*"[^"]*")?)*\s*>)\[\[`;
+const CARD = new RegExp(`^${CARD_START}`);
+/** Each card of a block: the link target, and its title if it has one. */
+const CARD_LINKS = new RegExp(`^${CARD_START}([^\\]|]+)(?:\\|([^\\]]*))?\\]\\]`, "gm");
 /** Whether `line` is a card. */
 export const isCard = (line: string): boolean => CARD.test(line);
 /** A card list of the hand import, `:::require_x_optional_lenses{x=k}`: k of its cards. */
@@ -309,7 +316,7 @@ export function cardChoice(block: string, lensPath: string): { pick: number; rea
 
 /** The titles of the cards in a card block, for a person to recognise it: "CEV", "Corrigibility". */
 export function cardNames(block: string): string {
-  return [...block.matchAll(/^(?:::card|<card(?:\s+[\w-]+)*\s*>)\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/gm)].map((m) => `"${(m[2] ?? m[1]).trim()}"`).join(", ");
+  return [...block.matchAll(CARD_LINKS)].map((m) => `"${(m[2] ?? m[1]).trim()}"`).join(", ");
 }
 
 /**

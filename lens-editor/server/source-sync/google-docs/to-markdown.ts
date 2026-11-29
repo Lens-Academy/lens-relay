@@ -38,6 +38,7 @@ import type {
   TextStyle,
 } from "./docs-types";
 import { typstMathToTex } from "./typst-math";
+import { calloutOpen, escapeLensTags, isLensTagStart } from "../../../shared/lens-tags";
 
 export interface ConvertOptions {
   /** URL to embed for an inline object (image), or null if it has none. */
@@ -116,17 +117,18 @@ export function escapeInline(text: string): string {
 }
 
 function escapeText(text: string): string {
-  return (
+  return escapeLensTags(
     text
       // `^` after `[`: "[^x]" typed as text must not read as a footnote.
-      .replace(/[\\`*[\]~$<>]|(?<=\[)\^/g, "\\$&")
+      // The `<` of a Lens tag is written `&lt;` (last): the platform reads `\<callout>` as a tag too.
+      .replace(/[\\`*[\]~$<>]|(?<=\[)\^/g, (c, at: number, all: string) => (c === "<" && isLensTagStart(all, at) ? c : `\\${c}`))
       .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
       // `:name` is a remark-directive; "Note:important" would lose its second word.
       .replace(/:(?=[A-Za-z])/g, "\\:")
       .replace(/&(?=#?\w+;)/g, "\\&")
       // CriticMarkup ({++ ++}, {-- --}, {== ==}): the editor and publishing act on it.
       .replace(/\{(?=\+\+|--|==)/g, "\\{")
-      .replace(/%%/g, "\\%\\%")
+      .replace(/%%/g, "\\%\\%"),
   );
 }
 
@@ -403,11 +405,6 @@ function cellLink(elements: StructuralElement[] | undefined): string | null {
     }
   }
   return null;
-}
-
-/** A double quote would end the attribute early. Braces ended the attributes of the colon directives that tags replaced, and are still left out. */
-function attrValue(text: string): string {
-  return text.replace(/"/g, "'").replace(/[{}]/g, "");
 }
 
 /** Prefix every line of a block (for blockquotes and list continuations). */
@@ -884,9 +881,7 @@ class Converter {
 
   /** A `<callout>` box; one nested inside is just a tag pair between its tags. */
   private box(inner: string[], title: string | null, tone: string, collapsed: boolean): string[] {
-    const titled = title ? `title="${attrValue(title)}" ` : "";
-    const collapse = collapsed ? ` collapse="closed"` : "";
-    return [`<callout ${titled}tone="${tone}"${collapse}>`, ...inner, "</callout>"];
+    return [calloutOpen({ title, tone, collapse: collapsed ? "closed" : null }), ...inner, "</callout>"];
   }
 
   private gfmTable(cells: StructuralElement[][][]): string {

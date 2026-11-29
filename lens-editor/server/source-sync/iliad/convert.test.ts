@@ -280,6 +280,12 @@ describe("boxes", () => {
     );
   });
 
+  it("writes a title as it is, a quote as &quot;", async () => {
+    const converted = await convert(`<Solution title='Proof of {x}, the "key" step'>`, "P", "</Solution>");
+    expect(textOf(converted).split("\n")[0]).toBe('<callout title="Proof of {x}, the &quot;key&quot; step" tone="neutral" collapse="closed">');
+    expect(converted.warnings).toEqual([]);
+  });
+
   it("reads a component written on one line as the same box", async () => {
     expect(await lens("<Hint>Try $n = 2$.</Hint>")).toBe('<callout title="Hint" tone="neutral" collapse="closed">\n\nTry $$n = 2$$.\n\n</callout>');
   });
@@ -545,7 +551,9 @@ describe("what Lens would read as its own syntax", () => {
   });
 
   it("escapes text that would read as a Lens tag, and leaves other HTML as written", async () => {
-    expect(await lens("Type <note or </Callout to tag it; a <b and a <notes stay.")).toBe("Type &lt;note or &lt;/Callout to tag it; a <b and a <notes stay.");
+    expect(await lens("Type <note or </callout to tag it; a <b, a <notes and a </Callout stay.")).toBe("Type &lt;note or &lt;/callout to tag it; a <b, a <notes and a </Callout stay.");
+    // A backslash escapes nothing for Lens, so the page's \<note> is written as &lt; too; other escapes stay.
+    expect(await lens("An escaped \\<note> and \\<b> and \\*.")).toBe("An escaped &lt;note> and \\<b> and \\*.");
     expect(escapeText("<callout> <hide>x</hide> <card allow-external> <clip> <answer> <question> <footnote> <sup>")).toBe(
       "&lt;callout> &lt;hide>x&lt;/hide> &lt;card allow-external> &lt;clip> &lt;answer> &lt;question> &lt;footnote> <sup>",
     );

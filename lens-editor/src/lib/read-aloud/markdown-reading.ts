@@ -16,7 +16,8 @@
  */
 
 import type { EditorState } from '@codemirror/state';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
+import type { Tree } from '@lezer/common';
 import { parse as parseCriticMarkup } from '../criticmarkup-parser';
 import { splitSentences, type CharRange } from './text';
 import type { ReadingUnit } from './engine';
@@ -57,22 +58,25 @@ const firstLine = (doc: string, from: number, to: number) => {
 };
 
 /**
- * An HTML block that starts with a Lens tag line: the tag lines are not
- * read, and each run of other lines between them is read as one block.
+ * The runs of text in an HTML block that starts with a Lens tag line: the
+ * lines between its tag lines and empty lines. The tag lines are hidden.
  */
-function readTagBlock(doc: string, from: number, to: number, hide: (start: number, end: number) => void, blocks: CharRange[]) {
+function tagBlockRuns(doc: string, from: number, to: number, hide: (start: number, end: number) => void): CharRange[] {
+  const runs: CharRange[] = [];
   let at = from;
   let run: CharRange | null = null;
   for (const line of doc.slice(from, to).split('\n')) {
-    if (lensTagLine(line) || !line.trim()) {
-      if (lensTagLine(line)) hide(at, at + line.length);
-      if (run) blocks.push(run);
+    const tag = lensTagLine(line);
+    if (tag || !line.trim()) {
+      if (tag) hide(at, at + line.length);
+      if (run) runs.push(run);
       run = null;
     } else if (run) run.end = at + line.length;
     else run = { start: at, end: at + line.length };
     at += line.length + 1;
   }
-  if (run) blocks.push(run);
+  if (run) runs.push(run);
+  return runs;
 }
 
 /**
@@ -111,11 +115,18 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
     }
   }
 
-  tree.iterate({
-    enter(node) {
-      const name = node.name;
+  const parser = state.facet(language)?.parser;
+  // `offset`: where the text `tree` was parsed from starts in the document.
+  const visit = (tree: Tree, offset: number) => tree.iterate({
+    enter(at) {
+      const name = at.name;
+      const node = { from: at.from + offset, to: at.to + offset };
       if (name === 'HTMLBlock' && lensTagLine(firstLine(doc, node.from, node.to))) {
-        readTagBlock(doc, node.from, node.to, hide, blocks);
+        // Markdown took the text after the tag into its HTML block: read it as markdown of its own.
+        for (const run of tagBlockRuns(doc, node.from, node.to, hide)) {
+          if (parser) visit(parser.parse(doc.slice(run.start, run.end)), run.start);
+          else blocks.push(run);
+        }
         return false;
       }
       if (SKIP_NODES.has(name)) {
@@ -141,6 +152,7 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
       return undefined;
     },
   });
+  visit(tree, 0);
 
   // Flatten: the readable characters of each block, a "\n" after each.
   const chars: string[] = [];

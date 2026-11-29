@@ -392,4 +392,18 @@ describe("callout headers", () => {
     ].join("\n");
     expect(parseSections(text).map((s) => s.type)).toEqual(["text", "text"]);
   });
+
+  it("boxes segments only under the platform's rule: a segment header or a question embed between the tags", () => {
+    const types = (inner: string[]) =>
+      parseSections(["#### Text", "content:: Before.", "<callout>", ...inner, "</callout>"].join("\n")).map((s) => s.type);
+    // A `#### ` heading that is no segment type is text, the box with it.
+    expect(types(["#### Background", "Words."])).toEqual(["text", "heading"]);
+    // A lone question embed is a segment: the box holds it.
+    expect(types(["![[../Questions/q1]]"])).toEqual(["text", "callout", "end-callout"]);
+    expect(types(["#### Chat: Discuss", "instructions:: Talk."])).toEqual(["text", "callout", "chat", "end-callout"]);
+    // Single-quoted attributes are no tag for the platform, so the lines are text.
+    expect(
+      parseSections(["<callout title='x'>", "#### Text", "content:: In.", "</callout>"].join("\n")).map((s) => s.type),
+    ).toEqual(["body", "text"]);
+  });
 });

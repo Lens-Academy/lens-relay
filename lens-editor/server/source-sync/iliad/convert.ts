@@ -32,6 +32,7 @@
 
 import { PermanentImageError } from "../types";
 import { headingAnchor, uniqueAnchors } from "./anchor";
+import { calloutOpen } from "../../../shared/lens-tags";
 import { escapeLineStart, escapeText, guardMath, guardMathLine, lensMarkupIn } from "./convert-escape";
 import { HIDDEN_OPEN, isLogistics, onlyTimetable } from "./convert-logistics";
 import { convertInline, maskSpans, tagAt, type InlineRules, type Tag } from "./mdx-inline";
@@ -514,12 +515,9 @@ class Conversion {
       if (tag.name === "Exercise" && tag.attributes.id && at !== null) this.exercise(tag.attributes.id, at);
       if (!box) this.warn(`${raw} has a type this sync does not know; it is shown as a note`);
       const { tone, closed } = box ?? CALLOUTS.note;
-      // An attribute value ends at the first `"`. Braces ended the attributes of the colon directive, and are still left out.
-      const shown = (title || (box ?? CALLOUTS.note).title).replace(/"/g, "'").replace(/[{}]/g, "");
-      if (title && shown !== title) this.warn(`the title of ${raw} is written as "${shown}"`);
       entry.box = true;
       // An empty line after the tag (and before the closing one): without it markdown reads the text below as part of the HTML tag.
-      this.emit(`${entry.indent}<callout title="${shown}" tone="${tone}"${closed ? ' collapse="closed"' : ""}>`);
+      this.emit(entry.indent + calloutOpen({ title: title || (box ?? CALLOUTS.note).title, tone, collapse: closed ? "closed" : null }));
       this.blank();
     } else if (!isAnchor(tag)) {
       this.warn(`${raw} ${UNKNOWN}`);
