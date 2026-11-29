@@ -1540,7 +1540,10 @@
   .lens-page-area:has(> .lens-outline) .cm-content {
     margin-right: 32px;
   }
-  .lens-page-area:has(> .lens-outline) .cm-content .cm-comment-badges {
+  /* .cm-comment-badge.is-margin before the badges of a line were grouped
+     (.cm-comment-badges, PR 251), so this holds either way */
+  .lens-page-area:has(> .lens-outline) .cm-content .cm-comment-badges,
+  .lens-page-area:has(> .lens-outline) .cm-content .cm-comment-badge.is-margin {
     position: static;
     margin-top: 0;
   }
