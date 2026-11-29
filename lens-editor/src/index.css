@@ -1528,13 +1528,14 @@
 /* The page area (EditorArea) is a container. Where it is too narrow for the
    dashes beside the 580px text column (comments and the right panel open on
    a laptop), the text column leaves them a strip at its right, so the
-   outline stays where it always is (Luc, 29 Nov 2026). Phones have no dashes:
-   their outline is in the right drawer. */
+   outline stays where it always is (Luc, 29 Nov 2026). Only where the dashes
+   are drawn: phones have none (their outline is in the right drawer), nor a
+   page with fewer than two headings. */
 .lens-page-area {
   container: lens-page / inline-size;
 }
 @container lens-page (max-width: 700px) {
-  .lens-page-area .cm-content {
+  .lens-page-area:has(> .lens-outline) .cm-content {
     margin-right: 64px;
   }
 }
