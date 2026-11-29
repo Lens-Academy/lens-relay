@@ -196,8 +196,8 @@ export function CommentCard(props: CommentCardProps): ReactElement {
 
   // Notion's discussion card (index.css): at rest a faint border, hovered a
   // grey background, open (focused) a shadow; both nudge it left. Messages
-  // are rows with an avatar, joined by a thread line; each has a toolbar
-  // while the pointer is over it. An open card has the reply bar.
+  // are rows of number (the first), name and time over the text; each has a
+  // toolbar while the pointer is over it. An open card has the reply bar.
   return (
     <div
       ref={cardRef}
@@ -205,8 +205,9 @@ export function CommentCard(props: CommentCardProps): ReactElement {
       data-resolved={resolved ? '' : undefined}
       onClick={handleCardClick}
     >
-      {/* Number, as on the comment's marker in the page (HTML pages) */}
-      {(number != null || resolved) && (
+      {/* A card with a quote of its text (HTML pages): the number and
+          Resolved in front of the quote; otherwise on the first message's line */}
+      {thread.anchor && (number != null || resolved) && (
         <div className="lens-comment-card-top">
           {number != null && (
             <span className="lens-comment-number" title={`Comment ${number}`}>
@@ -224,6 +225,8 @@ export function CommentCard(props: CommentCardProps): ReactElement {
           <CommentRow
             key={message.id}
             message={message}
+            number={index === 0 && !thread.anchor ? number : undefined}
+            resolved={index === 0 && !thread.anchor && !!resolved}
             onEdit={onEdit}
             onDelete={onDelete}
             onReact={onReact}
@@ -277,6 +280,10 @@ export function CommentCard(props: CommentCardProps): ReactElement {
 
 interface CommentRowProps {
   message: MessageView;
+  /** The thread's number, in front of the first message's name (as on its marker in the page). */
+  number?: number;
+  /** Resolved, said after the first message's time. */
+  resolved?: boolean;
   onEdit: (message: MessageView, newBody: string) => void;
   onDelete: (message: MessageView) => void;
   onReact?: (message: MessageView, emoji: string) => void;
@@ -313,7 +320,7 @@ function HeardBody({ body, heard }: { body: string; heard: HeardInMessage | null
   );
 }
 
-function CommentRow({ message, onEdit, onDelete, onReact, onResolve, onCopyLink, heard, onReadFrom }: CommentRowProps) {
+function CommentRow({ message, number, resolved, onEdit, onDelete, onReact, onResolve, onCopyLink, heard, onReadFrom }: CommentRowProps) {
   const [editing, setEditing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { open: pickerOpen, setOpen: setPickerOpen, toggle: togglePicker, position: pickerAt, buttonRef: pickerButton, menuRef: pickerMenu } = useMenuPopover(236);
@@ -357,13 +364,20 @@ function CommentRow({ message, onEdit, onDelete, onReact, onResolve, onCopyLink,
 
   return (
     <div className="comment-item lens-comment-row">
-      {/* Notion's avatar for someone without a photo: their initial */}
-      <span className="lens-comment-avatar" aria-hidden="true">{author.trim().charAt(0).toUpperCase() || '?'}</span>
+      {/* One line: the thread's number (first message only), name, time;
+          no avatar, so a card takes less height (Luc, 29 Nov 2026) */}
       <div className="lens-comment-head">
+        {number != null && (
+          <span className="lens-comment-number" title={`Comment ${number}`}>
+            <CommentIcon size={14} />
+            {number}
+          </span>
+        )}
         <span className="lens-comment-author">{author}</span>
         {timestamp && (
           <span className="lens-comment-time">{formatTimestamp(timestamp)}</span>
         )}
+        {resolved && <span className="lens-comment-resolved">Resolved</span>}
       </div>
       <p
         className={`lens-comment-body${onReadFrom ? ' is-listenable' : ''}`}
