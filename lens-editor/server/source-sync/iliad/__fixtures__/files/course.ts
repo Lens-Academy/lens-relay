@@ -146,9 +146,9 @@ source:: [[../Lenses/Iliad B.3.2 - Degeneracy]]
 
 Read these: [CEV](https://example.org/cev), [Corrigibility](https://example.org/corrigibility).
 
-::card[[../Lenses/cev|CEV]]
+<card>[[../Lenses/cev|CEV]]</card>
 
-::card[[../Lenses/corrigibility|Corrigibility]]
+<card>[[../Lenses/corrigibility|Corrigibility]]</card>
 
 Then discuss in groups.
 

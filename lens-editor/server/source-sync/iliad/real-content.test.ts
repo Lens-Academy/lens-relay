@@ -90,11 +90,6 @@ describe.skipIf(!FIXTURES)("the hand import, read back and composed again", () =
     expect(blocks.filter((block) => block.reading && !block.reading.url)).toEqual([]);
     expect(new Set(state.lenses.map((lens) => lens.slug)).size).toBe(27);
     expect(state.transcripts.size).toBe(6);
-    // Every card is taken out of the text and kept: 85 card lines, 4 of the blocks are choose-x lists.
-    const cards = state.lenses.flatMap((lens) => lens.cards.map((card) => card.block));
-    expect(cards.join("\n").match(/^::card\[\[/gm)).toHaveLength(85);
-    expect(cards.filter((block) => block.startsWith(":::require_x_optional_lenses"))).toHaveLength(4);
-    expect(state.lenses.filter((lens) => lens.text.includes("::card"))).toEqual([]);
     expect(state.lenses.flatMap((lens) => lens.others)).toEqual([]);
     expect(state.commit).toBeNull();
   });

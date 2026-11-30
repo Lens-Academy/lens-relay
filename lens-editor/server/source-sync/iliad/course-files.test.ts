@@ -68,13 +68,13 @@ describe("readCourseState", () => {
     expect(opening).toMatchObject({ upstreamKey: null, fingerprint: null, upstreamCommit: "c0", headingAnchors: ["roadmap"] });
     expect(opening.text).toBe("Welcome to the day.\n\n\\## Roadmap\n\nWe start at ten.");
     expect(targets).toMatchObject({ headingAnchors: ["targets", "debrief"], tldr: "What A.1.2 Targets says." });
-    expect(targets.text).not.toContain("::card");
+    expect(targets.text).not.toContain("<card>");
     expect(targets.cards).toEqual([
       {
         anchor: "targets",
         after: ["Read these: [CEV](https://example.org/cev), [Corrigibility](https://example.org/corrigibility)."],
         nth: 0,
-        block: "::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/corrigibility|Corrigibility]]",
+        block: "<card>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/corrigibility|Corrigibility]]</card>",
       },
     ]);
     expect(introduction).toMatchObject({ videos: ["SzVmiN8BvCc"], headingAnchors: ["introduction"] });
@@ -372,7 +372,7 @@ describe("planCourseFiles", () => {
       lensesOf(input, "intro").pop();
       const plan = planCourseFiles(state, input, options);
       expect(plan.warnings).toEqual([]);
-      expect(written(plan).get(lensPath("Iliad A.1 - Intro"))).toContain("[Corrigibility](https://example.org/corrigibility).\n\n::card[[../Lenses/cev|CEV]]");
+      expect(written(plan).get(lensPath("Iliad A.1 - Intro"))).toContain("[Corrigibility](https://example.org/corrigibility).\n\n<card>[[../Lenses/cev|CEV]]</card>");
     });
 
     // A source that loses worksheets for one deploy: the reviewer emptied four, and 46 lenses lost their ids for good.
@@ -561,7 +561,6 @@ describe("planCourseFiles", () => {
   });
 
   describe("choice groups", () => {
-    const A1 = modulePath("Iliad A.1 - Intro");
     const A2 = modulePath("Iliad A.2 - Practice");
     const TARGETS = lensPath("Iliad A.1.2 - Targets");
     const OVERVIEW = lensPath("Iliad A.2.1 - Overview");
@@ -579,10 +578,6 @@ describe("planCourseFiles", () => {
     const A2_IS = (module: string) => ({ ...OFFERED, [A2]: module });
     /** A module as the sync's tests write it: choice groups as headings (the files hold <choose> tags). */
     const shown = (text: string | undefined) => text && chooseTagsToHeadings(text);
-    /** The hand import's card list: 1 of the two readings, asked inside the lens. */
-    const LIST = ":::require_x_optional_lenses{x=1}\n::card[[../Lenses/cev|CEV]]\n\n> Most important: section 3.\n\n::card[[../Lenses/corrigibility|Corrigibility]]\n:::";
-    const listing = (list: string) => ({ ...MINI, [TARGETS]: MINI[TARGETS].replace("::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/corrigibility|Corrigibility]]", list) });
-    const LISTED = listing(LIST);
     const secondRun = async (files: Awaited<ReturnType<typeof synced>>["files"]) => {
       const state = await readCourseState(files, MINI_FLAT);
       return planCourseFiles(state, sameAsNow(state, WORKSHEETS(), "c1"), options).steps;
@@ -595,28 +590,7 @@ describe("planCourseFiles", () => {
       expect(await secondRun(files)).toEqual([]);
     });
 
-    it("turns a card list of the hand import into a group, and takes the list out of the lens", async () => {
-      const { files, first } = await synced(LISTED);
-      expect(shown(files.files.get(A1))).toContain("# Lens: A.1.2 Targets\nsource:: [[../Lenses/Iliad A.1.2 - Targets]]\n\n# Choose: 1\n\n## Lens: CEV\nsource:: [[../Lenses/cev]]\n\n## Lens: Corrigibility\nsource:: [[../Lenses/corrigibility]]\n\n");
-      const lens = splitFrontmatter(files.files.get(TARGETS)!).body;
-      expect(lens).not.toContain("::card");
-      expect(lens).toContain("[Corrigibility](https://example.org/corrigibility).\n\nThen discuss in groups.");
-      // The group asks what the list asked, so nothing is removed. (A note in a list of the hand import is a copy of the source's text.)
-      expect(first.removes).toEqual([]);
-      expect(await secondRun(files)).toEqual([]);
-    });
-
     it("takes a card out of its lens when a group holds its reading, and keeps the other cards", async () => {
-      const carded = { ...OFFERED, [OVERVIEW]: OFFERED[OVERVIEW].replace("framework](https://example.org/pf).", "framework](https://example.org/pf).\n\n::card[[../Lenses/rsp|RSP]]\n\n::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/pf|Preparedness]]") };
-      const { files, first } = await synced(carded);
-      expect(shown(files.files.get(A2))).toBe(A2_GROUP);
-      expect(splitFrontmatter(files.files.get(OVERVIEW)!).body).toContain("framework](https://example.org/pf).\n\n::card[[../Lenses/cev|CEV]]\n");
-      expect(files.files.get(OVERVIEW)).not.toMatch(/card\[\[\.\.\/Lenses\/(rsp|pf)/);
-      expect(first.removes).toEqual([]);
-      expect(await secondRun(files)).toEqual([]);
-    });
-
-    it("does the same with cards written as tags", async () => {
       const carded = { ...OFFERED, [OVERVIEW]: OFFERED[OVERVIEW].replace("framework](https://example.org/pf).", "framework](https://example.org/pf).\n\n<card>[[../Lenses/rsp|RSP]]</card>\n\n<card allow-external>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/pf|Preparedness]]</card>") };
       const { files, first } = await synced(carded);
       expect(shown(files.files.get(A2))).toBe(A2_GROUP);
@@ -624,27 +598,6 @@ describe("planCourseFiles", () => {
       expect(files.files.get(OVERVIEW)).not.toMatch(/card>\[\[\.\.\/Lenses\/(rsp|pf)/);
       expect(first.removes).toEqual([]);
       expect(await secondRun(files)).toEqual([]);
-    });
-
-    it("leaves a card list in its lens when no group can hold all of it", async () => {
-      const inNoModule = listing(LIST.replace(/:::$/, "::card[[../Lenses/tiling|Tiling]]\n:::"));
-      const afterAnotherDay = { ...LISTED, [A1]: MINI[A1].replace(/\n# Lens: CEV[\s\S]*$/, "\n"), [A2]: `${MINI[A2]}\n\n# Lens: CEV\nsource:: [[../Lenses/cev]]\n\n# Lens: Corrigibility\nsource:: [[../Lenses/corrigibility]]\n` };
-      for (const initial of [inNoModule, afterAnotherDay]) {
-        const { files, first } = await synced(initial);
-        expect(files.files.get(TARGETS)).toContain(":::require_x_optional_lenses{x=1}");
-        expect(shown(files.files.get(A1))).not.toContain("Choose");
-        expect(shown(files.files.get(A2))).not.toContain("Choose");
-        expect(first.removes).toEqual([]);
-      }
-    });
-
-    it("counts a card list of a retired lens, which no group holds, as removed, like any card", async () => {
-      const files = memoryFiles(LISTED);
-      const state = await readCourseState(files, MINI_FLAT);
-      const input = sameAsNow(state, WORKSHEETS(), "c1");
-      lensesOf(input, "intro").splice(1, 1);
-      const plan = planCourseFiles(state, input, options);
-      expect(plan.removes).toEqual([expect.stringMatching(/^Lens retired: "A.1.2 Targets"/), expect.stringMatching(/^Card dropped: "CEV"/), expect.stringMatching(/^Card dropped: "Corrigibility"/)]);
     });
 
     it("writes a group one level too deep at the level of the lens entries, without optional::", async () => {
@@ -770,7 +723,8 @@ describe("planCourseFiles", () => {
       });
 
       it("says so for a lens and for the course file", async () => {
-        const marked = { ...listing(`{--{"author":"Someone"}@@${LIST}--}`), [COURSE]: MINI[COURSE].replace("# Meeting: Unit A", '{++{"author":"Someone"}@@Bring a laptop.\n++}# Meeting: Unit A') };
+        const cards = "<card>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/corrigibility|Corrigibility]]</card>";
+        const marked = { ...MINI, [TARGETS]: MINI[TARGETS].replace(cards, `{--{"author":"Someone"}@@${cards}--}`), [COURSE]: MINI[COURSE].replace("# Meeting: Unit A", '{++{"author":"Someone"}@@Bring a laptop.\n++}# Meeting: Unit A') };
         const { first } = await synced(marked);
         expect(first.warnings).toEqual([
           expect.stringContaining('The lens "A.1.2 Targets" (Lens Edu/Lenses/Iliad A.1.2 - Targets.md) had pending suggestions.'),
@@ -992,7 +946,7 @@ describe("planCourseFiles", () => {
       ]);
 
       const files_ = written(plan);
-      expect(files_.get(to("A.1 Intro", "Iliad A.1.2 - Targets"))).toContain("::card[[../../cev|CEV]]\n\n::card[[../../corrigibility|Corrigibility]]");
+      expect(files_.get(to("A.1 Intro", "Iliad A.1.2 - Targets"))).toContain("<card>[[../../cev|CEV]]</card>\n\n<card>[[../../corrigibility|Corrigibility]]</card>");
       expect(files_.get(to("B.3 SLT", "Iliad B.3.1 - Introduction"))).toContain("source:: [[../../../video_transcripts/singular]]");
       expect(files_.get("Lens Edu/modules/Iliad/Iliad A.1 - Intro.md")).toContain(
         "# Lens: A.1.2 Targets\nsource:: [[../../Lenses/Iliad/A.1 Intro/Iliad A.1.2 - Targets]]\n\n# Lens: CEV\nsource:: [[../../Lenses/cev]]\noptional:: true\n",
@@ -1010,10 +964,10 @@ describe("planCourseFiles", () => {
 
     // Seen on a relay: it respells a card as a bare name when the reading is in the lens's own folder.
     it("carries a card over that names its reading without a path", async () => {
-      const bare = { ...MINI, [lensPath("Iliad A.1.2 - Targets")]: MINI[lensPath("Iliad A.1.2 - Targets")].replace("::card[[../Lenses/cev|CEV]]", "::card[[cev|CEV]]") };
+      const bare = { ...MINI, [lensPath("Iliad A.1.2 - Targets")]: MINI[lensPath("Iliad A.1.2 - Targets")].replace("<card>[[../Lenses/cev|CEV]]</card>", "<card>[[cev|CEV]]</card>") };
       const { state, input } = await synced(bare);
       const plan = planCourseFiles(state, input, { ...options, layout: MINI_FOLDERS });
-      expect(written(plan).get("Lens Edu/Lenses/Iliad/A.1 Intro/Iliad A.1.2 - Targets.md")).toContain("::card[[../../cev|CEV]]\n\n::card[[../../corrigibility|Corrigibility]]");
+      expect(written(plan).get("Lens Edu/Lenses/Iliad/A.1 Intro/Iliad A.1.2 - Targets.md")).toContain("<card>[[../../cev|CEV]]</card>\n\n<card>[[../../corrigibility|Corrigibility]]</card>");
     });
 
     it("puts a new lens and a new module in their folders", async () => {

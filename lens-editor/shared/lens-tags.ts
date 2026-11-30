@@ -5,9 +5,8 @@
  * `<card>[[path]]</card>`, `<answer id="U">F</answer>`, `<clip>[[path]]</clip>`
  * (was `::video[[path]]`), `<question type="open">`, and a module's choice
  * group `<choose count="2">` over its `# Lens:` entries ... `</choose>` (was a
- * `# Choose: 2` heading with the entries one level down). The platform's content
- * processor reads both forms for a while, then only the tags; this editor
- * writes the tags and reads both.
+ * `# Choose: 2` heading with the entries one level down). The editor writes
+ * and reads only the tags; the platform reports the old forms as errors.
  *
  * The rules here follow the platform's reader (lens-platform
  * content_processor/src/lens-tags.ts) and must stay in step with it.
@@ -114,8 +113,7 @@ export function chooseTagsToHeadings(text: string): string {
     const inside = lines.slice(i + 1, end);
     const hashes = inside.map((line) => HEADING.exec(line)?.[1]).find(Boolean) ?? "#";
     // No count: 1, as the sync reads a group whose heading has no number (arrangeChoices).
-    // `pick` was the attribute's first name, read until the course files are converted.
-    out.push(`${hashes} Choose: ${tag.attributes.count || tag.attributes.pick || "1"}`);
+    out.push(`${hashes} Choose: ${tag.attributes.count || "1"}`);
     let inFence = false;
     for (const line of inside) {
       if (FENCE.test(line)) inFence = !inFence;

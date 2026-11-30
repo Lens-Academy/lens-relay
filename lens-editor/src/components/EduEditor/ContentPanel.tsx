@@ -987,14 +987,14 @@ export function ContentPanel({
               const title = section.label.startsWith("Callout:")
                 ? section.label.slice("Callout:".length).trim()
                 : undefined;
-              // `<callout tone="..." collapse="...">`, or the fields under `#### Callout:`
+              // `<callout tone="..." collapse="...">`
               const tag = calloutTagAttributes(section);
               return (
                 <CalloutRenderer
                   key={i}
                   title={title}
-                  tone={tag ? tag.tone : fields.get("tone")}
-                  collapse={tag ? tag.collapse : fields.get("collapse")}
+                  tone={tag?.tone}
+                  collapse={tag?.collapse}
                   onStartEdit={() => startEditingSection(i)}
                 />
               );

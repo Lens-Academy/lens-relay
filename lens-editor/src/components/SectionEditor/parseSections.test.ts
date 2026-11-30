@@ -295,38 +295,18 @@ describe("parseSections", () => {
 });
 
 describe("callout headers", () => {
-  it("classifies Callout and End Callout headers at any level and keeps the title", () => {
-    const text = [
-      "#### Callout: Exercise",
-      "tone:: blue",
-      "#### Text",
-      "content:: Inside.",
-      "#### End Callout",
-      "#### Callout",
-      "#### End Callout",
-    ].join("\n");
-    const sections = parseSections(text);
-    expect(sections.map((s) => [s.type, s.label])).toEqual([
-      ["callout", "Callout: Exercise"],
-      ["text", "Text"],
-      ["end-callout", "End Callout"],
-      ["callout", "Callout"],
-      ["end-callout", "End Callout"],
-    ]);
-  });
-
   it("reports how deep each section sits in callout boxes", () => {
     const text = [
       "#### Text",
       "content:: Top.",
-      "#### Callout: Outer",
+      '<callout title="Outer">',
       "#### Text",
       "content:: One deep.",
-      "#### Callout: Inner",
+      '<callout title="Inner">',
       "#### Text",
       "content:: Two deep.",
-      "#### End Callout",
-      "#### End Callout",
+      "</callout>",
+      "</callout>",
       "#### Text",
       "content:: Top again.",
     ].join("\n");
@@ -342,10 +322,10 @@ describe("callout headers", () => {
       '<callout title="Outer" tone="blue" collapse="closed">',
       "#### Text",
       "content:: One deep.",
-      "#### Callout: Inner",
+      '<callout title="Inner">',
       "#### Text",
       "content:: Two deep.",
-      "#### End Callout",
+      "</callout>",
       "</callout>",
       "<callout>",
       "",
@@ -374,10 +354,11 @@ describe("callout headers", () => {
     expect(sections[1].content).toBe('<callout title="Outer" tone="blue" collapse="closed">\n');
     expect(sections.map((s) => s.content).join("")).toBe(text);
     expect(calloutTagAttributes(sections[1])).toEqual({ title: "Outer", tone: "blue", collapse: "closed" });
-    expect(calloutTagAttributes(sections[3])).toBeNull();
+    expect(calloutTagAttributes(sections[3])).toEqual({ title: "Inner" });
+    expect(calloutTagAttributes(sections[2])).toBeNull();
   });
 
-  it("leaves a <callout> inside a segment's text as text, like :::callout", () => {
+  it("leaves a <callout> inside a segment's text as text", () => {
     const text = [
       "#### Text",
       "content::",

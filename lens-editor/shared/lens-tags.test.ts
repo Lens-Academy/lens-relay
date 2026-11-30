@@ -81,10 +81,6 @@ describe("choice groups", () => {
     expect(chooseTagsToHeadings(tags)).toBe(headings);
   });
 
-  it("still reads pick, the attribute's first name", () => {
-    expect(chooseTagsToHeadings(tags.replace('count="1"', 'pick="1"'))).toBe(headings);
-  });
-
   it("writes a Choose heading back as the tag", () => {
     expect(chooseHeadingsToTags(headings)).toBe(tags);
     expect(chooseHeadingsToTags(headings.replace("Choose: 1", "Choose: 1 of 2"))).toBe(tags);
