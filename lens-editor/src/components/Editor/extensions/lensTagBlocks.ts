@@ -10,8 +10,8 @@
  * Like the platform, a tag may stand after quote markers (`> <note>`).
  *
  * Display: the lines from an opening tag to its closing tag get a faint
- * background, a little darker for each nested box, so a reader sees where a
- * box starts and ends. Tags that are not closed get no background. While a
+ * background, and a nested box's background and text sit further in on both
+ * sides, so a reader sees where a box starts and ends. Tags that are not closed get no background. While a
  * box's opening line is scrolled out of view, it stays in a bar at the top.
  */
 
@@ -131,7 +131,7 @@ class LensTagsPlugin {
   holder: HTMLElement;
   bar: HTMLElement;
   shown = '';
-  onScroll = () => this.view.requestMeasure({ key: this, read: () => this.read(), write: (open) => this.write(open) });
+  onScroll = () => this.view.requestMeasure({ key: this, read: () => this.read(), write: (m) => this.write(m) });
 
   constructor(readonly view: EditorView) {
     this.spans = lensSpans(docLines(view));
@@ -154,25 +154,37 @@ class LensTagsPlugin {
     if (u.docChanged || u.viewportChanged || u.geometryChanged) this.onScroll();
   }
 
-  /** The opening lines (0-based) of the boxes that contain the line at the top of the view and start above it. */
-  read(): number[] {
-    if (!this.spans.boxes.length) return [];
+  /**
+   * The opening lines (0-based) of the boxes that contain the line at the top
+   * of the view and start above it, and where the text column is, so the bar's
+   * rows sit exactly where those lines would.
+   */
+  read(): { open: number[]; left: number; width: number } {
+    const none = { open: [], left: 0, width: 0 };
+    if (!this.spans.boxes.length) return none;
     const top = this.holder.getBoundingClientRect().top;
     const height = top - this.view.documentTop;
-    if (height <= 0) return [];
+    if (height <= 0) return none;
     const line = this.view.state.doc.lineAt(this.view.lineBlockAtHeight(height).from).number - 1;
-    return this.spans.boxes.filter(b => b.open < line && line <= b.close).map(b => b.open);
+    const open = this.spans.boxes.filter(b => b.open < line && line <= b.close).map(b => b.open);
+    const content = this.view.contentDOM.getBoundingClientRect();
+    const style = getComputedStyle(this.view.contentDOM);
+    const left = content.left - this.view.dom.getBoundingClientRect().left + parseFloat(style.paddingLeft);
+    return { open, left, width: content.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
   }
 
-  write(open: number[]) {
-    const key = open.map(n => `${n}:${this.view.state.doc.line(n + 1).text}`).join('\n');
+  /** One row per open box, drawn as its tag line is drawn in the text (same classes), at its depth. */
+  write({ open, left, width }: { open: number[]; left: number; width: number }) {
+    const key = `${left},${width}|` + open.map(n => `${n}:${this.view.state.doc.line(n + 1).text}`).join('\n');
     if (key === this.shown) return;
     this.shown = key;
-    this.bar.replaceChildren(...open.map((n, depth) => {
+    this.bar.style.display = open.length ? '' : 'none';
+    this.bar.replaceChildren(...open.map((n, i) => {
       const row = document.createElement('div');
-      row.className = 'cm-lens-sticky-row';
-      row.style.paddingLeft = `calc(12px + ${depth}em)`;
-      row.textContent = this.view.state.doc.line(n + 1).text.trim();
+      row.className = `cm-line cm-lens-tag-line cm-lens-span cm-lens-span-${Math.min(i + 1, MAX_DEPTH)}`;
+      row.style.marginLeft = `${left}px`;
+      row.style.width = `${width}px`;
+      row.textContent = this.view.state.doc.line(n + 1).text;
       row.title = 'Go to the start of this box';
       row.addEventListener('mousedown', (e) => {
         e.preventDefault();
