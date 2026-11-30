@@ -448,10 +448,11 @@ class AuthorshipPlugin {
 
   /**
    * Hover tooltip. CodeMirror's `hoverTooltip` guards on
-   * `coordsAtPos(posAtCoords(mouse))`, and `posAtCoords` snaps to the end of
-   * the zero-width hidden-syntax spans of pending suggestions, so no text
-   * after a `{++…++}` on the same line ever got a tooltip. Resolve the DOM
-   * caret position ourselves (exact) and map it with `posAtDOM`.
+   * `coordsAtPos(posAtCoords(mouse))`, and `posAtCoords` can snap to the
+   * zero-size `.cm-hidden-syntax` spans livePreview hides markdown syntax with
+   * (bold markers, link brackets; CriticMarkup delimiters were such spans
+   * until they were replaced), so text beside them got no tooltip. Resolve
+   * the DOM caret position ourselves (exact) and map it with `posAtDOM`.
    */
   private handleTooltipHover(e: MouseEvent) {
     // Nothing to show: neither the author box nor the recent-changes note.
