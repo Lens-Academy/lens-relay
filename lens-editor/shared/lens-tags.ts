@@ -3,7 +3,9 @@
  * directives: `<callout title="T" tone="blue" collapse="closed">` ... `</callout>`
  * (was `:::callout{...}` ... `:::`), `<hide>`, `<note>`, `<footnote>`,
  * `<card>[[path]]</card>`, `<answer id="U">F</answer>`, `<clip>[[path]]</clip>`
- * (was `::video[[path]]`) and `<question type="open">`. The platform's content
+ * (was `::video[[path]]`), `<question type="open">`, and a module's choice
+ * group `<choose pick="2">` over its `# Lens:` entries ... `</choose>` (was a
+ * `# Choose: 2` heading with the entries one level down). The platform's content
  * processor reads both forms for a while, then only the tags; this editor
  * writes the tags and reads both.
  *
@@ -11,7 +13,7 @@
  * content_processor/src/lens-tags.ts) and must stay in step with it.
  */
 
-export const LENS_TAG_NAMES = ["callout", "hide", "note", "footnote", "card", "answer", "clip", "question"] as const;
+export const LENS_TAG_NAMES = ["callout", "hide", "note", "footnote", "card", "answer", "clip", "question", "choose"] as const;
 
 export interface LensTag {
   name: string;
@@ -81,4 +83,83 @@ export function isSegmentLine(line: string): boolean {
   const header = SEGMENT_HEADER.exec(line);
   if (header) return SEGMENT_TYPES.has(header[2].trim().toLowerCase());
   return /^!\[\[[^\]]*Questions\/[^\]]*\]\][ \t]*$/.test(line);
+}
+
+const FENCE = /^[ \t]*(```|~~~)/;
+const HEADING = /^(#{1,6})[ \t]/;
+const CHOOSE_HEADING = /^(#{1,5})[ \t]+Choose:[ \t]*(\d+)(?:[ \t]+of[ \t]+\d+)?[ \t]*$/i;
+
+/**
+ * A module's text with each `<choose pick="k">` ... `</choose>` written as
+ * the heading form: a `Choose: k` heading at the level of the entries inside,
+ * which move one level down, as the platform reads the tag (lens-platform
+ * content_processor/src/lens-tags.ts). A tag that is never closed stays.
+ */
+export function chooseTagsToHeadings(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE.test(lines[i])) fenced = !fenced;
+    const tag = fenced ? null : lensTagLine(lines[i]);
+    if (!tag || tag.name !== "choose" || tag.closing) {
+      out.push(lines[i]);
+      continue;
+    }
+    const end = lines.findIndex((line, j) => j > i && lensTagLine(line)?.name === "choose" && lensTagLine(line)!.closing);
+    if (end < 0) {
+      out.push(lines[i]);
+      continue;
+    }
+    const inside = lines.slice(i + 1, end);
+    const hashes = inside.map((line) => HEADING.exec(line)?.[1]).find(Boolean) ?? "#";
+    out.push(`${hashes} Choose: ${tag.attributes.pick || "1"}`);
+    let inFence = false;
+    for (const line of inside) {
+      if (FENCE.test(line)) inFence = !inFence;
+      out.push(!inFence && HEADING.test(line) && !line.startsWith("######") ? `#${line}` : line);
+    }
+    i = end;
+  }
+  return out.join("\n");
+}
+
+/**
+ * The reverse of chooseTagsToHeadings, for a module the sync writes: each
+ * `Choose: k` heading (with or without "of n") becomes `<choose pick="k">`,
+ * the entries under it move one level up, and `</choose>` closes the group
+ * after its last line, before the empty lines that end it. The group runs to
+ * the next heading at its own level or above.
+ */
+export function chooseHeadingsToTags(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE.test(lines[i])) fenced = !fenced;
+    const m = fenced ? null : CHOOSE_HEADING.exec(lines[i]);
+    if (!m) {
+      out.push(lines[i]);
+      continue;
+    }
+    const level = m[1].length;
+    let end = i + 1;
+    let inFence = false;
+    for (; end < lines.length; end++) {
+      if (FENCE.test(lines[end])) inFence = !inFence;
+      const h = inFence ? null : HEADING.exec(lines[end]);
+      if (h && h[1].length <= level) break;
+    }
+    let last = end;
+    while (last > i + 1 && !lines[last - 1].trim()) last--;
+    out.push(`<choose pick="${m[2]}">`);
+    inFence = false;
+    for (const line of lines.slice(i + 1, last)) {
+      if (FENCE.test(line)) inFence = !inFence;
+      out.push(!inFence && HEADING.test(line) && line.startsWith("##") ? line.slice(1) : line);
+    }
+    out.push("</choose>", ...lines.slice(last, end));
+    i = end - 1;
+  }
+  return out.join("\n");
 }
