@@ -1931,6 +1931,10 @@
 .cm-comment-badges {
   display: inline-flex;
   vertical-align: -3px;
+  /* The badges sit inside .cm-lineWrapping, whose overflow-wrap: anywhere
+     let a two-digit number break between its digits when the margin group
+     (absolutely placed 22px from the column's edge) shrank to fit */
+  white-space: nowrap;
 }
 .cm-comment-badges .cm-comment-badge {
   vertical-align: 0;
