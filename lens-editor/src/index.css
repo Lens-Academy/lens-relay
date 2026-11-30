@@ -670,7 +670,7 @@
 .cm-line.cm-blockquote.cm-lens-span-3:not(.cm-callout) {
   --lens-bar: linear-gradient(currentColor, currentColor);
   border-left: none;
-  padding-left: calc(3px + var(--quote-pad) + var(--lens-pad)) !important;
+  padding-left: calc(3px + var(--quote-pad) + var(--lens-pad) + var(--list-hang, 0px)) !important;
 }
 .cm-line.cm-blockquote.cm-lens-span-2:not(.cm-callout) {
   background-image: var(--lens-bar), var(--lens-band), var(--lens-band);
