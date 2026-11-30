@@ -23,6 +23,7 @@ import { lensMarkdownExtensions } from './extensions/wikilinkTable';
 import { tightMarkdownKeymap } from './extensions/tightListEnter';
 import { segmentIdKeymap } from './extensions/segmentIds';
 import { checklistKeymap } from './extensions/checklistToggle';
+import { stableTextSample } from './extensions/stableTextSample';
 import { frontmatterKeymap } from './extensions/frontmatter';
 import { markdownFormattingKeymap } from './extensions/markdownFormatting';
 import { indentMore, indentLess } from '@codemirror/commands';
@@ -574,6 +575,7 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
           },
         }])),
         EditorView.lineWrapping,
+        stableTextSample, // keeps the page from jumping while scrolling (stableTextSample.ts)
         // Keep CM tooltips (wikilink autocomplete) clear of the mobile edit
         // toolbar and on-screen keyboard, which the layout viewport may not
         // account for.
