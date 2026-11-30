@@ -186,6 +186,13 @@ describe('CriticMarkup Extension', () => {
       expect(delimitersHidden(view)).toBe(true);
     });
 
+    it('keeps a delimiter that spans a line break as a hidden span (a plugin cannot replace a line break)', () => {
+      const { view, cleanup: c } = createCriticMarkupEditor('{++{"author":"A"\n}@@x++} end', 0);
+      cleanup = c;
+      expect(view.contentDOM.querySelector('.cm-hidden-syntax')).not.toBeNull();
+      expect(view.contentDOM.querySelector('.cm-addition')?.textContent).toBe('x');
+    });
+
     it('hides metadata and @@ when cursor is outside (metadata-aware)', () => {
       // With metadata: {++{"author":"alice"}@@content++}
       const { view, cleanup: c } = createCriticMarkupEditor(
