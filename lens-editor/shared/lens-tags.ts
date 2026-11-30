@@ -4,7 +4,7 @@
  * (was `:::callout{...}` ... `:::`), `<hide>`, `<note>`, `<footnote>`,
  * `<card>[[path]]</card>`, `<answer id="U">F</answer>`, `<clip>[[path]]</clip>`
  * (was `::video[[path]]`), `<question type="open">`, and a module's choice
- * group `<choose pick="2">` over its `# Lens:` entries ... `</choose>` (was a
+ * group `<choose count="2">` over its `# Lens:` entries ... `</choose>` (was a
  * `# Choose: 2` heading with the entries one level down). The platform's content
  * processor reads both forms for a while, then only the tags; this editor
  * writes the tags and reads both.
@@ -90,7 +90,7 @@ const HEADING = /^(#{1,6})[ \t]/;
 const CHOOSE_HEADING = /^(#{1,5})[ \t]+Choose:[ \t]*(\d+)(?:[ \t]+of[ \t]+\d+)?[ \t]*$/i;
 
 /**
- * A module's text with each `<choose pick="k">` ... `</choose>` written as
+ * A module's text with each `<choose count="k">` ... `</choose>` written as
  * the heading form: a `Choose: k` heading at the level of the entries inside,
  * which move one level down, as the platform reads the tag (lens-platform
  * content_processor/src/lens-tags.ts). A tag that is never closed stays.
@@ -114,7 +114,8 @@ export function chooseTagsToHeadings(text: string): string {
     const inside = lines.slice(i + 1, end);
     const hashes = inside.map((line) => HEADING.exec(line)?.[1]).find(Boolean) ?? "#";
     // No pick: 1, as the sync reads a group whose heading has no number (arrangeChoices).
-    out.push(`${hashes} Choose: ${tag.attributes.pick || "1"}`);
+    // `pick` was the attribute's first name, read until the course files are converted.
+    out.push(`${hashes} Choose: ${tag.attributes.count || tag.attributes.pick || "1"}`);
     let inFence = false;
     for (const line of inside) {
       if (FENCE.test(line)) inFence = !inFence;
@@ -127,7 +128,7 @@ export function chooseTagsToHeadings(text: string): string {
 
 /**
  * The reverse of chooseTagsToHeadings, for a module the sync writes: each
- * `Choose: k` heading (with or without "of n") becomes `<choose pick="k">`,
+ * `Choose: k` heading (with or without "of n") becomes `<choose count="k">`,
  * the entries under it move one level up, and `</choose>` closes the group
  * after its last line, before the empty lines that end it. The group runs to
  * the next heading at its own level or above.
@@ -153,7 +154,7 @@ export function chooseHeadingsToTags(text: string): string {
     }
     let last = end;
     while (last > i + 1 && !lines[last - 1].trim()) last--;
-    out.push(`<choose pick="${m[2]}">`);
+    out.push(`<choose count="${m[2]}">`);
     inFence = false;
     for (const line of lines.slice(i + 1, last)) {
       if (FENCE.test(line)) inFence = !inFence;
