@@ -598,7 +598,7 @@ describe("planCourseFiles", () => {
     it("turns a card list of the hand import into a group, and takes the list out of the lens", async () => {
       const { files, first } = await synced(LISTED);
       expect(shown(files.files.get(A1))).toContain("# Lens: A.1.2 Targets\nsource:: [[../Lenses/Iliad A.1.2 - Targets]]\n\n# Choose: 1\n\n## Lens: CEV\nsource:: [[../Lenses/cev]]\n\n## Lens: Corrigibility\nsource:: [[../Lenses/corrigibility]]\n\n");
-      const lens = splitFrontmatter(shown(files.files.get(TARGETS)!)).body;
+      const lens = splitFrontmatter(files.files.get(TARGETS)!).body;
       expect(lens).not.toContain("::card");
       expect(lens).toContain("[Corrigibility](https://example.org/corrigibility).\n\nThen discuss in groups.");
       // The group asks what the list asked, so nothing is removed. (A note in a list of the hand import is a copy of the source's text.)
@@ -610,8 +610,8 @@ describe("planCourseFiles", () => {
       const carded = { ...OFFERED, [OVERVIEW]: OFFERED[OVERVIEW].replace("framework](https://example.org/pf).", "framework](https://example.org/pf).\n\n::card[[../Lenses/rsp|RSP]]\n\n::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/pf|Preparedness]]") };
       const { files, first } = await synced(carded);
       expect(shown(files.files.get(A2))).toBe(A2_GROUP);
-      expect(splitFrontmatter(shown(files.files.get(OVERVIEW)!)).body).toContain("framework](https://example.org/pf).\n\n::card[[../Lenses/cev|CEV]]\n");
-      expect(shown(files.files.get(OVERVIEW))).not.toMatch(/card\[\[\.\.\/Lenses\/(rsp|pf)/);
+      expect(splitFrontmatter(files.files.get(OVERVIEW)!).body).toContain("framework](https://example.org/pf).\n\n::card[[../Lenses/cev|CEV]]\n");
+      expect(files.files.get(OVERVIEW)).not.toMatch(/card\[\[\.\.\/Lenses\/(rsp|pf)/);
       expect(first.removes).toEqual([]);
       expect(await secondRun(files)).toEqual([]);
     });
@@ -620,8 +620,8 @@ describe("planCourseFiles", () => {
       const carded = { ...OFFERED, [OVERVIEW]: OFFERED[OVERVIEW].replace("framework](https://example.org/pf).", "framework](https://example.org/pf).\n\n<card>[[../Lenses/rsp|RSP]]</card>\n\n<card allow-external>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/pf|Preparedness]]</card>") };
       const { files, first } = await synced(carded);
       expect(shown(files.files.get(A2))).toBe(A2_GROUP);
-      expect(splitFrontmatter(shown(files.files.get(OVERVIEW)!)).body).toContain("framework](https://example.org/pf).\n\n<card allow-external>[[../Lenses/cev|CEV]]</card>\n");
-      expect(shown(files.files.get(OVERVIEW))).not.toMatch(/card>\[\[\.\.\/Lenses\/(rsp|pf)/);
+      expect(splitFrontmatter(files.files.get(OVERVIEW)!).body).toContain("framework](https://example.org/pf).\n\n<card allow-external>[[../Lenses/cev|CEV]]</card>\n");
+      expect(files.files.get(OVERVIEW)).not.toMatch(/card>\[\[\.\.\/Lenses\/(rsp|pf)/);
       expect(first.removes).toEqual([]);
       expect(await secondRun(files)).toEqual([]);
     });
@@ -631,7 +631,7 @@ describe("planCourseFiles", () => {
       const afterAnotherDay = { ...LISTED, [A1]: MINI[A1].replace(/\n# Lens: CEV[\s\S]*$/, "\n"), [A2]: `${MINI[A2]}\n\n# Lens: CEV\nsource:: [[../Lenses/cev]]\n\n# Lens: Corrigibility\nsource:: [[../Lenses/corrigibility]]\n` };
       for (const initial of [inNoModule, afterAnotherDay]) {
         const { files, first } = await synced(initial);
-        expect(shown(files.files.get(TARGETS))).toContain(":::require_x_optional_lenses{x=1}");
+        expect(files.files.get(TARGETS)).toContain(":::require_x_optional_lenses{x=1}");
         expect(shown(files.files.get(A1))).not.toContain("Choose");
         expect(shown(files.files.get(A2))).not.toContain("Choose");
         expect(first.removes).toEqual([]);

@@ -545,7 +545,10 @@ const isChoice = (group: Group): boolean => group.members.length >= 2 && group.m
 const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
 
 /**
- * Choice groups in an Iliad module (choices.ts says what they are).
+ * Choice groups in an Iliad module (choices.ts says what they are). The
+ * files hold `<choose pick="k">` tags; between reading (course-state.ts)
+ * and writing (planCourseFiles) the sync works on them as `Choose: k`
+ * headings (chooseTagsToHeadings, chooseHeadingsToTags).
  *
  * Which readings: those after an Iliad lens go into a group when the hand
  * import's card list in that lens asked for k of them, or when the lens's

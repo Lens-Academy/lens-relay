@@ -97,4 +97,10 @@ describe("choice groups", () => {
     const end = ["# Choose: 1", "## Lens: B", "## Lens: C", "", ""].join("\n");
     expect(chooseHeadingsToTags(end)).toBe(['<choose pick="1">', "# Lens: B", "# Lens: C", "</choose>", "", ""].join("\n"));
   });
+
+  it("leaves a Choose heading or a tag inside a code fence alone", () => {
+    const fenced = ["```", "# Choose: 1", "## Lens: B", '<choose pick="1">', "</choose>", "```"].join("\n");
+    expect(chooseHeadingsToTags(fenced)).toBe(fenced);
+    expect(chooseTagsToHeadings(fenced)).toBe(fenced);
+  });
 });

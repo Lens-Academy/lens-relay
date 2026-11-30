@@ -1,7 +1,8 @@
 /**
  * Where a worksheet's text lets the learner pick some of several readings.
- * A module lists such readings in a choice group (`# Choose: k`, the
- * readings one heading level down), and the learner completes k of them
+ * A module lists such readings in a choice group (`<choose pick="k">` over
+ * the readings, which the sync handles as a `# Choose: k` heading with the
+ * readings one level down: lens-tags.ts), and the learner completes k of them
  * (lens-platform's content processor, `flattenChoose`). This file reads the
  * text; `arrangeChoices` in course-files.ts decides which readings of a
  * module go into a group.
