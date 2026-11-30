@@ -38,6 +38,7 @@ import { arxivAbsUrl } from "../../add-article/adapters/arxiv";
 import { dedupUrlVariants } from "../../add-article/url-normalize";
 import { extractVideoInput } from "../../add-video/video-url";
 import { yamlQuote } from "../../yaml";
+import { chooseHeadingsToTags } from "../../../shared/lens-tags";
 import { choicesIn, countOf } from "./choices";
 import type { CourseState, LensState, ModuleBlock, ModuleState, Reading } from "./course-state";
 import { LAYOUT, lensFileName, linkTargets, linkTo, plainTitle, relink, safeName, withFullLinks, type Layout } from "./layout";
@@ -544,7 +545,10 @@ const isChoice = (group: Group): boolean => group.members.length >= 2 && group.m
 const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
 
 /**
- * Choice groups in an Iliad module (choices.ts says what they are).
+ * Choice groups in an Iliad module (choices.ts says what they are). The
+ * files hold `<choose pick="k">` tags; between reading (course-state.ts)
+ * and writing (planCourseFiles) the sync works on them as `Choose: k`
+ * headings (chooseTagsToHeadings, chooseHeadingsToTags).
  *
  * Which readings: those after an Iliad lens go into a group when the hand
  * import's card list in that lens asked for k of them, or when the lens's
@@ -782,7 +786,7 @@ export function planCourseFiles(state: CourseState, input: SyncInput, options: P
           `To do: delete the module's "# Module:" line from the course file "${state.path}", then delete the module file. The sync does neither by itself.`,
       );
     }
-    put(draft.path, render(draft.head, draft.entries, draft.path), draft.from, suggestionsGone(`the module "${draft.title}" (${draft.path})`));
+    put(draft.path, chooseHeadingsToTags(render(draft.head, draft.entries, draft.path)), draft.from, suggestionsGone(`the module "${draft.title}" (${draft.path})`));
   }
 
   for (const old of retired) steps.push({ do: "trash", path: old.path, expects: old.content });

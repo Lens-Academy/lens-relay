@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { chooseHeadingsToTags, chooseTagsToHeadings } from "../../../shared/lens-tags";
 import { article, MINI, MINI_FLAT, MINI_FOLDERS, memoryFiles, reading, sameAsNow, worksheet, WORKSHEETS } from "./__fixtures__/files/course";
 import { APPROVE_RETIREMENT_ENV, applyFilePlan, MAX_RETIRED, planCourseFiles, sameWork, SYNC_RULES, type FilePlan, type LensInput, type SyncInput } from "./course-files";
 import { readCourseState } from "./course-state";
@@ -576,6 +577,8 @@ describe("planCourseFiles", () => {
       [A2]: `${A2_HEAD}# Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\noptional:: true\n\n# Lens: Preparedness\nsource:: [[../Lenses/pf]]\noptional:: true\n`,
     };
     const A2_IS = (module: string) => ({ ...OFFERED, [A2]: module });
+    /** A module as the sync's tests write it: choice groups as headings (the files hold <choose> tags). */
+    const shown = (text: string | undefined) => text && chooseTagsToHeadings(text);
     /** The hand import's card list: 1 of the two readings, asked inside the lens. */
     const LIST = ":::require_x_optional_lenses{x=1}\n::card[[../Lenses/cev|CEV]]\n\n> Most important: section 3.\n\n::card[[../Lenses/corrigibility|Corrigibility]]\n:::";
     const listing = (list: string) => ({ ...MINI, [TARGETS]: MINI[TARGETS].replace("::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/corrigibility|Corrigibility]]", list) });
@@ -587,14 +590,14 @@ describe("planCourseFiles", () => {
 
     it("groups the readings a sentence of the source offers as alternatives, at the level of the lens entries", async () => {
       const { files, first } = await synced(OFFERED);
-      expect(files.files.get(A2)).toBe(A2_GROUP);
+      expect(shown(files.files.get(A2))).toBe(A2_GROUP);
       expect(first.removes).toEqual([]);
       expect(await secondRun(files)).toEqual([]);
     });
 
     it("turns a card list of the hand import into a group, and takes the list out of the lens", async () => {
       const { files, first } = await synced(LISTED);
-      expect(files.files.get(A1)).toContain("# Lens: A.1.2 Targets\nsource:: [[../Lenses/Iliad A.1.2 - Targets]]\n\n# Choose: 1\n\n## Lens: CEV\nsource:: [[../Lenses/cev]]\n\n## Lens: Corrigibility\nsource:: [[../Lenses/corrigibility]]\n\n");
+      expect(shown(files.files.get(A1))).toContain("# Lens: A.1.2 Targets\nsource:: [[../Lenses/Iliad A.1.2 - Targets]]\n\n# Choose: 1\n\n## Lens: CEV\nsource:: [[../Lenses/cev]]\n\n## Lens: Corrigibility\nsource:: [[../Lenses/corrigibility]]\n\n");
       const lens = splitFrontmatter(files.files.get(TARGETS)!).body;
       expect(lens).not.toContain("::card");
       expect(lens).toContain("[Corrigibility](https://example.org/corrigibility).\n\nThen discuss in groups.");
@@ -606,7 +609,7 @@ describe("planCourseFiles", () => {
     it("takes a card out of its lens when a group holds its reading, and keeps the other cards", async () => {
       const carded = { ...OFFERED, [OVERVIEW]: OFFERED[OVERVIEW].replace("framework](https://example.org/pf).", "framework](https://example.org/pf).\n\n::card[[../Lenses/rsp|RSP]]\n\n::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/pf|Preparedness]]") };
       const { files, first } = await synced(carded);
-      expect(files.files.get(A2)).toBe(A2_GROUP);
+      expect(shown(files.files.get(A2))).toBe(A2_GROUP);
       expect(splitFrontmatter(files.files.get(OVERVIEW)!).body).toContain("framework](https://example.org/pf).\n\n::card[[../Lenses/cev|CEV]]\n");
       expect(files.files.get(OVERVIEW)).not.toMatch(/card\[\[\.\.\/Lenses\/(rsp|pf)/);
       expect(first.removes).toEqual([]);
@@ -616,7 +619,7 @@ describe("planCourseFiles", () => {
     it("does the same with cards written as tags", async () => {
       const carded = { ...OFFERED, [OVERVIEW]: OFFERED[OVERVIEW].replace("framework](https://example.org/pf).", "framework](https://example.org/pf).\n\n<card>[[../Lenses/rsp|RSP]]</card>\n\n<card allow-external>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/pf|Preparedness]]</card>") };
       const { files, first } = await synced(carded);
-      expect(files.files.get(A2)).toBe(A2_GROUP);
+      expect(shown(files.files.get(A2))).toBe(A2_GROUP);
       expect(splitFrontmatter(files.files.get(OVERVIEW)!).body).toContain("framework](https://example.org/pf).\n\n<card allow-external>[[../Lenses/cev|CEV]]</card>\n");
       expect(files.files.get(OVERVIEW)).not.toMatch(/card>\[\[\.\.\/Lenses\/(rsp|pf)/);
       expect(first.removes).toEqual([]);
@@ -629,8 +632,8 @@ describe("planCourseFiles", () => {
       for (const initial of [inNoModule, afterAnotherDay]) {
         const { files, first } = await synced(initial);
         expect(files.files.get(TARGETS)).toContain(":::require_x_optional_lenses{x=1}");
-        expect(files.files.get(A1)).not.toContain("Choose");
-        expect(files.files.get(A2)).not.toContain("Choose");
+        expect(shown(files.files.get(A1))).not.toContain("Choose");
+        expect(shown(files.files.get(A2))).not.toContain("Choose");
         expect(first.removes).toEqual([]);
       }
     });
@@ -646,39 +649,40 @@ describe("planCourseFiles", () => {
 
     it("writes a group one level too deep at the level of the lens entries, without optional::", async () => {
       const { files } = await synced(A2_IS(`${A2_HEAD}## Choose: 1\n\n### Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\noptional:: true\n\n### Lens: Preparedness\nsource:: [[../Lenses/pf]]\n`));
-      expect(files.files.get(A2)).toBe(A2_GROUP);
+      expect(shown(files.files.get(A2))).toBe(A2_GROUP);
       expect(await secondRun(files)).toEqual([]);
     });
 
     it("writes a reading one level too deep at the lens's level, so that it is shown and the group after it stays its own", async () => {
       const extra = "## Lens: Extra\nsource:: [[../Lenses/extra]]\n";
       const { files } = await synced(A2_IS(OFFERED[A2].replace("# Lens: Responsible scaling", `${extra}\n# Lens: Responsible scaling`)));
-      expect(files.files.get(A2)).toBe(A2_GROUP.replace("# Choose: 1", `#${extra.slice(2)}\n# Choose: 1`));
+      expect(shown(files.files.get(A2))).toBe(A2_GROUP.replace("# Choose: 1", `#${extra.slice(2)}\n# Choose: 1`));
       // The same after a group one level too deep: raised with it, the reading would join the group.
       const after = await synced(A2_IS(`${A2_HEAD}## Choose: 1\n\n### Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\n\n### Lens: Preparedness\nsource:: [[../Lenses/pf]]\n\n${extra}optional:: true\n`));
-      expect(after.files.files.get(A2)).toBe(`${A2_GROUP}\n#${extra.slice(2)}optional:: true\n`);
+      expect(shown(after.files.files.get(A2))).toBe(`${A2_GROUP}\n#${extra.slice(2)}optional:: true\n`);
       expect(await secondRun(after.files)).toEqual([]);
     });
 
     it("keeps a person's group as it is, its words and the text under its heading, though the text offers no choice", async () => {
       const noChoice = offering("Read the [RSP](https://example.org/rsp) and the [preparedness framework](https://example.org/pf).");
       const own = { ...A2_IS(A2_GROUP.replace("# Choose: 1\n", "# Choose: 1 of 2\n\nPick the one your group likes.\n")), [OVERVIEW]: noChoice };
-      expect((await synced(own)).files.files.get(A2)).toBe(own[A2]);
+      // A tag holds no "of n": the group keeps its pick, and the parser counts its lenses.
+      expect(shown((await synced(own)).files.files.get(A2))).toBe(own[A2].replace("# Choose: 1 of 2", "# Choose: 1"));
       const deep = A2_IS(`${A2_HEAD}## Choose: two\n\nNote.\n\n### Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\n\n### Lens: Preparedness\nsource:: [[../Lenses/pf]]\n\n### Lens: Extra\nsource:: [[../Lenses/extra]]\n`);
-      expect((await synced(deep)).files.files.get(A2)).toBe(`${A2_HEAD}# Choose: 2\n\nNote.\n\n## Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\n\n## Lens: Preparedness\nsource:: [[../Lenses/pf]]\n\n## Lens: Extra\nsource:: [[../Lenses/extra]]\n`);
+      expect(shown((await synced(deep)).files.files.get(A2))).toBe(`${A2_HEAD}# Choose: 2\n\nNote.\n\n## Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\n\n## Lens: Preparedness\nsource:: [[../Lenses/pf]]\n\n## Lens: Extra\nsource:: [[../Lenses/extra]]\n`);
     });
 
     it("takes out a group heading with no readings under it, and says so", async () => {
       const flat = { ...A2_IS(A2_GROUP.replace(/## Lens/g, "# Lens")), [OVERVIEW]: offering("Read the [RSP](https://example.org/rsp) and the [framework](https://example.org/pf).") };
       const { files, first } = await synced(flat);
-      expect(files.files.get(A2)).toBe(flat[A2].replace("# Choose: 1\n\n", ""));
+      expect(shown(files.files.get(A2))).toBe(flat[A2].replace("# Choose: 1\n\n", ""));
       expect(first.warnings).toEqual([expect.stringContaining('The choice group "# Choose: 1" in the module "A.2 Practice" (Lens Edu/modules/Iliad A.2 - Practice.md) has 0 reading(s) and asks for 1')]);
     });
 
     it("does not group a reading offered beside works the course does not have, or as many readings as it asks for", async () => {
       for (const sentence of ["Read the [RSP](https://example.org/rsp), or the [model spec](https://example.org/spec).", "Pick two: [RSP](https://example.org/rsp), [preparedness framework](https://example.org/pf)."]) {
         const { files } = await synced({ ...OFFERED, [OVERVIEW]: offering(sentence) });
-        expect(files.files.get(A2)).toBe(OFFERED[A2]);
+        expect(shown(files.files.get(A2))).toBe(OFFERED[A2]);
       }
     });
 
@@ -689,8 +693,8 @@ describe("planCourseFiles", () => {
       expect(written(planCourseFiles(state, sameAsNow(state, WORKSHEETS(), "c2"), options)).has(A2)).toBe(false);
       const changed = sameAsNow(state, WORKSHEETS(), "c2");
       lensesOf(changed, "practice")[0].fingerprint = "chars:changed";
-      expect(written(planCourseFiles(state, changed, options)).get(A2)).toBe(A2_GROUP);
-      expect(written(planCourseFiles({ ...state, rules: "1" }, sameAsNow(state, WORKSHEETS(), "c2"), options)).get(A2)).toBe(A2_GROUP);
+      expect(shown(written(planCourseFiles(state, changed, options)).get(A2))).toBe(A2_GROUP);
+      expect(shown(written(planCourseFiles({ ...state, rules: "1" }, sameAsNow(state, WORKSHEETS(), "c2"), options)).get(A2))).toBe(A2_GROUP);
     });
 
     describe("when Iliad stops linking a reading of a group", () => {
@@ -706,7 +710,7 @@ describe("planCourseFiles", () => {
 
       it("takes the reading out, and a group left with one reading becomes a plain entry", async () => {
         const plan = await dropping(OFFERED, "Read the [RSP](https://example.org/rsp).", "pf");
-        expect(written(plan).get(A2)).toBe(`${A2_HEAD}# Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\n\n`);
+        expect(shown(written(plan).get(A2))).toBe(`${A2_HEAD}# Lens: Responsible scaling\nsource:: [[../Lenses/rsp]]\n\n`);
         expect(plan.removes).toEqual([expect.stringContaining('Reading taken out of the module "A.2 Practice": "Preparedness"')]);
         expect(plan.warnings).toEqual([expect.stringContaining('The choice group "# Choose: 1" in the module "A.2 Practice"')]);
       });
@@ -722,7 +726,7 @@ describe("planCourseFiles", () => {
         [2, "makes plain entries of a group that asks for all it has left", ["A.2.1 Overview", "Responsible scaling", "Preparedness"]],
       ])("Choose: %i of three, one taken out: %s", async (pick, _, entries) => {
         const plan = await dropping(THREE(pick), "Read the [RSP](https://example.org/rsp), or the [framework](https://example.org/pf).", "sb53");
-        expect(listed(written(plan).get(A2)!)).toEqual(entries);
+        expect(listed(shown(written(plan).get(A2))!)).toEqual(entries);
       });
     });
 
@@ -730,7 +734,7 @@ describe("planCourseFiles", () => {
       const { state } = await synced(OFFERED);
       const input = sameAsNow(state, WORKSHEETS(), "c2");
       lensesOf(input, "practice").push(fresh("practice", section("policies", "Policies", "Labs publish policies.")));
-      expect(written(planCourseFiles(state, input, options)).get(A2)).toBe(`${A2_GROUP}\n# Lens: A.2.2 Policies\nsource:: [[../Lenses/Iliad A.2.2 - Policies]]\n\n`);
+      expect(shown(written(planCourseFiles(state, input, options)).get(A2))).toBe(`${A2_GROUP}\n# Lens: A.2.2 Policies\nsource:: [[../Lenses/Iliad A.2.2 - Policies]]\n\n`);
     });
 
     it("writes a group one level below a submodule when the module's lenses are there", async () => {
@@ -743,7 +747,7 @@ describe("planCourseFiles", () => {
         [B]: MINI[B].replace(/^# Lens: (B.*)$/gm, "## Lens: $1").replace("source:: [[../Lenses/Iliad B.2.1 - Overview]]\n", "source:: [[../Lenses/Iliad B.2.1 - Overview]]\n\n## Lens: SLT\nsource:: [[../Lenses/slt]]\n\n## Lens: NTK\nsource:: [[../Lenses/ntk]]\n"),
       };
       const { files } = await synced(nested);
-      expect(files.files.get(B)).toContain("## Lens: B.2.1 Overview\nsource:: [[../Lenses/Iliad B.2.1 - Overview]]\n\n## Choose: 1\n\n### Lens: SLT\nsource:: [[../Lenses/slt]]\n\n### Lens: NTK\nsource:: [[../Lenses/ntk]]\n\n# Submodule: B.3");
+      expect(shown(files.files.get(B))).toContain("## Lens: B.2.1 Overview\nsource:: [[../Lenses/Iliad B.2.1 - Overview]]\n\n## Choose: 1\n\n### Lens: SLT\nsource:: [[../Lenses/slt]]\n\n### Lens: NTK\nsource:: [[../Lenses/ntk]]\n\n# Submodule: B.3");
     });
 
     describe("in files with pending suggestions", () => {
@@ -751,7 +755,8 @@ describe("planCourseFiles", () => {
       const pending = (module: string) => module.replace("# Lens: Responsible scaling", '{++{"author":"Someone"}@@## Choose: 1\n\n++}# Lens: Responsible scaling');
 
       it("reads a module as Lens shows it, and leaves it, suggestions and all, when the run changes nothing there", async () => {
-        const noted = A2_IS(A2_GROUP.replace("## Lens: Preparedness", '{++{"author":"Someone"}@@## Lens: SB 53\nsource:: [[../Lenses/sb53]]\n\n++}## Lens: Preparedness'));
+        // As the file holds it: the group as a tag.
+        const noted = A2_IS(chooseHeadingsToTags(A2_GROUP).replace("# Lens: Preparedness", '{++{"author":"Someone"}@@# Lens: SB 53\nsource:: [[../Lenses/sb53]]\n\n++}# Lens: Preparedness'));
         expect((await synced(noted)).files.files.get(A2)).toBe(noted[A2]);
       });
 
@@ -759,7 +764,7 @@ describe("planCourseFiles", () => {
         const files = memoryFiles(A2_IS(pending(OFFERED[A2])));
         const state = await readCourseState(files, MINI_FLAT);
         const plan = planCourseFiles(state, sameAsNow(state, WORKSHEETS(), "c1"), options);
-        expect(written(plan).get(A2)).toBe(A2_GROUP);
+        expect(shown(written(plan).get(A2))).toBe(A2_GROUP);
         expect(plan.warnings).toEqual([expect.stringContaining('Pending suggestions in the module "A.2 Practice" (Lens Edu/modules/Iliad A.2 - Practice.md) are gone')]);
         expect(plan.steps.find((step) => step.do === "write" && step.path === A2)?.expects).toBe(pending(OFFERED[A2]));
       });
