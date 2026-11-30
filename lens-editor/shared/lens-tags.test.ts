@@ -51,7 +51,7 @@ describe("choice groups", () => {
     "# Lens: Start",
     "source:: [[../Lenses/a]]",
     "",
-    '<choose pick="1">',
+    '<choose count="1">',
     "# Lens: B",
     "source:: [[../Lenses/b]]",
     "",
@@ -81,13 +81,17 @@ describe("choice groups", () => {
     expect(chooseTagsToHeadings(tags)).toBe(headings);
   });
 
+  it("still reads pick, the attribute's first name", () => {
+    expect(chooseTagsToHeadings(tags.replace('count="1"', 'pick="1"'))).toBe(headings);
+  });
+
   it("writes a Choose heading back as the tag", () => {
     expect(chooseHeadingsToTags(headings)).toBe(tags);
     expect(chooseHeadingsToTags(headings.replace("Choose: 1", "Choose: 1 of 2"))).toBe(tags);
   });
 
   it("keeps the level of a group in a submodule", () => {
-    const sub = ["# Submodule: S", '<choose pick="2">', "## Lens: B", "## Lens: C", "## Lens: D", "</choose>", "## Lens: E"].join("\n");
+    const sub = ["# Submodule: S", '<choose count="2">', "## Lens: B", "## Lens: C", "## Lens: D", "</choose>", "## Lens: E"].join("\n");
     const read = chooseTagsToHeadings(sub);
     expect(read.split("\n")).toEqual(["# Submodule: S", "## Choose: 2", "### Lens: B", "### Lens: C", "### Lens: D", "## Lens: E"]);
     expect(chooseHeadingsToTags(read)).toBe(sub);
@@ -95,11 +99,11 @@ describe("choice groups", () => {
 
   it("leaves a group at the end of the file closed after its last line", () => {
     const end = ["# Choose: 1", "## Lens: B", "## Lens: C", "", ""].join("\n");
-    expect(chooseHeadingsToTags(end)).toBe(['<choose pick="1">', "# Lens: B", "# Lens: C", "</choose>", "", ""].join("\n"));
+    expect(chooseHeadingsToTags(end)).toBe(['<choose count="1">', "# Lens: B", "# Lens: C", "</choose>", "", ""].join("\n"));
   });
 
   it("leaves a Choose heading or a tag inside a code fence alone", () => {
-    const fenced = ["```", "# Choose: 1", "## Lens: B", '<choose pick="1">', "</choose>", "```"].join("\n");
+    const fenced = ["```", "# Choose: 1", "## Lens: B", '<choose count="1">', "</choose>", "```"].join("\n");
     expect(chooseHeadingsToTags(fenced)).toBe(fenced);
     expect(chooseTagsToHeadings(fenced)).toBe(fenced);
   });

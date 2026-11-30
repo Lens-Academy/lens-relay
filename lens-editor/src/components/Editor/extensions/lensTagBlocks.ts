@@ -1,10 +1,10 @@
 /**
- * Lens tags (`<choose pick="3">`, `<callout>`, `</note>`, `<answer id="U" />`,
+ * Lens tags (`<choose count="3">`, `<callout>`, `</note>`, `<answer id="U" />`,
  * shared/lens-tags.ts) in the editor.
  *
  * Parsing: a tag alone on its line is a block of its own, one line long
  * (`LensTag`). CommonMark reads such a line as the start of an HTML block, and
- * an HTML block runs to the next empty line, so `<choose pick="3">` followed
+ * an HTML block runs to the next empty line, so `<choose count="3">` followed
  * directly by `# Lens:` showed the heading and everything after it as raw text.
  * The platform reads the lines between the tags as markdown, and so does this.
  * Like the platform, a tag may stand after quote markers (`> <note>`).

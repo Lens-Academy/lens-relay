@@ -546,7 +546,7 @@ const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
 
 /**
  * Choice groups in an Iliad module (choices.ts says what they are). The
- * files hold `<choose pick="k">` tags; between reading (course-state.ts)
+ * files hold `<choose count="k">` tags; between reading (course-state.ts)
  * and writing (planCourseFiles) the sync works on them as `Choose: k`
  * headings (chooseTagsToHeadings, chooseHeadingsToTags).
  *

@@ -15,8 +15,8 @@ function blocks(text: string): string[] {
 
 describe('LensTag blocks', () => {
   it('reads the lines right after a tag as markdown, not as an HTML block', () => {
-    expect(blocks('<choose pick="3">\n# Lens:\nsource:: [[a]]\n# Lens:\n</choose>')).toEqual([
-      'LensTag:<choose pick="3">',
+    expect(blocks('<choose count="3">\n# Lens:\nsource:: [[a]]\n# Lens:\n</choose>')).toEqual([
+      'LensTag:<choose count="3">',
       'ATXHeading1:# Lens:',
       'Paragraph:source:: [[a]]',
       'ATXHeading1:# Lens:',
