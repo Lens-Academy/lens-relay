@@ -113,7 +113,7 @@ export function chooseTagsToHeadings(text: string): string {
     }
     const inside = lines.slice(i + 1, end);
     const hashes = inside.map((line) => HEADING.exec(line)?.[1]).find(Boolean) ?? "#";
-    // No pick: 1, as the sync reads a group whose heading has no number (arrangeChoices).
+    // No count: 1, as the sync reads a group whose heading has no number (arrangeChoices).
     // `pick` was the attribute's first name, read until the course files are converted.
     out.push(`${hashes} Choose: ${tag.attributes.count || tag.attributes.pick || "1"}`);
     let inFence = false;
