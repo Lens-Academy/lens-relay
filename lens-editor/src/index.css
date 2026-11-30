@@ -631,6 +631,66 @@
 
 /* Live Preview Styles for CodeMirror */
 
+/* Lens tags (extensions/lensTagBlocks.ts): the lines from an opening tag to
+   its closing tag get a faint background. A nested box is drawn inside its
+   parent: each level is one more band, inset --lens-inset on both sides, and
+   its text moves in by the same amount (--lens-pad, which the list and
+   quote paddings below add too). The tag lines themselves are muted.
+   The sticky bar's rows use the same classes, so they look like the lines. */
+.cm-lens-span {
+  --lens-band: linear-gradient(rgb(127 127 127 / 0.07), rgb(127 127 127 / 0.07));
+  --lens-inset: 14px;
+  background-repeat: no-repeat;
+}
+.cm-line.cm-lens-span-1 {
+  background-image: var(--lens-band);
+  background-position: 0 0;
+  background-size: 100% 100%;
+}
+.cm-line.cm-lens-span-2 {
+  background-image: var(--lens-band), var(--lens-band);
+  background-position: 0 0, var(--lens-inset) 0;
+  background-size: 100% 100%, calc(100% - 2 * var(--lens-inset)) 100%;
+  --lens-pad: var(--lens-inset);
+  padding-left: calc(6px + var(--lens-pad));
+  padding-right: calc(2px + var(--lens-pad));
+}
+.cm-line.cm-lens-span-3 {
+  background-image: var(--lens-band), var(--lens-band), var(--lens-band);
+  background-position: 0 0, var(--lens-inset) 0, calc(2 * var(--lens-inset)) 0;
+  background-size: 100% 100%, calc(100% - 2 * var(--lens-inset)) 100%, calc(100% - 4 * var(--lens-inset)) 100%;
+  --lens-pad: calc(2 * var(--lens-inset));
+  padding-left: calc(6px + var(--lens-pad));
+  padding-right: calc(2px + var(--lens-pad));
+}
+.cm-line.cm-lens-tag-line { color: var(--lens-text-secondary); font-size: 0.9em; }
+/* A quote inside a nested box: its bar moves in with the box, drawn as one
+   more layer, since a border would stay at the line's edge. */
+.cm-line.cm-blockquote.cm-lens-span-2:not(.cm-callout),
+.cm-line.cm-blockquote.cm-lens-span-3:not(.cm-callout) {
+  --lens-bar: linear-gradient(currentColor, currentColor);
+  border-left: none;
+  padding-left: calc(3px + var(--quote-pad) + var(--lens-pad) + var(--list-hang, 0px)) !important;
+}
+.cm-line.cm-blockquote.cm-lens-span-2:not(.cm-callout) {
+  background-image: var(--lens-bar), var(--lens-band), var(--lens-band);
+  background-position: var(--lens-pad) 0, 0 0, var(--lens-inset) 0;
+  background-size: 3px 100%, 100% 100%, calc(100% - 2 * var(--lens-inset)) 100%;
+}
+.cm-line.cm-blockquote.cm-lens-span-3:not(.cm-callout) {
+  background-image: var(--lens-bar), var(--lens-band), var(--lens-band), var(--lens-band);
+  background-position: var(--lens-pad) 0, 0 0, var(--lens-inset) 0, calc(2 * var(--lens-inset)) 0;
+  background-size: 3px 100%, 100% 100%, calc(100% - 2 * var(--lens-inset)) 100%, calc(100% - 4 * var(--lens-inset)) 100%;
+}
+.cm-lens-sticky { position: sticky; top: 0; height: 0; z-index: 5; }
+.cm-lens-sticky-bar {
+  position: absolute; left: 0; right: 0; top: 0;
+  background: var(--lens-page-bg); box-shadow: 0 4px 6px -4px rgb(0 0 0 / 0.15);
+  font-family: var(--lens-font-sans); line-height: 1.5;
+}
+.cm-lens-sticky .cm-line { cursor: pointer; white-space: pre; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.cm-lens-sticky .cm-line:hover { color: var(--lens-text); }
+
 /* Hidden syntax markers - using font-size: 0 preserves cursor positions better than display: none */
 .cm-hidden-syntax {
   font-size: 0;
@@ -787,7 +847,7 @@
 .cm-blockquote {
   --quote-pad: 22px;
   border-left: 3px solid currentColor;
-  padding-left: var(--quote-pad) !important;
+  padding-left: calc(var(--quote-pad) + var(--lens-pad, 0px)) !important;
 }
 
 /* Obsidian callouts (> [!type] Title) — livePreview.ts marks every line of the
@@ -798,7 +858,7 @@
   --quote-pad: 16px; /* list lines in the callout line up with its text */
   border-left: none;
   background-color: var(--callout-bg);
-  padding-left: var(--quote-pad) !important;
+  padding-left: calc(var(--quote-pad) + var(--lens-pad, 0px)) !important;
   padding-right: 16px;
 }
 .cm-line.cm-callout-first {
@@ -1103,11 +1163,11 @@
    6px / --quote-pad mirror CM's default .cm-line left padding and
    .cm-blockquote's. */
 .cm-content .cm-line.cm-list-line {
-  padding-left: calc(6px + var(--list-hang, 0px));
+  padding-left: calc(6px + var(--lens-pad, 0px) + var(--list-hang, 0px));
   text-indent: calc(-1 * var(--list-hang, 0px));
 }
 .cm-content .cm-line.cm-blockquote.cm-list-line {
-  padding-left: calc(var(--quote-pad) + var(--list-hang, 0px)) !important;
+  padding-left: calc(var(--quote-pad) + var(--lens-pad, 0px) + var(--list-hang, 0px)) !important;
 }
 /* A line's hanging indent (list lines here, frontmatter values in
    frontmatter.ts) is for its own first row, never for widgets inside it.

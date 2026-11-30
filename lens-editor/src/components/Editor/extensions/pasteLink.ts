@@ -27,7 +27,7 @@ const EDITOR_HOSTS = new Set(['editor.lensacademy.org']);
 /** Syntax a link must not be put in, around or over. */
 const NO_LINK_NODES = new Set([
   'Link', 'Image', 'Autolink', 'URL', 'Wikilink',
-  'InlineCode', 'FencedCode', 'CodeBlock', 'HTMLBlock', 'HTMLTag', 'CommentBlock',
+  'InlineCode', 'FencedCode', 'CodeBlock', 'HTMLBlock', 'LensTag', 'HTMLTag', 'CommentBlock',
   'HeaderMark', 'ListMark', 'QuoteMark', 'TaskMarker', 'TableDelimiter',
 ]);
 

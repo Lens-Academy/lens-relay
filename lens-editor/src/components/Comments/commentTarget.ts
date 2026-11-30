@@ -4,7 +4,7 @@ import { criticMarkupField } from '../Editor/extensions/criticmarkup';
 import { frontmatterField } from '../Editor/extensions/frontmatter';
 
 /** Blocks a highlight's {== and ==} would show in raw, or break */
-const NO_HIGHLIGHT_NODES = new Set(['FencedCode', 'CodeBlock', 'HTMLBlock', 'HTMLTag', 'CommentBlock', 'Table']);
+const NO_HIGHLIGHT_NODES = new Set(['FencedCode', 'CodeBlock', 'HTMLBlock', 'LensTag', 'HTMLTag', 'CommentBlock', 'Table']);
 /** Inline nodes a highlight may cover whole, but not start or end inside */
 const WHOLE_ONLY_NODES = new Set(['Link', 'Image', 'Wikilink', 'Autolink', 'URL', 'InlineCode']);
 
