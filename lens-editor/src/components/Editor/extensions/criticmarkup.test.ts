@@ -8,6 +8,12 @@ import { createCriticMarkupEditor, createCriticMarkupEditorWithSelection, create
 import { criticMarkupExtension, criticMarkupField, toggleSuggestionMode, suggestionModeField, commentClickCallback, setFocusedComment } from './criticmarkup';
 import { toggleSourceMode } from './livePreview';
 
+/** No CriticMarkup delimiter is on the page (they are replaced, leaving no element). */
+function delimitersHidden(view: EditorView): boolean {
+  const text = view.contentDOM.textContent ?? '';
+  return !/\{\+\+|\+\+\}|\{--|--\}|\{~~|~~\}|\{==|==\}/.test(text);
+}
+
 describe('CriticMarkup Extension', () => {
   let cleanup: (() => void) | undefined;
 
@@ -143,7 +149,7 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       // The {++ and ++} should be hidden
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('always hides markup syntax regardless of cursor position', () => {
@@ -154,7 +160,7 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       // Delimiters are always hidden, even when cursor is inside
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('keeps syntax hidden when cursor moves in and out', () => {
@@ -165,19 +171,19 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       // Outside - syntax hidden
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
 
       // Move cursor inside
       moveCursor(view, 10);
 
       // Still hidden - delimiters always hidden in live preview
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
 
       // Move cursor back outside
       moveCursor(view, 21);
 
       // Still hidden
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('hides metadata and @@ when cursor is outside (metadata-aware)', () => {
@@ -190,8 +196,8 @@ describe('CriticMarkup Extension', () => {
 
       // The entire {++{"author":"alice"}@@ prefix and ++} suffix should be hidden
       // Only "hello" should be visible with cm-addition styling
-      const hiddenElements = view.contentDOM.querySelectorAll('.cm-hidden-syntax');
-      expect(hiddenElements.length).toBeGreaterThan(0);
+      expect(delimitersHidden(view)).toBe(true);
+      expect(view.contentDOM.textContent).not.toContain('alice');
 
       // The visible content should just be "hello"
       const additionElements = view.contentDOM.querySelectorAll('.cm-addition');
@@ -880,14 +886,14 @@ describe('CriticMarkup Extension', () => {
 
       // Initially in live preview mode - decorations should be applied
       expect(hasClass(view, 'cm-addition')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
 
       // Enable source mode
       toggleSourceMode(view, true);
 
       // In source mode - color classes still applied (entire range), but syntax not hidden
       expect(hasClass(view, 'cm-addition')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(false);
+      expect(delimitersHidden(view)).toBe(false);
     });
 
     it('restores hidden syntax when source mode is OFF', () => {
@@ -899,13 +905,13 @@ describe('CriticMarkup Extension', () => {
 
       // Enable source mode — no hidden syntax
       toggleSourceMode(view, true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(false);
+      expect(delimitersHidden(view)).toBe(false);
 
       // Disable source mode — hidden syntax restored
       toggleSourceMode(view, false);
 
       expect(hasClass(view, 'cm-addition')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('shows color-coded deletion markup in source mode', () => {
@@ -920,7 +926,7 @@ describe('CriticMarkup Extension', () => {
 
       // Color class applied to entire range, but delimiters visible (not hidden)
       expect(hasClass(view, 'cm-deletion')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(false);
+      expect(delimitersHidden(view)).toBe(false);
     });
   });
 
@@ -1067,7 +1073,7 @@ describe('CriticMarkup Extension', () => {
       expect(badges.map((b) => b.textContent)).toEqual(['1', '2']);
       // The highlight's number sits right after it, in the text; the point's in the margin
       expect(badges[0].parentElement?.classList.contains('is-on-highlight')).toBe(true);
-      expect(view.contentDOM.querySelector('.cm-line')?.textContent).toMatch(/this part==}1 and here2/);
+      expect(view.contentDOM.querySelector('.cm-line')?.textContent).toMatch(/this part1 and here2/);
       expect(badges[1].parentElement?.classList.contains('cm-comment-badges')).toBe(true);
       expect(badges[1].parentElement?.classList.contains('is-on-highlight')).toBe(false);
       expect(view.contentDOM.querySelector('.cm-comment-target')?.textContent).toBe('this part');

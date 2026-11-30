@@ -514,6 +514,21 @@ const hiddenComments = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+/**
+ * A CriticMarkup delimiter (with its metadata) leaves nothing on the page.
+ * Replaced, not shrunk to font-size 0: a font-size-0 span still has a box of
+ * no height, which CodeMirror's click-to-position scan takes for text below
+ * the pointer, so a click in the text beside it (a comment's highlight) was
+ * sometimes placed at the delimiter and became a drag selection
+ * ("{==this p"), and the comment did not open. A plugin cannot replace a line
+ * break, so a delimiter that spans one keeps the font-size-0 mark.
+ */
+const replacedDelimiter = Decoration.replace({});
+const shrunkDelimiter = Decoration.mark({ class: 'cm-hidden-syntax' });
+function hiddenDelimiter(state: EditorState, from: number, to: number): Decoration {
+  return state.doc.sliceString(from, to).includes('\n') ? shrunkDelimiter : replacedDelimiter;
+}
+
 export const criticMarkupPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
@@ -639,7 +654,7 @@ export const criticMarkupPlugin = ViewPlugin.fromClass(
         decorations.push({
           from: range.from,
           to: range.contentFrom,
-          deco: Decoration.mark({ class: 'cm-hidden-syntax' }),
+          deco: hiddenDelimiter(view.state, range.from, range.contentFrom),
         });
 
         // Content (between delimiters). A highlight a comment follows,
@@ -666,7 +681,7 @@ export const criticMarkupPlugin = ViewPlugin.fromClass(
         decorations.push({
           from: range.contentTo,
           to: range.to,
-          deco: Decoration.mark({ class: 'cm-hidden-syntax' }),
+          deco: hiddenDelimiter(view.state, range.contentTo, range.to),
         });
 
         // Add colored left border on lines within additions/deletions that have
