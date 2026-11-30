@@ -315,6 +315,22 @@ ${Array.from({ length: 10 }, (_, i) => `- Item ${i + 1}: {~~{"author":"Carol","t
 `,
       },
       {
+        // More than nine comments, for the two-digit numbers of comment
+        // badges, in the margin and after highlighted text.
+        path: '/Many Comments.md',
+        id: 'c0000096-0000-4000-8000-000000000096',
+        type: 'markdown',
+        version: 0,
+        content: `# Many Comments
+
+${Array.from({ length: 12 }, (_, i) => i % 3 === 2
+  ? `Paragraph ${i + 1} has a comment on {==this phrase==}{>>{"author":"Bob","timestamp":${T.today}}@@Comment on highlighted text.<<} in the middle.`
+  : `Paragraph ${i + 1}. Learners forget most of a new idea within days unless they meet it again.{>>{"author":"Ann","timestamp":${T.today}}@@Comment ${i + 1} on this paragraph.<<}`).join('\n\n')}
+
+Two comments on one line.{>>{"author":"Ann","timestamp":${T.today}}@@First.<<}{>>{"author":"Bob","timestamp":${T.today}}@@Second.<<}
+`,
+      },
+      {
         path: '/Projects',
         id: 'c0000011-0000-4000-8000-000000000011',
         type: 'folder',

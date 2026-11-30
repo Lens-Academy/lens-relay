@@ -57,7 +57,7 @@ const SHADOW_CSS = `
   position: absolute; box-sizing: border-box; min-width: 15px; height: 15px; padding: 0 4px; margin: 0;
   border-radius: 8px; border: 1px solid rgba(180, 83, 9, 0.35);
   background: #fde68a; color: #78350f; font: 700 9.5px/13px system-ui, -apple-system, sans-serif;
-  text-align: center; cursor: pointer; pointer-events: auto; user-select: none;
+  text-align: center; white-space: nowrap; cursor: pointer; pointer-events: auto; user-select: none;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); transform: translate(1px, -40%);
 }
 .badge:hover { filter: brightness(0.95); transform: translate(1px, -40%) scale(1.12); }

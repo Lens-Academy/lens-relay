@@ -1907,6 +1907,7 @@
   vertical-align: -3px;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   transition: background-color 0.15s, color 0.15s;
 }
 .cm-comment-badge::before {
@@ -1931,6 +1932,10 @@
 .cm-comment-badges {
   display: inline-flex;
   vertical-align: -3px;
+  /* In the margin the group is absolutely placed 22px from the column's
+     edge, so it may only shrink to that width: without this a two-digit
+     number broke onto two lines */
+  white-space: nowrap;
 }
 .cm-comment-badges .cm-comment-badge {
   vertical-align: 0;
