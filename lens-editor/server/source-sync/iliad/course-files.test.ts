@@ -281,7 +281,7 @@ describe("planCourseFiles", () => {
 
     it("is named after the exercise it starts at, not after a heading further down", async () => {
       const { state, input } = await synced();
-      const exercise = { ...section("ex-leverage", "", ""), level: 5 as const, parts: [{ kind: "text" as const, markdown: ':::callout {title="Exercise" tone="amber"}\n**Exercise 2.3 (Leverage).** Show it.\n:::' }] };
+      const exercise = { ...section("ex-leverage", "", ""), level: 5 as const, parts: [{ kind: "text" as const, markdown: '<callout title="Exercise" tone="amber">\n**Exercise 2.3 (Leverage).** Show it.\n</callout>' }] };
       lensesOf(input, "slt").push({ ...fresh("slt", exercise), planned: { key: "slt#ex-leverage", pinned: null, atoms: [exercise, section("further-reading", "Further reading", "More.")] } });
       const titles = listed(written(planCourseFiles(state, input, options)).get(modulePath("Iliad B - Learning"))!);
       expect(titles.at(-1)).toBe("B.3.3 From Exercise 2.3");

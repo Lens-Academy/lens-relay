@@ -75,8 +75,8 @@ describe("lensTextForModel", () => {
     [
       `\\## ${n}. Section ${n}`,
       `Prose of section ${n}. ${"word ".repeat(120)}end of prose ${n}.`,
-      `::::callout {title="Exercise" tone="amber"}\n**Exercise ${n}.1 (task ${n}).** ${"Show this. ".repeat(40)}\n::::`,
-      `:::callout {title="Solution" tone="neutral" collapse="closed"}\n\n${"proof ".repeat(180)}\n\n:::`,
+      `<callout title="Exercise" tone="amber">\n**Exercise ${n}.1 (task ${n}).** ${"Show this. ".repeat(40)}\n</callout>`,
+      `<callout title="Solution" tone="neutral" collapse="closed">\n\n${"proof ".repeat(180)}\n\n</callout>`,
     ].join("\n\n");
   const long = Array.from({ length: 20 }, (_, i) => section(i + 1)).join("\n\n");
 
@@ -86,16 +86,16 @@ describe("lensTextForModel", () => {
 
   it("first leaves out what the learner sees closed, and says how much", () => {
     const cut = lensTextForModel(markdown, 1400);
-    expect(cut).toHaveLength(1363);
+    expect(cut).toHaveLength(1379);
     expect(cut).not.toContain("Take the difference");
-    expect(cut).toContain(':::callout {title="Solution" tone="neutral" collapse="closed"}\n[43 words, closed for the learner, left out of this copy]\n:::');
+    expect(cut).toContain('<callout title="Solution" tone="neutral" collapse="closed">\n[43 words, closed for the learner, left out of this copy]\n</callout>');
     // The hint is closed too. The exercise around it is open: it stays, and still ends where it did.
     expect(cut).toContain("**Exercise 6.1 (KL Pythagorean identity) [10].**");
-    expect(cut).toContain('collapse="closed"}\n[8 words, closed for the learner, left out of this copy]\n:::\n::::');
+    expect(cut).toContain('collapse="closed">\n[8 words, closed for the learner, left out of this copy]\n</callout>\n</callout>');
     expect(cut).toContain("**Definition 6.1 (Pareto domination).**");
   });
 
-  it("leaves out closed callouts written as tags the same way, a callout inside one counted", () => {
+  it("counts a callout inside a closed one, so its closing tag does not end the outer one", () => {
     const tagged = [
       '<callout title="Exercise" tone="amber">', "", "Do it.", "",
       '<callout title="Hint" tone="neutral" collapse="closed">', "", "hint ".repeat(30), "", "</callout>", "", "</callout>", "",

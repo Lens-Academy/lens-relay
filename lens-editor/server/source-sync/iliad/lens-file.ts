@@ -28,7 +28,7 @@ export const ILIAD_SOURCE = "iliad";
  * Where a card stands: below the lines `after`, the `nth` time those lines
  * occur under its heading (0 for the first). `after` is the last line of
  * text before the card with the tag lines (`</callout>`) that follow it:
- * a fence alone repeats too often to say where the card was. Empty lines
+ * a tag line alone repeats too often to say where the card was. Empty lines
  * do not count. Null when the card opens a segment.
  */
 export interface CardPlace {
@@ -115,17 +115,16 @@ function contentLines(segment: Segment): string[] {
 /** Without the empty lines around it. Spaces that end its last line stay: the text is a copy. */
 const trimBlankLines = (text: string): string => text.replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
 
-const FENCE_LINE = /^\s*:{3,}/;
-const isFence = (line: string): boolean => FENCE_LINE.test(line) || lensTagLine(line) !== null;
+const isTagLine = (line: string): boolean => lensTagLine(line) !== null;
 
-/** The lines a card that follows `lines` is placed below: the last line of text and the fences after it. */
+/** The lines a card that follows `lines` is placed below: the last line of text and the tag lines after it. */
 function contextOf(lines: string[]): string[] | null {
   const context: string[] = [];
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trimEnd();
     if (!line) continue;
     context.unshift(line);
-    if (!isFence(line)) break;
+    if (!isTagLine(line)) break;
   }
   return context.length ? context : null;
 }

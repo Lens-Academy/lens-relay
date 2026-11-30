@@ -36,12 +36,13 @@ describe('buildMarkdownReading', () => {
     expect(texts(doc)).toEqual(['See the paper and now.', 'Done.']);
   });
 
-  it('skips Lens tag lines, and reads what they hold', () => {
+  it('skips Lens tag lines and colon fences, and reads what they hold', () => {
     const doc = [
       '<callout title="Hint" collapse="closed">', '', 'Try two.', '', '</callout>', '',
+      ':::callout {title="Old hint"}', 'Try three.', ':::', '',
       'A <note>side note</note> here.',
     ].join('\n');
-    expect(texts(doc)).toEqual(['Try two.', 'A side note here.']);
+    expect(texts(doc)).toEqual(['Try two.', 'Try three.', 'A side note here.']);
   });
 
   it('reads the text right after a tag line, without the tags', () => {
