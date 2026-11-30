@@ -70,24 +70,24 @@ describe("links", () => {
     expect(linkTo("Lens Edu/Lenses/x.md", "Lens Edu/Lenses/cev.md")).toBe("../Lenses/cev"); // as the hand import wrote its cards
   });
 
-  const text = "source:: [[../Lenses/a]]\n::card[[../Lenses/b|B, the reading]]\nSee [[Some note]] and ![[../attachments/x.png]].";
+  const text = "source:: [[../Lenses/a]]\n<card>[[../Lenses/b|B, the reading]]</card>\nSee [[Some note]] and ![[../attachments/x.png]].";
   const moved = new Map([["Lens Edu/Lenses/a.md", "Lens Edu/Lenses/Iliad/A.1 T/a.md"]]);
 
   it("rewrites a link only when one of its ends moved", () => {
     expect(relink(text, "Lens Edu/modules/M.md", "Lens Edu/modules/M.md", new Map())).toBe(text);
     expect(relink(text, "Lens Edu/modules/M.md", "Lens Edu/modules/M.md", moved)).toBe(text.replace("../Lenses/a", "../Lenses/Iliad/A.1 T/a"));
     expect(relink(text, "Lens Edu/modules/M.md", "Lens Edu/modules/Iliad/M.md", moved)).toBe(
-      "source:: [[../../Lenses/Iliad/A.1 T/a]]\n::card[[../../Lenses/b|B, the reading]]\nSee [[../Some note]] and ![[../../attachments/x.png]].",
+      "source:: [[../../Lenses/Iliad/A.1 T/a]]\n<card>[[../../Lenses/b|B, the reading]]</card>\nSee [[../Some note]] and ![[../../attachments/x.png]].",
     );
   });
 
   // Seen on a relay: a lens moved back into Lenses/ had its cards respelled "[[cev|CEV]]".
   it("takes a bare name for a file in the same folder, as Lens does and as the relay writes it", () => {
-    const card = "::card[[cev|CEV]]";
+    const card = "<card>[[cev|CEV]]</card>";
     expect(linkTargets(card, "Lens Edu/Lenses/x.md")).toEqual(["Lens Edu/Lenses/cev.md"]);
     expect(relink(card, "Lens Edu/Lenses/x.md", "Lens Edu/Lenses/x.md", new Map())).toBe(card);
-    expect(relink(card, "Lens Edu/Lenses/x.md", "Lens Edu/Lenses/Iliad/A.1 T/x.md", new Map())).toBe("::card[[../../cev|CEV]]");
-    expect(withFullLinks(card, "Lens Edu/Lenses/x.md", new Map())).toBe(withFullLinks("::card[[../Lenses/cev|CEV]]", "Lens Edu/Lenses/x.md", new Map()));
+    expect(relink(card, "Lens Edu/Lenses/x.md", "Lens Edu/Lenses/Iliad/A.1 T/x.md", new Map())).toBe("<card>[[../../cev|CEV]]</card>");
+    expect(withFullLinks(card, "Lens Edu/Lenses/x.md", new Map())).toBe(withFullLinks("<card>[[../Lenses/cev|CEV]]</card>", "Lens Edu/Lenses/x.md", new Map()));
   });
 
   it("tells a link spelled another way from an edit", () => {
@@ -99,7 +99,7 @@ describe("links", () => {
   });
 
   it("lists what a text links to by path, and reads a source:: field", () => {
-    expect(linkTargets("::card[[../Lenses/b|B]] and [[note]] and [[../articles/c]]", "Lens Edu/Lenses/x.md")).toEqual(["Lens Edu/Lenses/b.md", "Lens Edu/Lenses/note.md", "Lens Edu/articles/c.md"]);
+    expect(linkTargets("<card>[[../Lenses/b|B]]</card> and [[note]] and [[../articles/c]]", "Lens Edu/Lenses/x.md")).toEqual(["Lens Edu/Lenses/b.md", "Lens Edu/Lenses/note.md", "Lens Edu/articles/c.md"]);
     expect(sourceLink("# Lens: X\nsource:: [[../Lenses/x|The x]]\noptional:: true\n")).toBe("../Lenses/x");
     expect(sourceLink("#### Video\nsource:: ![[../video_transcripts/v]]\n")).toBe("../video_transcripts/v");
     expect(sourceLink("# Lens: written here\nid:: abc\n")).toBeNull();

@@ -30,8 +30,8 @@ export interface Section {
  * - #### Video / #### Text / #### Chat sections
  * - ## Lens: / ## Test: / ## Learning Outcome: sections
  * - # Lens: / # Module: / # Learning Outcome: / # Meeting: top-level sections
- * - a callout box around whole segments, as headers (`#### Callout: T` ...
- *   `#### End Callout`) or as tag lines (`<callout title="T">` ... `</callout>`)
+ * - a callout box around whole segments, as tag lines (`<callout title="T">`
+ *   ... `</callout>`)
  */
 export function parseSections(text: string): Section[] {
   const sections: Section[] = [];
@@ -149,9 +149,8 @@ export function parseSections(text: string): Section[] {
  * The `<callout ...>` and `</callout>` lines that box whole segments: a pair
  * with a segment between them, by the platform's rule (`isSegmentLine`: a
  * `#### <Type>` header of a segment type, or a question embed). They open and
- * close a box just as `#### Callout: T` and `#### End Callout` do (level 4,
- * like those headers). Any other pair is text inside a segment's field, as
- * the colon form `:::callout` is, and an opening line with no closing one too.
+ * close a box at level 4, the level of the segments. Any other pair is text
+ * inside a segment's field, and an opening line with no closing one too.
  */
 function calloutTagLines(text: string, pos: number) {
   const open: { from: number; lineEnd: number; label: string }[] = [];
@@ -196,7 +195,7 @@ function calloutTagLines(text: string, pos: number) {
   return found;
 }
 
-/** The attributes of a callout section written as a tag line; null for the `#### Callout` form (its tone:: and collapse:: are fields). */
+/** The attributes of a callout section, from its `<callout …>` line; null for any other section. */
 export function calloutTagAttributes(
   section: Section,
 ): Record<string, string> | null {
@@ -210,8 +209,6 @@ function classifyHeader(title: string): string {
   const lower = cleaned.toLowerCase().replace(/:$/, "").trim();
 
   // These types can appear at any heading level (##, ###, ####)
-  if (lower === "callout" || lower.startsWith("callout:")) return "callout";
-  if (lower === "end callout") return "end-callout";
   if (lower === "video") return "video";
   if (lower === "video-excerpt") return "video-excerpt";
   if (lower === "article-excerpt") return "article-excerpt";
@@ -253,12 +250,6 @@ function cleanLabel(title: string): string {
   if (lower === "chat" || lower.startsWith("chat"))
     return cleaned.replace(/:$/, "").trim();
   if (lower === "question") return "Question";
-  if (lower === "callout") return "Callout";
-  if (lower.startsWith("callout:")) {
-    const title = cleaned.slice(cleaned.indexOf(":") + 1).trim();
-    return title ? `Callout: ${title}` : "Callout";
-  }
-  if (lower === "end callout") return "End Callout";
 
   const colonIndex = cleaned.indexOf(":");
   if (
@@ -274,9 +265,8 @@ function cleanLabel(title: string): string {
 }
 
 /**
- * How many callouts each section sits inside. A `#### Callout:` header (or a
- * `<callout>` line) opens a box around the sections after it until the
- * matching `#### End Callout` (or `</callout>`);
+ * How many callouts each section sits inside. A `<callout>` line opens a box
+ * around the sections after it until the matching `</callout>`;
  * boxes nest to any depth. The opener itself is reported at the depth of its
  * box (so it renders as the box's header), the closer at the depth outside;
  * the content panel adds one for the closer so its end marker draws inside.

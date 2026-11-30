@@ -112,12 +112,6 @@ export const MAX_LENS_CHARS = 40_000;
 /** What is kept of each paragraph when a lens is cut down to an outline. */
 const OUTLINE_PARAGRAPH_CHARS = 240;
 
-// A callout the learner sees closed: a solution, a hint or a proof. The
-// closing fence has as many colons as the opening one, so a callout nested
-// inside another does not end the outer one. This is the colon form, from
-// before Lens had tags; closedTagCallouts reads the tag form.
-const CLOSED_CALLOUT = /^(:{3,})(callout[ \t]*\{[^}\n]*collapse="closed"[^}\n]*\})[ \t]*\n([\s\S]*?)\n\1[ \t]*$/gm;
-
 /**
  * `markdown` with the body of each closed `<callout ... collapse="closed">`
  * replaced by `left(body)`. A `<callout>` inside it is counted, so that its
@@ -157,10 +151,7 @@ function wordCount(text: string): number {
 export function lensTextForModel(markdown: string, limit = MAX_LENS_CHARS): string {
   if (markdown.length <= limit) return markdown;
   const leftOut = (body: string) => `[${wordCount(body)} words, closed for the learner, left out of this copy]`;
-  const open = closedTagCallouts(
-    markdown.replace(CLOSED_CALLOUT, (_all, fence: string, callout: string, body: string) => `${fence}${callout}\n${leftOut(body)}\n${fence}`),
-    leftOut,
-  );
+  const open = closedTagCallouts(markdown, leftOut);
   if (open.length <= limit) return open;
   const outline = open
     .split(/\n{2,}/)

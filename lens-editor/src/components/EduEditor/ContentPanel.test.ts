@@ -94,12 +94,11 @@ describe('ContentPanel', () => {
     expect(screen.getByText(/Why does it matter\?/)).toBeInTheDocument();
   });
 
-  it('draws a <callout> around segments as the same box as #### Callout, with its attributes', async () => {
+  it('draws a <callout> around segments as a box, with its attributes', async () => {
     seedLensDoc(
       'lens-pasta-uuid',
       '---\ntitle: PASTA\n---\n' +
-      '<callout title="Tagged" tone="blue" collapse="closed">\n#### Text\ncontent:: In the tag box.\n</callout>\n' +
-      '#### Callout: Headed\ntone:: green\ncollapse:: open\n#### Text\ncontent:: In the heading box.\n#### End Callout\n',
+      '<callout title="Tagged" tone="blue" collapse="closed">\n#### Text\ncontent:: In the tag box.\n</callout>\n',
     );
     render(
       React.createElement(ContentPanel, {
@@ -109,10 +108,9 @@ describe('ContentPanel', () => {
     await waitFor(() => {
       expect(screen.getAllByTestId('callout-renderer').map((el) => el.textContent)).toEqual([
         'Tagged|blue|closed',
-        'Headed|green|open',
       ]);
     });
-    expect(screen.getAllByTestId('end-callout-renderer')).toHaveLength(2);
+    expect(screen.getAllByTestId('end-callout-renderer')).toHaveLength(1);
     expect(screen.getByText(/In the tag box\./).closest('.border-l-2')).not.toBeNull();
   });
 

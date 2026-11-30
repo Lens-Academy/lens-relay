@@ -1,7 +1,6 @@
 /**
- * The header of a callout box (`#### Callout: Title` with tone::/collapse::,
- * or `<callout title="Title" tone="..." collapse="...">`) and the closing
- * marker (`#### End Callout`, or `</callout>`). The sections between them are
+ * The header of a callout box (`<callout title="Title" tone="..."
+ * collapse="...">`) and the closing marker (`</callout>`). The sections between them are
  * the box's contents; ContentPanel indents them under this header.
  */
 

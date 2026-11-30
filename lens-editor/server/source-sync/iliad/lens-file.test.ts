@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { cardChoice, cardNames, composeLens, readLensBody, type FoundCard, type LensFile } from "./lens-file";
+import { cardNames, composeLens, readLensBody, type FoundCard, type LensFile } from "./lens-file";
 import { splitFrontmatter } from "./module-file";
 import type { Atom } from "./types";
 
@@ -216,7 +216,7 @@ synced_from:
   });
 
   describe("cards", () => {
-    const block = ":::require_x_optional_lenses{x=1}\n::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/corrigibility|Corrigibility]]\n:::";
+    const block = "<card>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/corrigibility|Corrigibility]]</card>";
     const atoms = () => [
       text("targets", "\\### Targets\n\nRead one of these.\n\nThen discuss.", 3),
       text("debrief", "\\### Debrief\n\nTen minutes.", 3),
@@ -238,20 +238,20 @@ synced_from:
     });
 
     it("stay in the lens when the heading is gone: below their line, or last", () => {
-      expect(bodyOf(lens({ atoms: atoms(), cards: [{ anchor: "renamed", after: ["Read one of these."], nth: 0, block: "::card[[../Lenses/cev|CEV]]" }] }))).toContain(
-        "Read one of these.\n\n::card[[../Lenses/cev|CEV]]\n\nThen discuss.",
+      expect(bodyOf(lens({ atoms: atoms(), cards: [{ anchor: "renamed", after: ["Read one of these."], nth: 0, block: "<card>[[../Lenses/cev|CEV]]</card>" }] }))).toContain(
+        "Read one of these.\n\n<card>[[../Lenses/cev|CEV]]</card>\n\nThen discuss.",
       );
-      expect(bodyOf(lens({ atoms: atoms(), cards: [{ anchor: "renamed", after: null, nth: 0, block: "::card[[../Lenses/cev|CEV]]" }] }))).toMatch(
-        /Ten minutes\.\n\n::card\[\[\.\.\/Lenses\/cev\|CEV\]\]\n$/,
+      expect(bodyOf(lens({ atoms: atoms(), cards: [{ anchor: "renamed", after: null, nth: 0, block: "<card>[[../Lenses/cev|CEV]]</card>" }] }))).toMatch(
+        /Ten minutes\.\n\n<card>\[\[\.\.\/Lenses\/cev\|CEV\]\]<\/card>\n$/,
       );
     });
 
-    // Seen in a scenario: a card between two exercises moved up under the heading, because its line was ":::".
+    // Seen in a scenario: a card between two exercises moved up under the heading, because its line was a closing line.
     it("stay where they were between callouts whose closing lines are all alike", () => {
-      const exercises = ["One", "Two", "Three"].map((n) => `:::callout {title="Exercise" tone="amber"}\nExercise ${n}.\n:::`).join("\n\n");
-      const original = `\n#### Text\ncontent::\n\\### Exercises\n\nDo these.\n\n${exercises.replace("Exercise Two.\n:::", "Exercise Two.\n:::\n\n::card[[../Lenses/cev|CEV]]")}\n`;
+      const exercises = ["One", "Two", "Three"].map((n) => `<callout title="Exercise" tone="amber">\nExercise ${n}.\n</callout>`).join("\n\n");
+      const original = `\n#### Text\ncontent::\n\\### Exercises\n\nDo these.\n\n${exercises.replace("Exercise Two.\n</callout>", "Exercise Two.\n</callout>\n\n<card>[[../Lenses/cev|CEV]]</card>")}\n`;
       const read = readLensBody(original);
-      expect(read.cards).toEqual([{ heading: 0, after: ["Exercise Two.", ":::"], nth: 0, block: "::card[[../Lenses/cev|CEV]]" }]);
+      expect(read.cards).toEqual([{ heading: 0, after: ["Exercise Two.", "</callout>"], nth: 0, block: "<card>[[../Lenses/cev|CEV]]</card>" }]);
       const part = read.parts[0] as { text: string };
       const composed = composeLens(lens({ atoms: [{ ...text("exercises", part.text, 3) }], cards: under("exercises", read.cards) }));
       expect(splitFrontmatter(composed.content).body).toBe(original);
@@ -259,30 +259,30 @@ synced_from:
     });
 
     it("count which of several equal lines they followed", () => {
-      const original = "\n#### Text\ncontent::\n\\### Steps\n\nRepeat.\n\nRepeat.\n\n::card[[../Lenses/cev|CEV]]\n\nRepeat.\n";
+      const original = "\n#### Text\ncontent::\n\\### Steps\n\nRepeat.\n\nRepeat.\n\n<card>[[../Lenses/cev|CEV]]</card>\n\nRepeat.\n";
       const read = readLensBody(original);
-      expect(read.cards).toEqual([{ heading: 0, after: ["Repeat."], nth: 1, block: "::card[[../Lenses/cev|CEV]]" }]);
+      expect(read.cards).toEqual([{ heading: 0, after: ["Repeat."], nth: 1, block: "<card>[[../Lenses/cev|CEV]]</card>" }]);
       const part = read.parts[0] as { text: string };
       const composed = composeLens(lens({ atoms: [text("steps", part.text, 3)], cards: under("steps", read.cards) }));
       expect(splitFrontmatter(composed.content).body).toBe(original);
       // The text lost one of the lines: the card goes below the last that is left.
       const shorter = composeLens(lens({ atoms: [text("steps", "\\### Steps\n\nRepeat.\n\nOther.", 3)], cards: under("steps", read.cards) }));
-      expect(splitFrontmatter(shorter.content).body).toBe("\n#### Text\ncontent::\n\\### Steps\n\nRepeat.\n\n::card[[../Lenses/cev|CEV]]\n\nOther.\n");
+      expect(splitFrontmatter(shorter.content).body).toBe("\n#### Text\ncontent::\n\\### Steps\n\nRepeat.\n\n<card>[[../Lenses/cev|CEV]]</card>\n\nOther.\n");
     });
 
     // On the first run 8 card blocks lost their place: each followed a quote the hand import wrote, which the source does not have.
     it("stay with the card before them when their own lines are gone", () => {
-      const cev = { anchor: "targets", after: ["Read one of these."], nth: 0, block: "::card[[../Lenses/cev|CEV]]" };
-      const corrigibility = { anchor: "targets", after: ["> A quote the hand import wrote."], nth: 0, block: "::card[[../Lenses/corrigibility|Corrigibility]]" };
+      const cev = { anchor: "targets", after: ["Read one of these."], nth: 0, block: "<card>[[../Lenses/cev|CEV]]</card>" };
+      const corrigibility = { anchor: "targets", after: ["> A quote the hand import wrote."], nth: 0, block: "<card>[[../Lenses/corrigibility|Corrigibility]]</card>" };
       const { content, warnings } = composeLens(lens({ atoms: atoms(), cards: [cev, corrigibility] }));
-      expect(splitFrontmatter(content).body).toContain("Read one of these.\n\n::card[[../Lenses/cev|CEV]]\n\n::card[[../Lenses/corrigibility|Corrigibility]]\n\nThen discuss.");
+      expect(splitFrontmatter(content).body).toContain("Read one of these.\n\n<card>[[../Lenses/cev|CEV]]</card>\n\n<card>[[../Lenses/corrigibility|Corrigibility]]</card>\n\nThen discuss.");
       expect(warnings).toEqual([]);
     });
 
     it("are set apart by empty lines even inside a paragraph", () => {
       const tight = [text("targets", "\\### Targets\nRead one of these.\nThen discuss.", 3)];
-      expect(bodyOf(lens({ atoms: tight, cards: [{ anchor: "targets", after: ["Read one of these."], nth: 0, block: "::card[[../Lenses/cev|CEV]]" }] }))).toContain(
-        "Read one of these.\n\n::card[[../Lenses/cev|CEV]]\n\nThen discuss.",
+      expect(bodyOf(lens({ atoms: tight, cards: [{ anchor: "targets", after: ["Read one of these."], nth: 0, block: "<card>[[../Lenses/cev|CEV]]</card>" }] }))).toContain(
+        "Read one of these.\n\n<card>[[../Lenses/cev|CEV]]</card>\n\nThen discuss.",
       );
     });
   });
@@ -294,25 +294,21 @@ describe("readLensBody", () => {
 content::
 Before any heading.
 
-::card[[../Lenses/a|A]]
+<card>[[../Lenses/a|A]]</card>
 
 \\## One
 
 Pick one:
 
-:::require_x_optional_lenses{x=1}
-::card[[../Lenses/b|B]]
+<card>[[../Lenses/b|B]]</card>
 
-> A note on B.
-
-::card[[../Lenses/c|C]]
-:::
+<card>[[../Lenses/c|C]]</card>
 
 After the list.
 
 \`\`\`md
 \\## not a heading
-::card[[../Lenses/code|in a code block]]
+<card>[[../Lenses/code|in a code block]]</card>
 #### Text
 \`\`\`
 
@@ -325,9 +321,9 @@ content::
 
 A paragraph.${BREAK}
 
-::card[[../Lenses/d|D]]
+<card>[[../Lenses/d|D]]</card>
 
-::card[[../Lenses/e|E]]
+<card>[[../Lenses/e|E]]</card>
 
 > About E.
 
@@ -342,15 +338,15 @@ field:: value
 
   it("takes the cards out of the text and remembers where each stood", () => {
     expect(read.cards).toEqual([
-      { heading: -1, after: ["Before any heading."], nth: 0, block: "::card[[../Lenses/a|A]]" },
-      { heading: 0, after: ["Pick one:"], nth: 0, block: ":::require_x_optional_lenses{x=1}\n::card[[../Lenses/b|B]]\n\n> A note on B.\n\n::card[[../Lenses/c|C]]\n:::" },
-      { heading: 1, after: ["A paragraph."], nth: 0, block: "::card[[../Lenses/d|D]]\n\n::card[[../Lenses/e|E]]" },
+      { heading: -1, after: ["Before any heading."], nth: 0, block: "<card>[[../Lenses/a|A]]</card>" },
+      { heading: 0, after: ["Pick one:"], nth: 0, block: "<card>[[../Lenses/b|B]]</card>\n\n<card>[[../Lenses/c|C]]</card>" },
+      { heading: 1, after: ["A paragraph."], nth: 0, block: "<card>[[../Lenses/d|D]]</card>\n\n<card>[[../Lenses/e|E]]</card>" },
     ]);
   });
 
   it("gives the text and the videos in order, code blocks untouched", () => {
     expect(read.parts).toEqual([
-      { text: "Before any heading.\n\n\\## One\n\nPick one:\n\nAfter the list.\n\n```md\n\\## not a heading\n::card[[../Lenses/code|in a code block]]\n#### Text\n```" },
+      { text: "Before any heading.\n\n\\## One\n\nPick one:\n\nAfter the list.\n\n```md\n\\## not a heading\n<card>[[../Lenses/code|in a code block]]</card>\n#### Text\n```" },
       { video: "../video_transcripts/v" },
       { text: "!### Two: [linked](https://example.org/x)\n\nA paragraph.  \n\n> About E." },
     ]);
@@ -364,7 +360,7 @@ field:: value
   });
 
   it("composes back to the body it read", () => {
-    const original = "\n#### Text\ncontent::\n\\## One\n\nPick one:\n\n::card[[../Lenses/b|B]]\n\n::card[[../Lenses/c|C]]\n\nAfter.\n\n#### Video\nsource:: [[../video_transcripts/v]]\n\n#### Text\ncontent::\nLast words.\n";
+    const original = "\n#### Text\ncontent::\n\\## One\n\nPick one:\n\n<card>[[../Lenses/b|B]]</card>\n\n<card>[[../Lenses/c|C]]</card>\n\nAfter.\n\n#### Video\nsource:: [[../video_transcripts/v]]\n\n#### Text\ncontent::\nLast words.\n";
     const { parts, cards } = readLensBody(original);
     const atom: Atom = {
       anchor: "one",
@@ -385,16 +381,16 @@ describe("cards written as tags", () => {
   const original =
     "\n#### Text\ncontent::\n\\### Exercises\n\n" +
     '<callout title="Exercise" tone="amber">\n\nExercise One.\n\n</callout>\n\n<card>[[../Lenses/cev|CEV]]</card>\n\n' +
-    "<card allow-external>[[../Lenses/x|X]]</card>\n<card optional=\"yes\">[[../Lenses/z|Z]]</card>\n::card[[../Lenses/y|Y]]\n\nAfter.\n";
+    "<card allow-external>[[../Lenses/x|X]]</card>\n<card optional=\"yes\">[[../Lenses/z|Z]]</card>\n<card>[[../Lenses/y|Y]]</card>\n\nAfter.\n";
 
-  it("are read like the colon form, mixed with it, below the tag lines they followed", () => {
+  it("are read below the tag lines they followed, with their attributes", () => {
     const read = readLensBody(original);
     expect(read.cards).toEqual([
       {
         heading: 0,
         after: ["Exercise One.", "</callout>"],
         nth: 0,
-        block: '<card>[[../Lenses/cev|CEV]]</card>\n\n<card allow-external>[[../Lenses/x|X]]</card>\n<card optional="yes">[[../Lenses/z|Z]]</card>\n::card[[../Lenses/y|Y]]',
+        block: '<card>[[../Lenses/cev|CEV]]</card>\n\n<card allow-external>[[../Lenses/x|X]]</card>\n<card optional="yes">[[../Lenses/z|Z]]</card>\n<card>[[../Lenses/y|Y]]</card>',
       },
     ]);
     expect(read.parts).toEqual([{ text: '\\### Exercises\n\n<callout title="Exercise" tone="amber">\n\nExercise One.\n\n</callout>\n\nAfter.' }]);
@@ -407,21 +403,5 @@ describe("cards written as tags", () => {
     const atom: Atom = { anchor: "exercises", level: 3, title: "Exercises", words: 0, links: [], parts: [{ kind: "text", markdown: part.text }] };
     expect(splitFrontmatter(composeLens(lens({ atoms: [atom], cards: under("exercises", read.cards) })).content).body).toBe(original);
   });
-
-  it("make a card list's choice like the colon form", () => {
-    const at = "Lens Edu/Lenses/Iliad/A.3 Practice/Iliad A.3.7 - AI control.md";
-    expect(cardChoice(":::require_x_optional_lenses{x=1}\n<card>[[../../a|A]]</card>\n<card>[[../../b|B]]</card>\n:::", at)).toEqual({ pick: 1, readings: ["Lens Edu/Lenses/a.md", "Lens Edu/Lenses/b.md"] });
-  });
 });
 
-describe("cardChoice", () => {
-  const lens = "Lens Edu/Lenses/Iliad/A.3 Practice/Iliad A.3.7 - AI control.md";
-  it("reads k and the files of a card list", () => {
-    expect(cardChoice(":::require_x_optional_lenses{x=2}\n::card[[../../a|A]]\n\n> A note.\n\n::card[[../../b|B]]\n:::", lens)).toEqual({ pick: 2, readings: ["Lens Edu/Lenses/a.md", "Lens Edu/Lenses/b.md"] });
-    expect(cardChoice(":::require_x_optional_lenses\n::card[[../../a]]\n::card[[../../b]]\n:::", lens)?.pick).toBe(1);
-  });
-
-  it("is null for cards that are not in a list", () => {
-    expect(cardChoice("::card[[../../a|A]]\n\n::card[[../../b|B]]", lens)).toBeNull();
-  });
-});

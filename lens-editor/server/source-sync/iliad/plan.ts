@@ -176,7 +176,7 @@ function textOf(atoms: Atom[]): string {
 
 /**
  * The words of Lens markdown or MDX, in order: lower case, letters only.
- * Maths, tags, callout fences and link targets are left out, because the
+ * Maths, tags and link targets are left out, because the
  * same text carries them differently before and after conversion, and
  * numbers because Iliad's build renumbers exercises and sections.
  */
@@ -185,7 +185,6 @@ function tokens(markdown: string): string[] {
     markdown
       .replace(/\$\$[\s\S]*?\$\$/g, " ")
       .replace(/\$[^$\n]*\$/g, " ")
-      .replace(/^:::.*$/gm, " ")
       .replace(/^.*$/gm, (line) => (lensTagLine(line) ? " " : line))
       .replace(/<[^>\n]*>/g, " ")
       .replace(/\]\([^)\s]*\)/g, "] ")

@@ -64,12 +64,9 @@ const comparable = (text: string): string[] =>
  */
 function sourceLines(body: string): string[] {
   const kept: string[] = [];
-  let cards = false;
   for (const line of body.split("\n")) {
     if (line === "#### Text" || line === "content::" || line.startsWith("source:: ")) continue;
-    if (/^:::require_x_optional_lenses/.test(line)) cards = true;
-    else if (cards && line.trim() === ":::") cards = false;
-    else if (!cards && !isCard(line)) kept.push(line === "#### Video" ? "[video]" : line);
+    if (!isCard(line)) kept.push(line === "#### Video" ? "[video]" : line);
   }
   return comparable(kept.join("\n"));
 }

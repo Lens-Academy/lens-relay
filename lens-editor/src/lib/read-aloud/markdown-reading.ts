@@ -3,13 +3,13 @@
  * live preview, split into sentences, with every character mapped back to its
  * position in the document so highlights and clicks work on the source.
  *
- * Skipped: frontmatter, `key:: value` field lines, `:::` fence lines, code
- * blocks, HTML blocks, tables, images, URLs, comments (`%%…%%`, `<!-- -->`,
+ * Skipped: frontmatter, `key:: value` field lines, `:::` fence lines (old
+ * notes outside the course still have them), code blocks, HTML blocks,
+ * tables, images, URLs, comments (`%%…%%`, `<!-- -->`,
  * CriticMarkup comments), pending deletions, and the syntax marks themselves (`#`, `**`,
  * `[`, `](…)`, `>` and list bullets). Pending additions are read. Lens's tag
  * lines (`<callout …>`, `</callout>`) are not read, but the text in their box
- * is, even when markdown takes it into the tag's HTML block (no empty line
- * after the tag).
+ * is.
  *
  * Works from the whole document (not CodeMirror's visible ranges), so it is
  * independent of what is scrolled into view.
@@ -70,7 +70,7 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
   for (const m of doc.matchAll(/%%[\s\S]*?%%|<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
   // Dataview-style fields (`id:: …`) and callout markers (`[!tip]`).
   for (const m of doc.matchAll(/^[ \t>]*[\w-]+::.*$/gm)) hide(m.index, m.index + m[0].length);
-  // Lens's colon fences (`:::callout {…}`, `:::`); its tag lines (`<callout …>`) are LensTag blocks, skipped below.
+  // Colon fences (`:::callout {…}`, `:::`), still in some notes outside the course.
   for (const m of doc.matchAll(/^[ \t>]*:{3,}.*$/gm)) hide(m.index, m.index + m[0].length);
   for (const m of doc.matchAll(/\[![\w-]+\][+-]?/g)) hide(m.index, m.index + m[0].length);
   for (const r of parseCriticMarkup(doc)) {
