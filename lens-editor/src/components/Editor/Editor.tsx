@@ -41,6 +41,7 @@ import { markdownTableCompartment, markdownTableExtension } from './extensions/m
 import { emphasisPersistPlugin } from './extensions/emphasisPersist';
 import { headingFlashPlugin } from './extensions/headingFlash';
 import type { WikilinkContext } from './extensions/livePreview';
+import { lensTagSpans } from './extensions/lensTagBlocks';
 import { wikilinkAutocomplete } from './extensions/wikilinkAutocomplete';
 import { remoteCarets } from './extensions/remoteCarets';
 import { criticMarkupExtension, commentClickCallback, toggleSuggestionMode } from './extensions/criticmarkup';
@@ -499,6 +500,7 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
           pasteURLAsLink: false,
         }),
         livePreview(wikilinkContextRef.current),
+        lensTagSpans(),
         codeBlockCopyButton(),
         videoCutButtons(),
         readAloud(),

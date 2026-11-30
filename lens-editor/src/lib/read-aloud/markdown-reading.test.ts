@@ -3,12 +3,13 @@ import { EditorState } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { Autolink, TaskList } from '@lezer/markdown';
 import { WikilinkExtension } from '../../components/Editor/extensions/wikilinkParser';
+import { LensTagBlock } from '../../components/Editor/extensions/lensTagBlocks';
 import { buildMarkdownReading, docRangeOf, unitAtPos, unitForLine } from './markdown-reading';
 
 function reading(doc: string) {
   const state = EditorState.create({
     doc,
-    extensions: [markdown({ extensions: [WikilinkExtension, TaskList, Autolink] })],
+    extensions: [markdown({ extensions: [WikilinkExtension, LensTagBlock, TaskList, Autolink] })],
   });
   return { doc, r: buildMarkdownReading(state) };
 }
@@ -44,7 +45,7 @@ describe('buildMarkdownReading', () => {
     expect(texts(doc)).toEqual(['Try two.', 'Try three.', 'A side note here.']);
   });
 
-  it('reads the text that markdown takes into a tag line\'s HTML block, without the tags', () => {
+  it('reads the text right after a tag line, without the tags', () => {
     expect(texts('<callout title="Hint">\nTry **two**,\nsee [this](https://x.test) and [[Page|that]].\n</callout>\n\nAfter.')).toEqual(['Try two, see this and that.', 'After.']);
   });
 

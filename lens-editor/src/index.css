@@ -631,6 +631,22 @@
 
 /* Live Preview Styles for CodeMirror */
 
+/* Lens tags (extensions/lensTagBlocks.ts): the lines from an opening tag to
+   its closing tag get a faint background, darker per nested box; the tag
+   lines themselves are muted. */
+.cm-lens-span-1 { background-color: rgb(127 127 127 / 0.06); }
+.cm-lens-span-2 { background-color: rgb(127 127 127 / 0.11); }
+.cm-lens-span-3 { background-color: rgb(127 127 127 / 0.16); }
+.cm-lens-tag-line { color: var(--lens-text-secondary); font-size: 0.9em; }
+.cm-lens-sticky { position: sticky; top: 0; height: 0; z-index: 5; }
+.cm-lens-sticky-bar { position: absolute; left: 0; right: 0; top: 0; }
+.cm-lens-sticky-row {
+  padding: 2px 12px; background: var(--lens-page-bg); color: var(--lens-text-secondary);
+  font-size: 0.85em; cursor: pointer; border-bottom: 1px solid var(--lens-fm-border);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cm-lens-sticky-row:hover { color: var(--lens-text); }
+
 /* Hidden syntax markers - using font-size: 0 preserves cursor positions better than display: none */
 .cm-hidden-syntax {
   font-size: 0;

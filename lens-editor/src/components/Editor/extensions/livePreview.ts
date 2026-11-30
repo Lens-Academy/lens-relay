@@ -87,6 +87,7 @@ const HASHTAG_EXCLUDED_NODES = new Set([
   'CommentBlock',
   'FencedCode',
   'HTMLBlock',
+  'LensTag',
   'InlineCode',
   'Link',
   'SetextHeading1',
