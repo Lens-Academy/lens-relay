@@ -7,6 +7,7 @@
  * an HTML block runs to the next empty line, so `<choose pick="3">` followed
  * directly by `# Lens:` showed the heading and everything after it as raw text.
  * The platform reads the lines between the tags as markdown, and so does this.
+ * Like the platform, a tag may stand after quote markers (`> <note>`).
  *
  * Display: the lines from an opening tag to its closing tag get a faint
  * background, a little darker for each nested box, so a reader sees where a
@@ -19,20 +20,26 @@ import type { Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
-import type { MarkdownConfig } from '@lezer/markdown';
+import type { Line, MarkdownConfig } from '@lezer/markdown';
 import { lensTagLine } from '../../../../shared/lens-tags';
+
+/** The Lens tag alone on `line` after its container markers (`> ` in a quote), unless it is indented as code. */
+function tagAt(line: Line) {
+  return line.indent - line.baseIndent < 4 ? lensTagLine(line.text.slice(line.pos)) : null;
+}
 
 export const LensTagBlock: MarkdownConfig = {
   defineNodes: [{ name: 'LensTag', block: true, style: t.processingInstruction }],
   parseBlock: [{
     name: 'LensTag',
     parse(cx, line) {
-      if (line.indent >= 4 || !lensTagLine(line.text)) return false;
-      const from = cx.lineStart;
-      cx.addElement(cx.elt('LensTag', from, from + line.text.length));
+      if (!tagAt(line)) return false;
+      cx.addElement(cx.elt('LensTag', cx.lineStart + line.pos, cx.lineStart + line.text.length));
       cx.nextLine();
       return true;
     },
+    // A tag line also ends the paragraph or table above it, as it does on the platform.
+    endLeaf: (_cx, line) => !!tagAt(line),
     before: 'HTMLBlock',
   }],
 };
@@ -64,7 +71,7 @@ export function lensSpans(lines: string[]): LensSpans {
       return;
     }
     if (fence !== null) return;
-    const tag = lensTagLine(text);
+    const tag = lensTagLine(text.replace(/^[ \t]*(?:>[ \t]?)+/, ''));
     if (!tag) return;
     tagLines.push(i);
     if (tag.selfClosing) return;
@@ -158,19 +165,20 @@ class LensTagsPlugin {
   }
 
   write(open: number[]) {
-    const key = open.map(n => this.view.state.doc.line(n + 1).text).join('\n');
+    const key = open.map(n => `${n}:${this.view.state.doc.line(n + 1).text}`).join('\n');
     if (key === this.shown) return;
     this.shown = key;
     this.bar.replaceChildren(...open.map((n, depth) => {
-      const line = this.view.state.doc.line(n + 1);
       const row = document.createElement('div');
       row.className = 'cm-lens-sticky-row';
       row.style.paddingLeft = `calc(12px + ${depth}em)`;
-      row.textContent = line.text.trim();
+      row.textContent = this.view.state.doc.line(n + 1).text.trim();
       row.title = 'Go to the start of this box';
       row.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        this.view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 8 }) });
+        // `n` is current: an edit that moves the line rebuilds the bar (its key holds the line numbers).
+        const { from } = this.view.state.doc.line(Math.min(n + 1, this.view.state.doc.lines));
+        this.view.dispatch({ effects: EditorView.scrollIntoView(from, { y: 'start', yMargin: 8 }) });
       });
       return row;
     }));
