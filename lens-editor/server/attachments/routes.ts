@@ -25,6 +25,7 @@ import {
   type ImageMime,
 } from "./image-types";
 import { sanitizeSvg } from "../../shared/sanitize-svg";
+import { attachmentPublicUrl } from "./public-url";
 
 /** Hard per-file cap (bytes); shared with the relay via
  *  `shared/attachment-limits.json`. */
@@ -61,6 +62,9 @@ export interface AttachmentImportResponse {
   overwritten: boolean;
   /** In-folder path of the pre-existing copy when nothing was uploaded. */
   deduplicated_from: string | null;
+  /** The URL the course site loads (once relay-git-sync has pushed the file),
+   *  or null when the folder is not published. */
+  public_url: string | null;
   warnings: string[];
 }
 
@@ -321,6 +325,7 @@ export async function importAttachment(
         created: false,
         overwritten: false,
         deduplicated_from: existing.path,
+        public_url: attachmentPublicUrl(req.folder, existing.path),
         warnings,
       };
     }
@@ -358,6 +363,7 @@ export async function importAttachment(
     overwritten: result.overwritten,
     // Same bytes already sat at exactly this path: report it as the source.
     deduplicated_from: !result.created && !result.overwritten ? inFolderPath : null,
+    public_url: attachmentPublicUrl(req.folder, inFolderPath),
     warnings,
   };
 }

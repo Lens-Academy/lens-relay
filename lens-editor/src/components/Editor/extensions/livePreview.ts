@@ -45,6 +45,7 @@ import type { FolderMetadata } from '../../../hooks/useFolderMetadata';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { noteEmbeds } from './noteEmbed';
 import { isImageEmbedTarget } from '../../../../shared/embeds';
+import { folderPathOfPublicUrl } from '../../../../shared/attachment-public-url';
 import { parseCalloutHeader, CalloutIconWidget } from './callouts';
 import { syntaxReveal } from './syntaxReveal';
 
@@ -204,7 +205,15 @@ class ImageWidget extends WidgetType {
     const img = document.createElement('img');
     img.alt = this.alt;
     img.className = 'cm-image-preview';
-    img.src = this.url;
+    // A hosted attachment's public URL 404s until relay-git-sync has pushed
+    // it: retry for a minute, each time past the CDN's cache, so the plain
+    // URL the course site loads never has a 404 cached by us.
+    const hosted = folderPathOfPublicUrl(this.url) !== null;
+    let retries = hosted ? 12 : 0;
+    const load = () => {
+      img.src = hosted ? `${this.url}${this.url.includes('?') ? '&' : '?'}editor=${Date.now()}` : this.url;
+    };
+    load();
 
     // Loading: hide img until loaded, show placeholder
     img.style.display = 'none';
@@ -219,6 +228,10 @@ class ImageWidget extends WidgetType {
       this.view.requestMeasure();
     };
     img.onerror = () => {
+      if (retries-- > 0) {
+        setTimeout(() => { if (container.isConnected) load(); }, 5000);
+        return;
+      }
       placeholder.remove();
       img.remove();
       container.classList.add('cm-image-error');
@@ -802,11 +815,17 @@ const livePreviewPlugin = ViewPlugin.fromClass(
                 const content = view.state.doc.sliceString(node.from, node.to);
                 const match = content.match(/^!\[([^\]]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)$/);
                 if (match) {
+                  // A hosted attachment shows from the relay at once; its public
+                  // URL only resolves once relay-git-sync has pushed the file.
+                  const hosted = folderPathOfPublicUrl(match[2]);
+                  const meta = hosted ? imageEmbedContext?.metadata[`/${hosted.folder}${hosted.path}`] : undefined;
                   decorations.push({
                     from: node.from,
                     to: node.to,
                     deco: Decoration.replace({
-                      widget: new ImageWidget(match[1], match[2], view),
+                      widget: meta?.type === 'image' && meta.hash
+                        ? new ImageEmbedWidget(hosted!.path, meta.id, meta.hash, view)
+                        : new ImageWidget(match[1], match[2], view),
                     }),
                   });
                 }
