@@ -311,7 +311,8 @@ export async function importAttachment(
   const wantsOverwrite = Boolean(req.overwrite && req.file_path);
   if (!wantsOverwrite) {
     const existing = await deps.findByHash(req.folder, sha256, signal);
-    if (existing) {
+    // A trashed copy is purged later: never point new content at it.
+    if (existing && !existing.path.startsWith("/_trash/")) {
       console.log(
         `[attachments] dedup ${req.folder}${existing.path} sha256=${sha256} bytes=${bytes.byteLength}`,
       );

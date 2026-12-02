@@ -50,6 +50,18 @@ test.describe('Dropping or pasting an image into a Lens Edu file', () => {
     expect(await docText(page)).not.toContain('uploading-');
     expect(importBodies[0]).toMatchObject({ folder: 'Lens Edu', stem: 'c-acc-how-this-course-works', mimetype: 'image/png' });
     expect(importBodies[0].content_base64).toBe(PNG_B64);
+    await expect(page.locator('img.cm-image-preview')).toBeVisible();
+  });
+
+  test('a just-hosted image previews once the public URL serves it', async ({ page }) => {
+    let misses = 1;
+    await page.unroute('https://raw.githubusercontent.com/**');
+    await page.route('https://raw.githubusercontent.com/**', (route) => misses-- > 0
+      ? route.fulfill({ status: 404, body: '404: Not Found' })
+      : route.fulfill({ body: Buffer.from(PNG_B64, 'base64'), contentType: 'image/png' }));
+    page.removeAllListeners('console');
+    await dropFile(page, 'shot.png', 'image/png');
+    await expect(page.locator('img.cm-image-preview')).toBeVisible({ timeout: 10_000 });
   });
 
   test('a dropped screenshot without a MIME type is uploaded too', async ({ page }) => {

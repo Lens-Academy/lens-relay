@@ -3,6 +3,7 @@ import { RELAY_ID } from '../App';
 import type { FileMetadata } from '../hooks/useFolderMetadata';
 import { generateUUID, createDocumentOnServer, relayHeaders } from './relay-api';
 import { sanitizeSvg } from '../../shared/sanitize-svg';
+import limits from '../../shared/attachment-limits.json';
 
 const LENS_EDITOR_ORIGIN = 'lens-editor';
 
@@ -83,6 +84,9 @@ export async function importAttachment({
   currentFilePath,
   file,
 }: { folderName: string; currentFilePath: string; file: File }): Promise<{ path: string; publicUrl: string | null }> {
+  if (file.size > limits.max_bytes) {
+    throw new Error(`The image is over ${limits.max_bytes / (1024 * 1024)} MiB; downscale it`);
+  }
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);

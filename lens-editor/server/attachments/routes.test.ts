@@ -290,6 +290,15 @@ describe("POST /api/attachments/import", () => {
     expect(deps.upload).not.toHaveBeenCalled();
   });
 
+  it("uploads afresh when the only copy of these bytes is in the trash", async () => {
+    deps.findByHash.mockResolvedValueOnce({ path: "/_trash/attachments/old.png", uuid: "uuid-old", doc_id: "relay-uuid-old", mimetype: "image/png" });
+    const resp = await post({ folder: "Lens Edu", url: "https://x/a.png", stem: "again" });
+    expect(resp.status).toBe(200);
+    const data = await resp.json();
+    expect(data.path).toBe(`/attachments/again-${PNG_SHA.slice(0, 8)}.png`);
+    expect(deps.upload).toHaveBeenCalled();
+  });
+
   it("overwrite:true with file_path skips dedup and passes the flag through", async () => {
     deps.findByHash.mockResolvedValueOnce({ path: "/attachments/elsewhere.png", uuid: "u", doc_id: "d", mimetype: "image/png" });
     deps.upload.mockResolvedValueOnce({ doc_id: "relay-uuid-1", uuid: "uuid-1", path: "Lens Edu/attachments/fig.png", hash: PNG_SHA, created: false, overwritten: true });
