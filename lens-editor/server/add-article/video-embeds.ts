@@ -1,5 +1,10 @@
 import * as path from "node:path";
-import { checkRelayVideoIds, relayTranscriptFolder } from "../add-video/relay-docs";
+import {
+  checkRelayVideoIds,
+  readRelayDocAtPath,
+  relayArticleFolder,
+  relayTranscriptFolder,
+} from "../add-video/relay-docs";
 import { extractVideoInput } from "../add-video/video-url";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
@@ -45,6 +50,23 @@ export function transcriptWikilinkTarget(transcriptPath: string): string {
   return path.posix
     .relative(articleFolder, transcriptPath)
     .replace(/\.md$/, "");
+}
+
+/** The transcripts the resolved embeds link to, keyed by their path in the
+ * content repo ("video_transcripts/x.md"), for the platform's validation: it
+ * sees only the files it is sent. */
+export async function readTranscriptFiles(
+  resolutions: VideoEmbedResolution[],
+  signal?: AbortSignal,
+): Promise<Record<string, string>> {
+  const root = path.posix.dirname(relayArticleFolder());
+  const files: Record<string, string> = {};
+  for (const transcriptPath of new Set(resolutions.map((r) => r.transcriptPath))) {
+    if (!transcriptPath) continue;
+    const text = await readRelayDocAtPath(transcriptPath, signal);
+    if (text !== null) files[path.posix.relative(root, transcriptPath)] = text;
+  }
+  return files;
 }
 
 /** The embed of a transcript's video, alone on its line. */

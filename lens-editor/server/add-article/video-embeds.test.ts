@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  readTranscriptFiles,
   resolveVideoEmbeds,
   transcriptWikilinkTarget,
 } from "./video-embeds";
-import { checkRelayVideoIds } from "../add-video/relay-docs";
+import { checkRelayVideoIds, readRelayDocAtPath } from "../add-video/relay-docs";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
 
 vi.mock("../add-video/relay-docs", () => ({
   checkRelayVideoIds: vi.fn(),
+  readRelayDocAtPath: vi.fn(),
+  relayArticleFolder: () => "Lens Edu/articles",
   relayTranscriptFolder: () => "Lens Edu/video_transcripts",
 }));
 vi.mock("../add-video/fetch-transcript", () => ({
@@ -34,6 +37,25 @@ describe("transcriptWikilinkTarget", () => {
     expect(
       transcriptWikilinkTarget("Lens Edu/video_transcripts/some-video.md"),
     ).toBe("../video_transcripts/some-video");
+  });
+});
+
+// Prevents: validation seeing the draft without the transcripts its <clip>
+// tags reference, failing every video import as video-import-not-found.
+describe("readTranscriptFiles", () => {
+  it("reads each linked transcript once, keyed by its content path", async () => {
+    const mockRead = vi.mocked(readRelayDocAtPath);
+    mockRead.mockImplementation(async (p) => (p.endsWith("gone.md") ? null : `text of ${p}`));
+    const files = await readTranscriptFiles([
+      { url: "a", outcome: "imported", transcriptPath: "Lens Edu/video_transcripts/new.md" },
+      { url: "b", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/new.md" },
+      { url: "c", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/gone.md" },
+      { url: "d", outcome: "external-link" },
+    ]);
+    expect(files).toEqual({
+      "video_transcripts/new.md": "text of Lens Edu/video_transcripts/new.md",
+    });
+    expect(mockRead).toHaveBeenCalledTimes(2);
   });
 });
 
