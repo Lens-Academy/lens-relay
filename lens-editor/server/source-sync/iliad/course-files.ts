@@ -539,8 +539,7 @@ const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
  * and writing (planCourseFiles) the sync works on them as `Choose: k`
  * headings (chooseTagsToHeadings, chooseHeadingsToTags).
  *
- * Which readings: those after an Iliad lens go into a group when the hand
- * import's card list in that lens asked for k of them, or when the lens's
+ * Which readings: those after an Iliad lens go into a group when the lens's
  * text offers them as a choice. The text is read for this only when it is
  * new or changed, or when the sync's rules are (`reread`): a person who
  * takes readings out of a group keeps them out until Iliad changes that
@@ -555,7 +554,7 @@ const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
  *
  * The readings in a group at the end go into `grouped`.
  */
-function arrangeChoices(draft: Draft, cards: PlacedCard[], reread: boolean, grouped: Set<string>, warnings: string[]): void {
+function arrangeChoices(draft: Draft, reread: boolean, grouped: Set<string>, warnings: string[]): void {
   const level = (entry: Entry): number => (entry.block ? headingLevel(entry.block.raw) : 1);
   const items: (Entry | Group)[] = [];
   for (let i = 0; i < draft.entries.length; i++) {
@@ -583,17 +582,13 @@ function arrangeChoices(draft: Draft, cards: PlacedCard[], reread: boolean, grou
     }
     const changed = reread || !lens.old || lens.old.fingerprint !== lens.input.fingerprint;
     const markdown = lens.input.planned.atoms.flatMap((atom) => atom.parts.flatMap((part) => (part.kind === "text" ? [part.markdown] : []))).join("\n\n");
-    // A card list becomes a group only whole: else it stays in the lens, and asks there what it asked.
-    const proposals = [
-      ...cards.flatMap(({ pick, readings, holder }) => (pick !== undefined && holder?.lens === lens ? [{ pick, takes: (reading: Reading) => readings.includes(reading.path), all: new Set(readings).size }] : [])),
-      ...(changed ? choicesIn(markdown) : []).map(({ pick, options }) => {
-        const spellings = new Set(options.flatMap(sameWork));
-        return { pick, takes: (reading: Reading) => reading.url !== null && sameWork(reading.url).some((spelling) => spellings.has(spelling)), all: 0 };
-      }),
-    ];
-    for (const { pick, takes, all } of proposals) {
+    const proposals = (changed ? choicesIn(markdown) : []).map(({ pick, options }) => {
+      const spellings = new Set(options.flatMap(sameWork));
+      return { pick, takes: (reading: Reading) => reading.url !== null && sameWork(reading.url).some((spelling) => spellings.has(spelling)) };
+    });
+    for (const { pick, takes } of proposals) {
       const group: Group = { kind: "group", pick, members: free.filter((entry) => takes(entry.block!.reading!)) };
-      if (!isChoice(group) || (all && group.members.length !== all)) continue;
+      if (!isChoice(group)) continue;
       items.splice(items.indexOf(group.members[0]), 1, group);
       for (const member of group.members.slice(1)) items.splice(items.indexOf(member), 1);
       for (const member of group.members) free.splice(free.indexOf(member), 1);
@@ -713,7 +708,7 @@ export function planCourseFiles(state: CourseState, input: SyncInput, options: P
   const grouped = new Set<string>();
   for (const draft of drafts) {
     draft.entries = draft.entries.filter((entry, i, all) => !(entry.lostEntry && (i + 1 === all.length || all[i + 1].kind === "submodule")));
-    if (draft.entries.some((entry) => entry.lens)) arrangeChoices(draft, placed, state.rules !== SYNC_RULES, grouped, warnings);
+    if (draft.entries.some((entry) => entry.lens)) arrangeChoices(draft, state.rules !== SYNC_RULES, grouped, warnings);
   }
   settleCards(placed, grouped);
 
