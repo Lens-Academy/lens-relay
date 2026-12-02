@@ -750,7 +750,9 @@ export async function processArticle(
     });
     body = videoResult.bodies[0];
     if (unrenderedBodyResolved !== undefined) unrenderedBodyResolved = videoResult.bodies[1];
-    transcriptFiles = await readTranscriptFiles(videoResult.resolutions, signal);
+    transcriptFiles = await readTranscriptFiles(videoResult.resolutions, signal, (message) =>
+      console.warn(`[add-article] ${message}`),
+    );
     await reporter.programmatic({
       code: "programmatic.video-embeds-resolved",
       count: videoResult.resolutions.length,

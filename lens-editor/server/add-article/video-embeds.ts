@@ -58,15 +58,33 @@ export function transcriptWikilinkTarget(transcriptPath: string): string {
 export async function readTranscriptFiles(
   resolutions: VideoEmbedResolution[],
   signal?: AbortSignal,
+  log: (message: string) => void = () => {},
 ): Promise<Record<string, string>> {
   const root = path.posix.dirname(relayArticleFolder());
   const files: Record<string, string> = {};
   for (const transcriptPath of new Set(resolutions.map((r) => r.transcriptPath))) {
     if (!transcriptPath) continue;
-    const text = await readRelayDocAtPath(transcriptPath, signal);
-    if (text !== null) files[path.posix.relative(root, transcriptPath)] = text;
+    try {
+      const text = await readRelayDocAtPath(transcriptPath, signal);
+      if (text === null) log(`transcript ${transcriptPath} not found for validation`);
+      else files[path.posix.relative(root, transcriptPath)] = text;
+    } catch (err) {
+      signal?.throwIfAborted();
+      log(`could not read transcript ${transcriptPath} for validation: ${err}`);
+    }
   }
   return files;
+}
+
+/** Content paths ("video_transcripts/x.md") of the transcripts the `<clip>`
+ * tags of the article at `articlePath` ("articles/a.md") reference. */
+export function clipTranscriptPaths(markdown: string, articlePath: string): string[] {
+  const paths = new Set<string>();
+  for (const m of markdown.matchAll(/<clip\b[^>]*>\[\[([^\]|#]+)[^\]]*\]\]<\/clip>/g)) {
+    const target = path.posix.join(path.posix.dirname(articlePath), m[1].trim());
+    paths.add(target.endsWith(".md") ? target : `${target}.md`);
+  }
+  return [...paths];
 }
 
 /** The embed of a transcript's video, alone on its line. */
