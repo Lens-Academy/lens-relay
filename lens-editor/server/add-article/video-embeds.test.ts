@@ -74,6 +74,7 @@ describe("clipTranscriptPaths", () => {
       '<clip from="1:30" to="4:10">[[../video_transcripts/b.md|B]]</clip>',
       "<clip>[[../video_transcripts/a]]</clip>",
       "[[../video_transcripts/not-a-clip]]",
+      "<clip>[[../../../etc/passwd]]</clip>",
     ].join("\n\n");
     expect(clipTranscriptPaths(md, "articles/x.md")).toEqual([
       "video_transcripts/a.md",

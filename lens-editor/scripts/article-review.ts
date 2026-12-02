@@ -348,7 +348,7 @@ async function execute(): Promise<void> {
       const relayRoot = item.relay_path.slice(0, -item.article_path.length);
       for (const transcript of clipTranscriptPaths(reviewBase, item.article_path)) {
         try {
-          files[transcript] = await client.read(relayRoot + transcript);
+          files[transcript] = await client.read(relayRoot + transcript, true);
         } catch (error) {
           console.log(`  could not read ${transcript}: ${String(error).slice(0, 120)}`);
         }

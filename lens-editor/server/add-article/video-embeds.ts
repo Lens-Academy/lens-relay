@@ -82,7 +82,10 @@ export function clipTranscriptPaths(markdown: string, articlePath: string): stri
   const paths = new Set<string>();
   for (const m of markdown.matchAll(/<clip\b[^>]*>\[\[([^\]|#]+)[^\]]*\]\]<\/clip>/g)) {
     const target = path.posix.join(path.posix.dirname(articlePath), m[1].trim());
-    paths.add(target.endsWith(".md") ? target : `${target}.md`);
+    // The platform takes transcripts from video_transcripts/ only.
+    if (target.startsWith("video_transcripts/")) {
+      paths.add(target.endsWith(".md") ? target : `${target}.md`);
+    }
   }
   return [...paths];
 }
