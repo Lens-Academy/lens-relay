@@ -73,19 +73,9 @@ describe('buildMarkdownReading', () => {
     expect(texts(doc)).toEqual(['Start here.', 'A note for the reader.', 'Then go on.', 'A block comment.']);
   });
 
-  it('does not read the importer\'s empty discussion-note scaffold', () => {
-    const doc = '---\ntitle: X\n---\n%%\nAdd discussion note here:\n\n...\n\n%%\n\nImagine a world.';
-    expect(texts(doc)).toEqual(['Imagine a world.']);
-  });
-
-  it('reads a filled discussion note without its "Add discussion note here:" line', () => {
-    const doc = '%%\nAdd discussion note here:\n\nAsk the group about timelines.\n\n%%\n\nImagine a world.';
-    expect(texts(doc)).toEqual(['Ask the group about timelines.', 'Imagine a world.']);
-  });
-
-  it('does not read validator directives', () => {
-    const doc = 'Before. %% validator-ignore-next-line --code X --reason Y %%\nThe claim stands.';
-    expect(texts(doc)).toEqual(['Before.', 'The claim stands.']);
+  it('reads every %% comment, including the discussion-note scaffold and directives', () => {
+    const doc = '%%\nAdd discussion note here:\n\nAsk the group.\n\n%%\n\nBefore. %% validator-ignore-next-line %%\nAfter.';
+    expect(texts(doc)).toEqual(['Add discussion note here:', 'Ask the group.', 'Before.', 'validator-ignore-next-line After.']);
   });
 
   it('keeps abbreviations inside one sentence', () => {

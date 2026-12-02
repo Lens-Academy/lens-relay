@@ -9,8 +9,7 @@
  * deletions, and the syntax marks themselves (`#`, `**`, `[`, `](…)`, `>`,
  * list bullets and the `%%` around Obsidian comments). Pending additions and
  * the text of `%%…%%` comments are read: authors keep notes there that are
- * worth hearing (except validator directives and the importer's
- * discussion-note scaffold). Lens's tag
+ * worth hearing. Lens's tag
  * lines (`<callout …>`, `</callout>`) are not read, but the text in their box
  * is.
  *
@@ -71,22 +70,10 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
   const fm = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(doc);
   if (fm) hide(0, fm[0].length);
   for (const m of doc.matchAll(/<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
-  // Obsidian comments: read the text, not the `%%` around it. Not read either:
-  // tool directives (`%% validator-ignore… %%`), and the importer's empty
-  // discussion-note scaffold (ARTICLE_DISCUSSION_PROMPT): its "Add discussion
-  // note here:" line and a "..." placeholder line.
+  // Obsidian comments: read the text, not the `%%` around it.
   for (const m of doc.matchAll(/%%[\s\S]*?%%/g)) {
-    const start = m.index;
-    const end = start + m[0].length;
-    if (/^\s*validator-ignore/.test(m[0].slice(2, -2))) {
-      hide(start, end);
-      continue;
-    }
-    hide(start, start + 2);
-    hide(end - 2, end);
-    for (const line of m[0].slice(2, -2).matchAll(/^[ \t]*(?:Add discussion note here:|\.\.\.|…)[ \t]*$/gm)) {
-      hide(start + 2 + line.index, start + 2 + line.index + line[0].length);
-    }
+    hide(m.index, m.index + 2);
+    hide(m.index + m[0].length - 2, m.index + m[0].length);
   }
   // Dataview-style fields (`id:: …`) and callout markers (`[!tip]`).
   for (const m of doc.matchAll(/^[ \t>]*[\w-]+::.*$/gm)) hide(m.index, m.index + m[0].length);
