@@ -539,8 +539,7 @@ const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
  * and writing (planCourseFiles) the sync works on them as `Choose: k`
  * headings (chooseTagsToHeadings, chooseHeadingsToTags).
  *
- * Which readings: those after an Iliad lens go into a group when the hand
- * import's card list in that lens asked for k of them, or when the lens's
+ * Which readings: those after an Iliad lens go into a group when the lens's
  * text offers them as a choice. The text is read for this only when it is
  * new or changed, or when the sync's rules are (`reread`): a person who
  * takes readings out of a group keeps them out until Iliad changes that
