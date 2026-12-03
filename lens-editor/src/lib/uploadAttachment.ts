@@ -3,6 +3,7 @@ import { RELAY_ID } from '../App';
 import type { FileMetadata } from '../hooks/useFolderMetadata';
 import { generateUUID, createDocumentOnServer, relayHeaders } from './relay-api';
 import { sanitizeSvg } from '../../shared/sanitize-svg';
+import limits from '../../shared/attachment-limits.json';
 
 const LENS_EDITOR_ORIGIN = 'lens-editor';
 
@@ -60,6 +61,53 @@ export function pickFilename(
   }
   const ext = MIME_TO_EXT[file.type] ?? 'png';
   return `${docName}-${timestamp}.${ext}`;
+}
+
+/** Kebab-case stem for a hosted image, from the doc it was dropped into. */
+export function stemFromDocPath(filePath: string): string {
+  return sanitizeDocName(filePath)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/, '') || 'image';
+}
+
+/**
+ * Host an image through the server's `/api/attachments/import` (the route
+ * behind the relay MCP import_attachment): it sniffs the bytes, dedups, names
+ * the file `/attachments/<stem>-<hash>.<ext>` and returns the public URL the
+ * course site loads, or null when the folder is not published.
+ */
+export async function importAttachment({
+  folderName,
+  currentFilePath,
+  file,
+}: { folderName: string; currentFilePath: string; file: File }): Promise<{ path: string; publicUrl: string | null }> {
+  if (file.size > limits.max_bytes) {
+    throw new Error(`The image is over ${limits.max_bytes / (1024 * 1024)} MiB; downscale it`);
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the file'));
+    reader.readAsDataURL(file);
+  });
+  const res = await fetch('/api/attachments/import', {
+    method: 'POST',
+    headers: relayHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      folder: folderName,
+      content_base64: dataUrl.slice(dataUrl.indexOf(',') + 1),
+      stem: stemFromDocPath(currentFilePath),
+      ...(file.type ? { mimetype: file.type } : {}),
+    }),
+  });
+  const body = await res.json().catch(() => ({})) as { path?: string; public_url?: string | null; error?: string };
+  if (!res.ok || !body.path) {
+    throw new Error(body.error ?? `Image upload failed: ${res.status}`);
+  }
+  return { path: body.path, publicUrl: body.public_url ?? null };
 }
 
 export interface UploadAttachmentOptions {
