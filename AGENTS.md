@@ -372,6 +372,15 @@ Jev writing checks on the paragraphs it changed (`POST /api/content/course-check
 edit's validator lines; the two run at once. Off until `ENABLE_COURSE_CHECKS` is true; the
 platform has a switch of the same name, so each side can be turned on separately.
 
+**Meeting docs to Google Docs** (`lens-editor/server/meeting-doc/routes.ts`,
+`lens-editor/src/components/MeetingDocButton/`, `crates/relay/src/mcp/tools/meeting_doc_preview.rs`): on a
+`Lens Edu/meetings/*.md` file, edit links get a "Create Google Doc" button and Admin/Edit MCP keys the
+`meeting_doc_preview` tool. Both send the file's current text (frontmatter and CriticMarkup included; in the
+editor, unsynced edits too) to lens-platform's `POST /api/content/meeting-doc-preview`, which renders it into a
+new, throwaway Google Doc and answers its link, or `{errors}` (422/429/503) that are shown as they are. The
+editor server proxies the button's call (`POST /api/meeting-doc-preview`), so the browser never holds the key;
+both sides use `LENS_PLATFORM_URL` and `ADHOC_VALIDATION_SECRET`.
+
 ## Git Sync
 
 Two shared folders are synced to GitHub:

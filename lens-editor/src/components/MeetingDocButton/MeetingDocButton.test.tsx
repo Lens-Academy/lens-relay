@@ -94,7 +94,25 @@ describe('MeetingDocButton', () => {
 
     await user.click(screen.getByRole('button', { name: 'Create Google Doc' }));
 
-    expect(await screen.findByText(/did not open a new tab/)).toBeInTheDocument();
+    expect(await screen.findByText(/blocked the new tab/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the Google Doc' })).toHaveAttribute('href', DOC_URL);
+  });
+
+  it('offers just the link when the waiting tab was closed meanwhile', async () => {
+    const user = userEvent.setup();
+    const tab = fakeTab();
+    openMock.mockReturnValue(tab);
+    const answer = deferred<Response>();
+    fetchMock.mockReturnValue(answer.promise);
+    render(<MeetingDocButton path={PATH} getText={() => 'x'} />);
+
+    await user.click(screen.getByRole('button', { name: 'Create Google Doc' }));
+    tab.closed = true;
+    answer.resolve(Response.json({ url: DOC_URL, document_id: 'abc' }));
+
+    expect(await screen.findByText('Google Doc created')).toBeInTheDocument();
+    expect(tab.location.href).toBe('about:blank');
+    expect(screen.queryByText(/opened in a new tab|blocked/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the Google Doc' })).toHaveAttribute('href', DOC_URL);
   });
 

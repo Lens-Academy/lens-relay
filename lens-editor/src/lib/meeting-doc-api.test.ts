@@ -22,6 +22,7 @@ describe('meetingDocPath', () => {
       '/Lens Edu/Meetings/X.md',
       '/Lens/meetings/X.md',
       '/Lens Edu/meetings/.md',
+      '/Lens Edu/meetings/A/.md',
       '/Lens Edu/meetings',
       '/Lens Edu/notes/meetings/X.md',
     ]) {

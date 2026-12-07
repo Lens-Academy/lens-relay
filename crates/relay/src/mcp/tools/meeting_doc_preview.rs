@@ -24,6 +24,8 @@ const PREVIEW_PATH: &str = "/api/content/meeting-doc-preview";
 const MEETINGS_DIR: &str = "meetings/";
 /// The platform renders for up to about a minute.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// The editor server's cap (`MAX_TEXT_CHARS`); a meeting doc is a few pages.
+const MAX_TEXT_CHARS: usize = 1_000_000;
 /// Messages of an error answer the reply lists at most.
 const MAX_MESSAGES: usize = 20;
 
@@ -77,6 +79,12 @@ pub async fn execute_with_platform(
     let text = super::grep::read_doc_content(server, &info.doc_id, &path)
         .await
         .ok_or_else(|| format!("Error: could not read {}", path))?;
+    if text.chars().count() > MAX_TEXT_CHARS {
+        return Err(format!(
+            "Error: {} is too long to render (more than {} characters).",
+            path, MAX_TEXT_CHARS
+        ));
+    }
 
     let url = format!("{}{}", platform.url.trim_end_matches('/'), PREVIEW_PATH);
     let resp = platform_client()
@@ -92,7 +100,8 @@ pub async fn execute_with_platform(
         .headers()
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+        // Seconds only; an HTTP date is left out of the reply.
+        .and_then(|v| v.trim().parse::<u64>().ok());
     let body = resp
         .text()
         .await
@@ -128,7 +137,7 @@ pub async fn execute_with_platform(
                 reply.push_str(&format!("\n- … and {} more", messages.len() - MAX_MESSAGES));
             }
             if let Some(after) = retry_after {
-                reply.push_str(&format!("\nTry again after {} s.", after.trim()));
+                reply.push_str(&format!("\nTry again after {} s.", after));
             }
             Err(reply)
         }
@@ -314,6 +323,19 @@ mod tests {
         assert!(err.contains("429"), "{err}");
         assert!(err.contains("Rate limit: 10 per hour"), "{err}");
         assert!(err.contains("Try again after 60 s"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn leaves_out_a_retry_after_that_is_a_date() {
+        let busy = mock_meeting_doc_platform(vec![MockReply::status(503)
+            .body(json!({"errors": ["Google is slow"]}))
+            .retry_after("Wed, 21 Oct 2026 07:28:00 GMT")])
+        .await;
+        let err = call(&busy, "Lens Edu/meetings/Context Accelerator/Meeting 1.md")
+            .await
+            .unwrap_err();
+        assert!(err.contains("Google is slow"), "{err}");
+        assert!(!err.contains("Try again after"), "{err}");
     }
 
     #[tokio::test]

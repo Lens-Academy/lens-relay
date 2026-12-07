@@ -123,7 +123,8 @@ export function createMeetingDocRoutes(config: MeetingDocConfig = loadMeetingDoc
 
 /**
  * `meetings/<...>.md` inside the Lens Edu folder: relative, no `.`/`..` or
- * empty parts. The same rule as the button's (src/lib/meeting-doc-api.ts).
+ * empty parts, and a file name besides `.md`. The same rule as the button's
+ * (src/lib/meeting-doc-api.ts) and the relay's `meeting_doc_preview`.
  */
 export function isMeetingDocPath(path: string): boolean {
   return path.startsWith(MEETINGS_PREFIX)
@@ -132,7 +133,7 @@ export function isMeetingDocPath(path: string): boolean {
     && path.length <= 1024
     && !path.includes('\\')
     && !path.includes('\0')
-    && path.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+    && path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part !== '.md');
 }
 
 /** The platform's messages: `{"errors": [...]}`, or FastAPI's `{"detail": "..."}`. */

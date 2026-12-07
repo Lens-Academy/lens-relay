@@ -22,7 +22,8 @@ interface MeetingDocButtonProps {
 export function MeetingDocButton({ path, getText, iconOnly = false }: MeetingDocButtonProps) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MeetingDocResult | null>(null);
-  const [tabOpened, setTabOpened] = useState(false);
+  /** Where the document went: its own tab, a tab the browser blocked, or a tab closed while waiting. */
+  const [tabState, setTabState] = useState<'opened' | 'blocked' | 'closed'>('opened');
   const [position, setPosition] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -59,7 +60,7 @@ export function MeetingDocButton({ path, getText, iconOnly = false }: MeetingDoc
       tab?.close();
     }
     if (!mounted.current) return;
-    setTabOpened(next.kind === 'ok' && !!tab && !tab.closed);
+    setTabState(!tab ? 'blocked' : next.kind === 'ok' && !tab.closed ? 'opened' : 'closed');
     setBusy(false);
     setResult(next);
   };
@@ -95,7 +96,7 @@ export function MeetingDocButton({ path, getText, iconOnly = false }: MeetingDoc
                 <>
                   <p className="font-medium text-gray-900">Google Doc created</p>
                   <p className="mt-1 text-gray-600">
-                    {tabOpened ? 'It opened in a new tab. ' : 'Your browser did not open a new tab. '}
+                    {tabState === 'opened' ? 'It opened in a new tab. ' : tabState === 'blocked' ? 'Your browser blocked the new tab. ' : ''}
                     <a href={result.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">
                       Open the Google Doc
                     </a>

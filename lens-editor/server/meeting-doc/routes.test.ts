@@ -165,5 +165,6 @@ describe('isMeetingDocPath', () => {
     expect(isMeetingDocPath('meetings/Meeting 1.MD')).toBe(false);
     expect(isMeetingDocPath('Meetings/Meeting 1.md')).toBe(false);
     expect(isMeetingDocPath('meetings/')).toBe(false);
+    expect(isMeetingDocPath('meetings/A/.md')).toBe(false);
   });
 });
