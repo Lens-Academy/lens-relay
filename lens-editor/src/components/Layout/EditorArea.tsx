@@ -22,6 +22,8 @@ import { useAuthorshipSettings } from '../AuthorshipModeToggle/useAuthorshipSett
 import { SpellcheckToggle } from '../SpellcheckToggle/SpellcheckToggle';
 import { useSpellcheckSetting } from '../SpellcheckToggle/useSpellcheckSetting';
 import { ListenButton } from '../ReadAloud/ListenButton';
+import { MeetingDocButton } from '../MeetingDocButton/MeetingDocButton';
+import { meetingDocPath } from '../../lib/meeting-doc-api';
 import { ReadAloudBar } from '../ReadAloud/ReadAloudBar';
 import { getReadAloud } from '../Editor/extensions/readAloud';
 import { SuggestionModeToggle } from '../SuggestionModeToggle/SuggestionModeToggle';
@@ -253,6 +255,12 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
     () => canUsePromotion ? editorPathToPromotionPath(currentFilePath) : null,
     [canUsePromotion, currentFilePath],
   );
+  // "Create Google Doc" on meeting docs, for edit links to Lens Edu (the server's rule).
+  const meetingDocFilePath = useMemo(
+    () => canEdit && (isAllFolders || folderUuid === EDU_FOLDER_ID) ? meetingDocPath(currentFilePath) : null,
+    [canEdit, isAllFolders, folderUuid, currentFilePath],
+  );
+  const getMeetingDocText = useCallback(() => yText.toString(), [yText]);
 
   const refreshPromotionStatus = useCallback((options: { showLoading?: boolean } = {}) => {
     const showLoading = options.showLoading ?? true;
@@ -646,6 +654,9 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
               onPromoteFile={openPromoteDialog}
               onPromoteMultiple={() => navigate(`/promote?path=${encodeURIComponent(promotionFilePath)}`)}
             />
+          )}
+          {meetingDocFilePath && (
+            <MeetingDocButton path={meetingDocFilePath} getText={getMeetingDocText} iconOnly={headerStage !== 'full'} />
           )}
           <SyncStatus />
           {headerStage !== 'overflow' && <PresencePanel />}

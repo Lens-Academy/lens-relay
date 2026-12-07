@@ -282,6 +282,18 @@ export default defineConfig(() => {
     });
   }
 
+  /** Dev /api/meeting-doc-preview ("Create Google Doc" on meeting docs; LENS_PLATFORM_URL, ADHOC_VALIDATION_SECRET). */
+  function meetingDocPlugin(): Plugin {
+    return honoDevPlugin({
+      name: 'meeting-doc-api',
+      path: '/api/meeting-doc-preview',
+      loadApp: async () => {
+        const { createMeetingDocRoutes } = await import('./server/meeting-doc/routes.ts');
+        return createMeetingDocRoutes();
+      },
+    });
+  }
+
   /** Dev /api/tts endpoints (read-aloud's Speechify proxy). */
   function ttsPlugin(): Plugin {
     return honoDevPlugin({
@@ -477,7 +489,7 @@ export default defineConfig(() => {
   }
 
   return {
-    plugins: [react(), tailwindcss(), basicSsl(), bridgeBundlePlugin(), relayProxyAuthPlugin(), shareTokenAuthPlugin(), addArticlePlugin(), attachmentsPlugin(), promotionPlugin(), contentStatusPlugin(), ttsPlugin(), jevPlugin(), historyPlugin(), blobFetchPlugin(), blobUploadPlugin(), ...(useLocalRelay ? [blobServePlugin(), sourceSyncPlugin()] : [])],
+    plugins: [react(), tailwindcss(), basicSsl(), bridgeBundlePlugin(), relayProxyAuthPlugin(), shareTokenAuthPlugin(), addArticlePlugin(), attachmentsPlugin(), promotionPlugin(), contentStatusPlugin(), meetingDocPlugin(), ttsPlugin(), jevPlugin(), historyPlugin(), blobFetchPlugin(), blobUploadPlugin(), ...(useLocalRelay ? [blobServePlugin(), sourceSyncPlugin()] : [])],
     server: {
       port: parseInt(process.env.VITE_PORT || String(defaultVitePort), 10),
       host: true,
