@@ -152,11 +152,16 @@ pub async fn execute_with_platform(
     }
 }
 
-/// `meetings/<...>.md`: the same rule as the editor server's `isMeetingDocPath`.
+/// `meetings/<...>.md`: relative, no empty, `.`, `..` or `.md`-only parts, no
+/// backslash; the same rule as the editor server's `isMeetingDocPath`.
 fn is_meeting_doc(rel: &str) -> bool {
-    rel.strip_prefix(MEETINGS_DIR)
-        .and_then(|rest| rest.strip_suffix(".md"))
-        .is_some_and(|name| !name.is_empty() && !name.ends_with('/'))
+    rel.starts_with(MEETINGS_DIR)
+        && rel.ends_with(".md")
+        && !rel.contains('\\')
+        && !rel.contains('\0')
+        && rel
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".." | ".md"))
 }
 
 /// The platform's messages: `{"errors": [...]}`, or FastAPI's `{"detail": "..."}`.
@@ -441,5 +446,10 @@ mod tests {
         assert!(!is_meeting_doc("meetings/X.html"));
         assert!(!is_meeting_doc("Meetings/X.md"));
         assert!(!is_meeting_doc("Lenses/X.md"));
+        assert!(!is_meeting_doc("meetings//X.md"));
+        assert!(!is_meeting_doc("meetings/../Lenses/X.md"));
+        assert!(!is_meeting_doc("meetings/./X.md"));
+        assert!(!is_meeting_doc("meetings\\X.md"));
+        assert!(!is_meeting_doc("meetings/"));
     }
 }

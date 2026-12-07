@@ -49,7 +49,7 @@ export function createMeetingDocRoutes(config: MeetingDocConfig = loadMeetingDoc
   app.use('*', requireEduShareToken({ minRole: 'edit' }));
   app.use('*', bodyLimit({
     maxSize: MAX_BODY_BYTES,
-    onError: c => c.json({ errors: [`The file is too long to render (more than ${MAX_TEXT_CHARS} characters)`] }, 413),
+    onError: c => c.json({ errors: [`The request is too large (more than ${MAX_BODY_BYTES} bytes)`] }, 413),
   }));
 
   app.post('/', async c => {

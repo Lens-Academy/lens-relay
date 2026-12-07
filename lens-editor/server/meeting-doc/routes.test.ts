@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Hono } from 'hono';
+import { Request as UndiciRequest } from 'undici';
 import { createMeetingDocRoutes, isMeetingDocPath, loadMeetingDocConfig, MAX_TEXT_CHARS, type MeetingDocConfig } from './routes';
 import { signShareToken, type ShareTokenPayload } from '../share-token';
 
@@ -169,9 +170,18 @@ describe('meeting doc preview route, failures before an answer', () => {
 
   it('refuses a body above the cap unread', async () => {
     const { app, platform } = mount();
-    const resp = await post(app, { path: PATH, text: 'x'.repeat(9 * 1024 * 1024) });
+    const body = JSON.stringify({ path: PATH, text: 'x'.repeat(9 * 1024 * 1024) });
+    // undici's Request is what @hono/node-server hands the app in production;
+    // vitest's global Request drops Content-Length (as in attachments/routes.test.ts).
+    const request = new UndiciRequest('http://editor.test/api/meeting-doc-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(body.length), 'X-Share-Token': token() },
+      body,
+    }) as unknown as Request;
+    const resp = await app.fetch(request);
     expect(resp.status).toBe(413);
-    expect((await resp.json()).errors[0]).toMatch(/too long/);
+    // bodyLimit's answer, not the handler's text-length check after reading it all.
+    expect((await resp.json()).errors[0]).toMatch(/request is too large/);
     expect(platform).not.toHaveBeenCalled();
   });
 });
