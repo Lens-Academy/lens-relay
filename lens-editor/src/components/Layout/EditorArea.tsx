@@ -655,8 +655,9 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
               onPromoteMultiple={() => navigate(`/promote?path=${encodeURIComponent(promotionFilePath)}`)}
             />
           )}
+          {/* Keyed by path: a request made on another meeting doc never reports here. */}
           {meetingDocFilePath && (
-            <MeetingDocButton path={meetingDocFilePath} getText={getMeetingDocText} iconOnly={headerStage !== 'full'} />
+            <MeetingDocButton key={meetingDocFilePath} path={meetingDocFilePath} getText={getMeetingDocText} iconOnly={headerStage !== 'full'} />
           )}
           <SyncStatus />
           {headerStage !== 'overflow' && <PresencePanel />}

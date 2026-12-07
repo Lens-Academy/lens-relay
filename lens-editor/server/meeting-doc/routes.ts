@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { requireEduShareToken } from '../edit-share-auth.ts';
 import { bytesToText, fetchBytesWithTimeout, type FetchBytesResult } from '../fetch-timeout.ts';
 
@@ -36,6 +37,8 @@ const DEFAULT_TIMEOUT_MS = 90_000;
 /** A meeting doc is a few pages; this is far above any real one. */
 export const MAX_TEXT_CHARS = 1_000_000;
 const MAX_ANSWER_BYTES = 1_000_000;
+/** MAX_TEXT_CHARS in UTF-8 and JSON escapes, with room: a body above it is refused unread. */
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 /** Statuses whose `errors` are the platform's words for the author. */
 const PASSED_ON = new Set([422, 429, 503]);
 const MEETINGS_PREFIX = 'meetings/';
@@ -44,9 +47,17 @@ export function createMeetingDocRoutes(config: MeetingDocConfig = loadMeetingDoc
   const app = new Hono();
 
   app.use('*', requireEduShareToken({ minRole: 'edit' }));
+  app.use('*', bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: c => c.json({ errors: [`The file is too long to render (more than ${MAX_TEXT_CHARS} characters)`] }, 413),
+  }));
 
   app.post('/', async c => {
-    const body: unknown = await c.req.json().catch(() => undefined);
+    const body: unknown = await c.req.json().catch((error: unknown) => {
+      // A streamed body over the cap surfaces here: bodyLimit answers 413.
+      if (error instanceof Error && error.name === 'BodyLimitError') throw error;
+      return undefined;
+    });
     const fields = isRecord(body) ? body : {};
     const { path, text } = fields;
     if (typeof path !== 'string' || !isMeetingDocPath(path)) {
@@ -78,9 +89,13 @@ export function createMeetingDocRoutes(config: MeetingDocConfig = loadMeetingDoc
       });
     } catch (error) {
       // fetch's own message is "fetch failed"; the reason is in its cause.
+      const message = error instanceof Error ? error.message : String(error);
       const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
-      console.warn(`Meeting doc preview: the platform did not answer (${error instanceof Error ? error.message : String(error)}${cause})`);
-      return c.json({ errors: [`The platform did not answer within ${Math.round(timeoutMs / 1000)} s. Try again in a minute.`] }, 504);
+      console.warn(`Meeting doc preview: the platform did not answer (${message}${cause})`);
+      if (message.startsWith('Request timed out')) {
+        return c.json({ errors: [`The platform did not answer within ${Math.round(timeoutMs / 1000)} s. Try again in a minute.`] }, 504);
+      }
+      return c.json({ errors: ['Could not reach the platform. Try again later.'] }, 502);
     }
 
     const answerText = bytesToText(answer.bytes);

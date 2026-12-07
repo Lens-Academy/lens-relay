@@ -158,6 +158,24 @@ describe('meeting doc preview route', () => {
   });
 });
 
+describe('meeting doc preview route, failures before an answer', () => {
+  it('answers 502 at once when the platform cannot be reached', async () => {
+    const refused = vi.fn<typeof fetch>(async () => { throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') }); });
+    const { app } = mount({}, refused);
+    const resp = await post(app, { path: PATH, text: TEXT });
+    expect(resp.status).toBe(502);
+    expect((await resp.json()).errors).toEqual(['Could not reach the platform. Try again later.']);
+  });
+
+  it('refuses a body above the cap unread', async () => {
+    const { app, platform } = mount();
+    const resp = await post(app, { path: PATH, text: 'x'.repeat(9 * 1024 * 1024) });
+    expect(resp.status).toBe(413);
+    expect((await resp.json()).errors[0]).toMatch(/too long/);
+    expect(platform).not.toHaveBeenCalled();
+  });
+});
+
 describe('isMeetingDocPath', () => {
   it('takes Markdown files under meetings/ only', () => {
     expect(isMeetingDocPath(PATH)).toBe(true);
