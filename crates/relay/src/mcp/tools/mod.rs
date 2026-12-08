@@ -21,6 +21,7 @@ pub mod html_check;
 pub mod html_comments;
 pub mod import_attachment;
 pub mod import_source;
+pub mod meeting_doc_preview;
 pub mod move_doc;
 pub mod read;
 pub mod search;
@@ -43,7 +44,7 @@ use y_sweet_core::share_token::McpAccess;
 /// Tools that mutate the knowledge base. Read-only MCP keys are refused these
 /// by name in [`dispatch_tool`], so every new write tool must be listed here.
 /// `import_article` is the hidden alias of `import_source`.
-pub const WRITE_TOOLS: [&str; 11] = [
+pub const WRITE_TOOLS: [&str; 12] = [
     "edit",
     "upload_link",
     "comments",
@@ -55,6 +56,8 @@ pub const WRITE_TOOLS: [&str; 11] = [
     "import_status",
     "import_cancel",
     "import_attachment",
+    // Writes no file, but creates a Google Doc: Admin/Edit only, as in the editor.
+    "meeting_doc_preview",
 ];
 
 /// Return tool definitions for MCP tools/list response.
@@ -546,6 +549,25 @@ pub fn tool_definitions(writable: bool, can_delete: bool) -> Vec<Value> {
 
     if writable && can_delete {
         tools.push(json!({
+            "name": "meeting_doc_preview",
+            "description": "Render a meeting doc (a Markdown file under 'Lens Edu/meetings/') into a new Google Doc with the platform's meeting doc renderer, the same as the editor's \"Create Google Doc\" button, and return the document's link. The relay sends the file's current text, frontmatter and pending suggestions (CriticMarkup) included, so edits made a moment ago are in it. Each call creates a new, throwaway Google Doc: edits there never come back to the relay. Rendering takes up to about a minute. If the platform cannot render the file, the error lists its messages (fix the file and call again); a 429 means too many documents were created just now. Requires an Admin or Edit token.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["file_path", "session_id"],
+                "additionalProperties": false,
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "The meeting doc, including the shared folder (e.g. 'Lens Edu/meetings/Context Accelerator/Meeting 1.md')."
+                    },
+                    "session_id": {
+                        "type": "string",
+                        "description": "Session ID returned by create_session. Required."
+                    }
+                }
+            }
+        }));
+        tools.push(json!({
             "name": "delete",
             "description": "Move a file or folder to the trash: it lands under <shared folder>/_trash/ with its relative path preserved (Lens Edu/articles/x.md -> Lens Edu/_trash/articles/x.md; a folder keeps its whole subtree) and gets a trashed_at stamp. Trashed entries are purged for good after the retention period (10 days by default). To restore, move it out of _trash with the move tool. Refused while any document outside the deleted subtree still links into it: the error lists those documents; fix or remove the references first, or pass force: true to trash anyway (nothing else is touched, links stay as they are and validate_content keeps reporting them). If the trash already holds that path (same name deleted twice within the retention period) the new entry gets a -2, -3, ... suffix before the extension (a folder keeps its subtree together under Dir-2/); the returned paths are the real ones. Deleting _trash itself, a shared-folder root, or something already in the trash is an error. Requires an Admin or Edit token (Suggest tokens cannot delete). Never simulate a delete with move or edit.",
             "inputSchema": {
@@ -642,6 +664,11 @@ pub async fn dispatch_tool(
         name == "comments" && arguments.get("action").and_then(|v| v.as_str()) == Some("list");
     if !access.writable && WRITE_TOOLS.contains(&name) && !comment_listing {
         return tool_error("Access denied: read-only access. Cannot use write tools.");
+    }
+    // `meeting_doc_preview` creates a Google Doc: Admin/Edit only, as the
+    // editor's button (edit links).
+    if name == "meeting_doc_preview" && !access.can_delete() {
+        return tool_error("Access denied: meeting_doc_preview requires an Admin or Edit token.");
     }
     // `delete` is Admin/Edit only: a Suggest token can write (its edits become
     // suggestions) but must not move files to the trash.
@@ -789,6 +816,12 @@ pub async fn dispatch_tool(
         },
         "import_attachment" => {
             match import_attachment::execute(server, session_id, access, arguments).await {
+                Ok(text) => tool_success(&text),
+                Err(msg) => tool_error(&msg),
+            }
+        }
+        "meeting_doc_preview" => {
+            match meeting_doc_preview::execute(server, access, arguments).await {
                 Ok(text) => tool_success(&text),
                 Err(msg) => tool_error(&msg),
             }
@@ -1007,7 +1040,9 @@ mod integration_tests {
         for name in ["edit", "create", "move", "import_source"] {
             assert!(suggest.iter().any(|t| t["name"] == name), "{name}");
         }
-        assert_eq!(suggest.len() + 1, tools.len());
+        // ... and minus meeting_doc_preview, Admin/Edit only too.
+        assert!(!suggest.iter().any(|t| t["name"] == "meeting_doc_preview"));
+        assert_eq!(suggest.len() + 2, tools.len());
     }
 
     // Prevents: `import_article` becoming "Unknown tool" for agents whose

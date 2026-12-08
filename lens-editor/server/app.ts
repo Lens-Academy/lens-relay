@@ -14,6 +14,7 @@ import { createGitHubPromotionService } from './promotion/github.ts';
 import { validatePromotionPaths } from './promotion/path-validation.ts';
 import { createPromotionRoutes, type PromotionRouteService } from './promotion/routes.ts';
 import { createContentStatusRoutes } from './content-status/routes.ts';
+import { createMeetingDocRoutes } from './meeting-doc/routes.ts';
 import { createTtsRoutes } from './tts/routes.ts';
 import { createJevRoutes } from './jev/routes.ts';
 import { createHistoryRoutes } from './history/routes.ts';
@@ -187,6 +188,9 @@ export function createApp(config: AppConfig): Hono {
   // The content status panel's proxy to the platform. It answers 404 to
   // everything unless CONTENT_STATUS_ENABLED=true, and the panel then hides.
   app.route('/api/content-status', createContentStatusRoutes());
+
+  // "Create Google Doc" on meeting docs: the platform renders the text (edit links).
+  app.route('/api/meeting-doc-preview', createMeetingDocRoutes());
 
   // Read-aloud: a Speechify proxy for any share link (503 without a key).
   app.route('/api/tts', createTtsRoutes());
