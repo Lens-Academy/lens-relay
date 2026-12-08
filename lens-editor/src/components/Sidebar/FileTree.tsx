@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo, createContext, useContext } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, createContext, useContext } from 'react';
 import { Tree, TreeApi, type NodeApi } from 'react-arborist';
 import { createDragDropManager, type DragDropManager } from 'dnd-core';
 import { HTML5Backend } from 'react-dnd-html5-backend';
@@ -76,7 +76,7 @@ export function FileTree({ data, onSelect, onMove, openAll, activeDocId }: FileT
   // window it cancels every file drop, so the editor never sees a dropped image.
   const dndManagerRef = useRef<DragDropManager | null>(null);
   const [dndManager, setDndManager] = useState<DragDropManager | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => { // before paint: the tree never shows empty
     if (!dndManagerRef.current && containerRef.current) {
       dndManagerRef.current = createDragDropManager(HTML5Backend, window, { rootElement: containerRef.current });
     }
