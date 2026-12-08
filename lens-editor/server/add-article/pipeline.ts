@@ -59,7 +59,7 @@ import {
   generateVideoStubMarkdown,
 } from "../add-video/export";
 import { importVideo } from "../add-video/pipeline";
-import { resolveVideoEmbeds } from "./video-embeds";
+import { readTranscriptFiles, resolveVideoEmbeds } from "./video-embeds";
 import { maybeCreateLens } from "../lens-doc";
 import { DuplicateDocumentError } from "./duplicate";
 import { frontmatterText, parseFrontmatter } from "../yaml";
@@ -737,6 +737,7 @@ export async function processArticle(
   //      most once; unresolvable embeds degrade to plain links (recorded), so
   //      an auxiliary video can never fail the article import.
   let unrenderedBodyResolved = evidence.htmlCandidates?.unrendered?.body;
+  let transcriptFiles: Record<string, string> = {};
   if ([body, unrenderedBodyResolved ?? ""].some((b) => b.includes("__lensvideo:"))) {
     await setStage("resolving-videos");
     const beforeVideos = body;
@@ -749,6 +750,9 @@ export async function processArticle(
     });
     body = videoResult.bodies[0];
     if (unrenderedBodyResolved !== undefined) unrenderedBodyResolved = videoResult.bodies[1];
+    transcriptFiles = await readTranscriptFiles(videoResult.resolutions, signal, (message) =>
+      console.warn(`[add-article] ${message}`),
+    );
     await reporter.programmatic({
       code: "programmatic.video-embeds-resolved",
       count: videoResult.resolutions.length,
@@ -802,7 +806,7 @@ export async function processArticle(
   let validation = await validateArticleDraft(
     `articles/${filenameBase}.md`,
     draft,
-    { signal },
+    { signal, files: transcriptFiles },
   );
   let initialValidationDuration = Date.now() - validationStarted;
   let reviewCandidates: ArticleReviewCandidates | undefined;
@@ -839,7 +843,7 @@ export async function processArticle(
     const unrenderedValidation = await validateArticleDraft(
       `articles/${unrenderedFilenameBase}.md`,
       unrenderedDraft,
-      { signal },
+      { signal, files: transcriptFiles },
     );
     const unrenderedValidationDuration = Date.now() - unrenderedValidationStarted;
 
@@ -972,7 +976,7 @@ export async function processArticle(
 
     await setStage("validating-repair");
     validationStarted = Date.now();
-    validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+    validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, files: transcriptFiles });
     await reporter.validation("post-review", validation, Date.now() - validationStarted);
     // A pass whose protected-content edits were reverted must be followed by a
     // confirmation pass: an LLM checks that the reverted article is still
@@ -1054,7 +1058,7 @@ export async function processArticle(
       filenameBase = generateArticleFilenameBase(meta.author, meta.title);
       draft = generateArticleMarkdown(meta, body, createdDate);
       validationStarted = Date.now();
-      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, files: transcriptFiles });
       await reporter.validation(
         repairRound === 1 ? "post-repair-review" : `post-repair-review-${repairRound + 1}`,
         validation,
@@ -1084,7 +1088,7 @@ export async function processArticle(
         detail: { rows: forced.rows },
       });
       validationStarted = Date.now();
-      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, files: transcriptFiles });
       await reporter.validation("post-table-repair", validation, Date.now() - validationStarted);
     }
   }
@@ -1149,7 +1153,7 @@ export async function processArticle(
           })
         : promotedBase;
     const finalValidationStarted = Date.now();
-    const finalValidation = await validateArticleDraft(refreshed.path.replace(/^\//, ""), promotedMd, { signal });
+    const finalValidation = await validateArticleDraft(refreshed.path.replace(/^\//, ""), promotedMd, { signal, files: transcriptFiles });
     await reporter.validation("final", finalValidation, Date.now() - finalValidationStarted);
     assertArticleValid(finalValidation);
     await reporter.finalDocument(promotedMd);

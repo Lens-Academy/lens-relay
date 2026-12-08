@@ -58,6 +58,9 @@ export async function validateArticleDraft(
     signal?: AbortSignal;
     timeoutMs?: number;
     fetchImpl?: typeof fetch;
+    /** Other files the draft references (its `<clip>` transcripts), by
+     *  content path. */
+    files?: Record<string, string>;
   } = {},
 ): Promise<ArticleValidationResult> {
   const platformUrl = options.platformUrl ?? process.env.LENS_PLATFORM_URL;
@@ -87,7 +90,7 @@ export async function validateArticleDraft(
             "Content-Type": "application/json",
             "X-Validation-Key": secret,
           },
-          body: JSON.stringify({ path: logicalPath, content }),
+          body: JSON.stringify({ path: logicalPath, content, files: options.files }),
           signal,
         },
       );
