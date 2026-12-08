@@ -5,9 +5,11 @@
  *
  * Skipped: frontmatter, `key:: value` field lines, `:::` fence lines (old
  * notes outside the course still have them), code blocks, HTML blocks,
- * tables, images, URLs, comments (`%%…%%`, `<!-- -->`,
- * CriticMarkup comments), pending deletions, and the syntax marks themselves (`#`, `**`,
- * `[`, `](…)`, `>` and list bullets). Pending additions are read. Lens's tag
+ * tables, images, URLs, comments (`<!-- -->`, CriticMarkup comments), pending
+ * deletions, and the syntax marks themselves (`#`, `**`, `[`, `](…)`, `>`,
+ * list bullets and the `%%` around Obsidian comments). Pending additions and
+ * the text of `%%…%%` comments are read: authors keep notes there that are
+ * worth hearing. Lens's tag
  * lines (`<callout …>`, `</callout>`) are not read, but the text in their box
  * is.
  *
@@ -67,7 +69,12 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
   // Frontmatter at the very top.
   const fm = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(doc);
   if (fm) hide(0, fm[0].length);
-  for (const m of doc.matchAll(/%%[\s\S]*?%%|<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
+  for (const m of doc.matchAll(/<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
+  // Obsidian comments: read the text, not the `%%` around it.
+  for (const m of doc.matchAll(/%%[\s\S]*?%%/g)) {
+    hide(m.index, m.index + 2);
+    hide(m.index + m[0].length - 2, m.index + m[0].length);
+  }
   // Dataview-style fields (`id:: …`) and callout markers (`[!tip]`).
   for (const m of doc.matchAll(/^[ \t>]*[\w-]+::.*$/gm)) hide(m.index, m.index + m[0].length);
   // Colon fences (`:::callout {…}`, `:::`), still in some notes outside the course.

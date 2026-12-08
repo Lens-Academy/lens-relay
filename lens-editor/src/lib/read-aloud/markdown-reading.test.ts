@@ -68,6 +68,16 @@ describe('buildMarkdownReading', () => {
     expect(texts(doc)).toEqual(['Keep this text new here.']);
   });
 
+  it('reads the text of %% comments without the marks, but not HTML comments', () => {
+    const doc = 'Start here. %%A note for the reader.%% Then <!-- hidden --> go on.\n\n%%\nA block comment.\n%%';
+    expect(texts(doc)).toEqual(['Start here.', 'A note for the reader.', 'Then go on.', 'A block comment.']);
+  });
+
+  it('reads every %% comment, including the discussion-note scaffold and directives', () => {
+    const doc = '%%\nAdd discussion note here:\n\nAsk the group.\n\n%%\n\nBefore. %% validator-ignore-next-line %%\nAfter.';
+    expect(texts(doc)).toEqual(['Add discussion note here:', 'Ask the group.', 'Before.', 'validator-ignore-next-line After.']);
+  });
+
   it('keeps abbreviations inside one sentence', () => {
     expect(texts('Dr. Smith said so, e.g. today. Then he left.')).toEqual([
       'Dr. Smith said so, e.g. today.',
