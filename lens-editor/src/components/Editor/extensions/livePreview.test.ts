@@ -10,7 +10,7 @@ import {
   countClass,
   getTextWithClass,
 } from '../../../test/codemirror-helpers';
-import { livePreview, toggleSourceMode, updateWikilinkContext, wikilinkMetadataChanged, wikilinkTargetAt } from './livePreview';
+import { livePreview, toggleSourceMode, updateImageEmbedContext, updateWikilinkContext, wikilinkMetadataChanged, wikilinkTargetAt } from './livePreview';
 import { runScopeHandlers } from '@codemirror/view';
 import { criticMarkupExtension } from './criticmarkup';
 import { parseCalloutHeader } from './callouts';
@@ -1255,6 +1255,30 @@ describe('livePreview - inline images', () => {
 
     expect(hasClass(view, 'cm-image-widget')).toBe(true);
     expect(hasClass(view, 'cm-wikilink-widget')).toBe(false);
+  });
+
+  it('finds an embedded image where the course site does: a bare name in attachments/, ../ dropped', () => {
+    const image = { id: 'img-1', type: 'image', version: 0, hash: 'h1' } as const;
+    updateImageEmbedContext({
+      metadata: { '/Lens Edu/attachments/fig.png': image, '/Lens Edu/root.png': { ...image, id: 'img-2' } },
+      relayId: 'relay',
+      currentFilePath: '/Lens Edu/Lenses/L.md',
+    });
+    try {
+      for (const [content, found] of [
+        ['![[fig.png]] end', true],
+        ['![[../attachments/fig.png|alt]] end', true],
+        ['![[attachments/fig.png]] end', true],
+        ['![[root.png]] end', true], // where it was looked for before: the folder root
+        ['![[missing.png]] end', false],
+      ] as const) {
+        const { view, cleanup: c } = createTestEditor(content, content.length);
+        expect(hasClass(view, 'cm-image-error'), content).toBe(!found);
+        c();
+      }
+    } finally {
+      updateImageEmbedContext(undefined);
+    }
   });
 
   it('cursor move toggles between widget and raw markdown', () => {
