@@ -7,24 +7,11 @@
  * `Lens Edu` -> lens-edu-staging mapping applies, so imports keep producing
  * the URLs they always have.
  */
+import { DEFAULT_PUBLIC_URLS, parsePublicUrlMap } from "../../shared/attachment-public-url";
+
+export { parsePublicUrlMap };
 
 export const PUBLIC_URLS_ENV = "ATTACHMENT_PUBLIC_URLS";
-
-const DEFAULT_PUBLIC_URLS =
-  "Lens Edu=https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging";
-
-/** Parse `Folder=https://base;Other=https://base2` into a map. */
-export function parsePublicUrlMap(raw: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const entry of raw.split(";")) {
-    const eq = entry.indexOf("=");
-    if (eq === -1) continue;
-    const folder = entry.slice(0, eq).trim();
-    const base = entry.slice(eq + 1).trim().replace(/\/+$/, "");
-    if (folder && base) out.set(folder, base);
-  }
-  return out;
-}
 
 /** Raw base URL for a top-level relay folder, or null when unpublished. */
 export function publicBaseUrlForFolder(folder: string): string | null {

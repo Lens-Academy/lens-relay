@@ -158,6 +158,9 @@ describe("POST /api/attachments/import", () => {
     expect(data.created).toBe(true);
     expect(data.overwritten).toBe(false);
     expect(data.deduplicated_from).toBeNull();
+    expect(data.public_url).toBe(
+      `https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/fig-1-${PNG_SHA.slice(0, 8)}.png`,
+    );
     expect(data.uuid).toBe("uuid-1");
     // Advisory mimetype loses to the magic bytes, with a warning.
     expect(data.warnings.join(" ")).toMatch(/image\/jpeg ignored/);
@@ -280,8 +283,20 @@ describe("POST /api/attachments/import", () => {
     expect(data.created).toBe(false);
     expect(data.path).toBe("/attachments/earlier-1a2b3c4d.png");
     expect(data.deduplicated_from).toBe("/attachments/earlier-1a2b3c4d.png");
+    expect(data.public_url).toBe(
+      "https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/earlier-1a2b3c4d.png",
+    );
     expect(data.uuid).toBe("uuid-old");
     expect(deps.upload).not.toHaveBeenCalled();
+  });
+
+  it("uploads afresh when the only copy of these bytes is in the trash", async () => {
+    deps.findByHash.mockResolvedValueOnce({ path: "/_trash/attachments/old.png", uuid: "uuid-old", doc_id: "relay-uuid-old", mimetype: "image/png" });
+    const resp = await post({ folder: "Lens Edu", url: "https://x/a.png", stem: "again" });
+    expect(resp.status).toBe(200);
+    const data = await resp.json();
+    expect(data.path).toBe(`/attachments/again-${PNG_SHA.slice(0, 8)}.png`);
+    expect(deps.upload).toHaveBeenCalled();
   });
 
   it("overwrite:true with file_path skips dedup and passes the flag through", async () => {
