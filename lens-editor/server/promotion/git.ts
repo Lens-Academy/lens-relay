@@ -18,7 +18,7 @@ import {
   type PromotionPrRequest,
   type PromotionStatusResponse,
 } from './types.ts';
-import { buildPromotionCurriculumIndex, type PromotionTreeSnapshot } from './curriculum.ts';
+import { buildPromotionCurriculumIndex, embeddedImagePaths, type PromotionTreeSnapshot } from './curriculum.ts';
 
 const GIT_TIMEOUT_MS = 30_000;
 const DEFAULT_FETCH_MIN_INTERVAL_MS = 30_000;
@@ -475,6 +475,24 @@ export function createGitPromotionService(config: PromotionConfig): GitPromotion
     return { selectedChanges: [...selected.values()], allowedPaths };
   }
 
+  /** `selectedPaths` plus the changed images their staging Markdown embeds
+   *  (`![[attachments/x.png]]`): without them production validation reports
+   *  image-not-found. */
+  async function withEmbeddedImages(changes: PromotionFileChange[], selectedPaths: string[]): Promise<string[]> {
+    const promotable = new Set(
+      changes.filter(change => change.status !== 'deleted' && !isPromotionPathExcluded(change.path)).map(change => change.path),
+    );
+    const markdownPaths = selectedPaths.filter(filePath => filePath.toLowerCase().endsWith('.md') && promotable.has(filePath));
+    const markdown = await readBlobsBatch(stagingRef(), markdownPaths);
+    const paths = new Set(selectedPaths);
+    for (const text of markdown.values()) {
+      for (const image of embeddedImagePaths(text)) {
+        if (promotable.has(image)) paths.add(image);
+      }
+    }
+    return [...paths];
+  }
+
   return {
     forgetFetched: invalidatePromotionCache,
 
@@ -552,7 +570,7 @@ export function createGitPromotionService(config: PromotionConfig): GitPromotion
         if (changes.length === 0) {
           throw new PromotionError(409, 'Selected files do not differ from production', 'nothing_to_promote');
         }
-        const selectedPaths = validatePromotionPaths(requestedPaths, changes);
+        const selectedPaths = await withEmbeddedImages(changes, validatePromotionPaths(requestedPaths, changes));
         const { selectedChanges, allowedPaths } = expandSelectedChanges(changes, selectedPaths);
         const branch = createBranchName(config.branchPrefix);
 
