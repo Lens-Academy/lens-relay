@@ -268,6 +268,11 @@ describe("embedPdfImages", () => {
     expect(uploads[0].bytes.toString()).toBe("png-0");
   });
 
+  it("escapes the embed's bar in a table row", async () => {
+    const out = await embedPdfImages("| ![[__pdfimg_0__]] | Caption |", [img(0)], "grey-x", async () => {});
+    expect(out).toBe("| ![[attachments/grey-x-fig1-26eb0004.png\\|Figure 1]] | Caption |");
+  });
+
   // Prevents: a 409 from the relay (name taken by different bytes) being
   // treated as "already hosted" — the importer must pick a new name.
   it("retries with a longer hash suffix when the relay reports a name conflict", async () => {

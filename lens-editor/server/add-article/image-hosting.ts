@@ -23,6 +23,15 @@ import { sniffImage } from "../attachments/image-types";
 // stray paren in the body.
 const IMG_MD_RE = /!\[[^\]]*\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g;
 
+/** The `![[...]]` embed of an in-folder path, written at `at` in `text`: on a
+ *  line with a table bar the alt's bar is escaped, so the cell does not split. */
+export function imageEmbed(inFolderPath: string, alt: string, text: string, at: number): string {
+  const end = text.indexOf("\n", at);
+  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, end === -1 ? undefined : end);
+  const bar = line.includes("|") ? "\\|" : "|";
+  return `![[${inFolderPath.replace(/^\//, "")}${alt ? bar + alt : ""}]]`;
+}
+
 /**
  * Upload with the importer's content-hash naming. Names carry the first 8 hex
  * of the sha1 (`<base>.<ext>` -> `<base>-<h8>.<ext>`); on a 409 (a different
@@ -202,16 +211,12 @@ export async function hostRemoteImages(
     }
     hosted += 1;
     // Each image keeps its alt text. An embed cannot sit inside a link, so a
-    // linked image loses its link; in a table row the bar is escaped.
-    const embedPath = inFolderPath.slice(1);
+    // linked image loses its link.
     const image = `!\\[([^\\]]*)\\]\\(${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`;
     out = out.replace(
       new RegExp(`\\[${image}\\]\\((?:[^\\s()]|\\([^\\s()]*\\))*\\)|${image}`, "g"),
-      (_image, linkedAlt: string | undefined, alt: string | undefined, at: number, text: string) => {
-        const caption = linkedAlt ?? alt ?? "";
-        const inTable = /^\s*\|/.test(text.slice(text.lastIndexOf("\n", at) + 1, at + 1));
-        return `![[${embedPath}${caption ? `${inTable ? "\\|" : "|"}${caption}` : ""}]]`;
-      },
+      (_image, linkedAlt: string | undefined, alt: string | undefined, at: number, text: string) =>
+        imageEmbed(inFolderPath, linkedAlt ?? alt ?? "", text, at),
     );
   }
   if (kept.length > 0) {

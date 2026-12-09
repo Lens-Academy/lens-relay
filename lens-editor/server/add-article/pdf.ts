@@ -12,7 +12,7 @@ import { escapeTagOpeners } from "./escape";
 import type { ArticleMeta } from "./types";
 import type { ExtractResult } from "./extract";
 import { EXT_BY_MIME } from "../attachments/image-types";
-import { uploadWithHashSuffix } from "./image-hosting";
+import { imageEmbed, uploadWithHashSuffix } from "./image-hosting";
 
 /**
  * PDF → Markdown for the article importer. A submitted `.pdf` URL has no HTML to
@@ -754,7 +754,9 @@ export async function embedPdfImages(
         mime,
         upload,
       );
-      out = out.split(placeholder).join(`![[${inFolderPath.slice(1)}|Figure ${i + 1}]]`);
+      out = out.replaceAll(placeholder, (_p, at: number, text: string) =>
+        imageEmbed(inFolderPath, `Figure ${i + 1}`, text, at),
+      );
     } catch (error) {
       throw new Error(`Failed to host required PDF figure ${i + 1}: ${error}`);
     }
