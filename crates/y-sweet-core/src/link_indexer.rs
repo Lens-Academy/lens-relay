@@ -60,19 +60,22 @@ fn has_terminal_html(path: &str) -> bool {
 /// Whether a wikilink can point at this filemeta entry: a Markdown document,
 /// or an HTML page (widgets are `widgets/<name>.html`, stored as type "file").
 /// Port of the frontend's `isLinkTarget()` in document-resolver.ts. Images
-/// are targets too, of embeds only (`![[pic.png]]`, see `image_embed_path`),
-/// so that a rename rewrites the embeds and a delete sees them.
+/// are targets too, of links that name an image (`![[pic.png]]`, see
+/// `image_embed_path`), so that a rename rewrites the embeds and a delete
+/// sees them.
 pub fn is_link_target(path: &str, entry_type: &str) -> bool {
     has_terminal_html(path) || entry_type == "markdown" || entry_type == "image"
 }
 
-/// Whether a link names an image (lens-platform
-/// content_processor/src/image-embeds.ts IMAGE_FILE).
+/// Whether a link names an image (lens-editor/shared/embeds.ts
+/// IMAGE_EXTENSIONS).
 fn is_image_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
+    [
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".tiff", ".avif", ".heic",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }
 
 /// The path from the shared folder's root that the course site loads for an
@@ -1389,8 +1392,11 @@ fn rewrite_wikilinks_for_move(
     let edits = compute_wikilink_move_edits(
         &plain_text,
         |link_name| {
+            // Images are not moved by path here (move_document is for pages)
             resolve_in_virtual_tree(link_name, Some(source_virtual_path), entries)
-                .map(|e| e.virtual_path.to_lowercase() == old_target_lower)
+                .map(|e| {
+                    e.entry_type != "image" && e.virtual_path.to_lowercase() == old_target_lower
+                })
                 .unwrap_or(false)
         },
         |_| new_name.clone(),
@@ -1436,6 +1442,10 @@ fn rewrite_outgoing_links_for_move(
             // Resolve from OLD location — does this link find a target?
             let target = resolve_in_virtual_tree(link_name, Some(old_source_virtual_path), entries);
             if let Some(t) = target {
+                // An image is read from the folder's root, wherever the page is
+                if t.entry_type == "image" {
+                    return false;
+                }
                 // Compute what the link text should be from the NEW location
                 let new_link = compute_relative_wikilink(new_source_virtual_path, &t.virtual_path);
                 // Only edit if the link text would actually change

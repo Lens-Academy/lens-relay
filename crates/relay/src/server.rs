@@ -12223,6 +12223,21 @@ mod test {
             test_backlinks(&server, &folder_doc_id, PIC_UUID),
             vec![LENS_UUID]
         );
+
+        // An embed is read from the folder's root, wherever the page is: a
+        // page move leaves it as it is.
+        server
+            .move_path("Notes/Lenses/L.md", "/Lenses/sub/L2.md", None)
+            .await
+            .expect("page move");
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
     }
 
     // Server code that changes filemeta queues the folder for the worker
