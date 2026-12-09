@@ -24,7 +24,7 @@ vi.mock("../add-video/fetch-transcript", () => ({
   fetchYouTubeVideoMeta: videoMocks.fetchYouTubeVideoMeta,
 }));
 
-import { processArticle } from "./pipeline";
+import { NO_CAPTIONS_WARNING, processArticle } from "./pipeline";
 import { extractVideoInput } from "../add-video/video-url";
 
 const url = "https://www.youtube.com/watch?v=oH-txHzE4jA";
@@ -49,7 +49,7 @@ describe("processArticle video re-import", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     videoMocks.fetchYouTubeTranscript.mockResolvedValue({ title: "Chess clip" });
-    videoMocks.importVideo.mockResolvedValue({ mdPath: "x" });
+    videoMocks.importVideo.mockResolvedValue({ mdPath: "x", hasTranscript: true });
     relayMocks.readRelayDocAtPath.mockResolvedValue(
       '---\ntitle: "Chess clip"\nurl: "https://www.youtube.com/watch?v=oH-txHzE4jA"\n---\n\nTranscript.\n',
     );
@@ -83,11 +83,21 @@ describe("processArticle video re-import", () => {
 
   it("records the document a full import wrote", async () => {
     relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": null });
-    videoMocks.importVideo.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/chess-clip.md" });
+    videoMocks.importVideo.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/chess-clip.md", hasTranscript: true });
     const j = job();
 
     await processArticle(j);
     expect(j).toMatchObject({ title: "Chess clip", relay_path: "Lens Edu/video_transcripts/chess-clip.md" });
+    expect(j).not.toHaveProperty("warning");
+  });
+
+  it("warns that a video with no captions has no transcript yet", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": null });
+    videoMocks.importVideo.mockResolvedValue({ mdPath: "x", hasTranscript: false });
+    const j = job();
+
+    await processArticle(j);
+    expect(j).toMatchObject({ warning: NO_CAPTIONS_WARNING });
   });
 
   it("names a skipped video after the document it found, with its full path", async () => {
@@ -116,7 +126,7 @@ describe("processArticle video stubs", () => {
     vi.clearAllMocks();
     videoMocks.fetchYouTubeTranscript.mockResolvedValue({ title: "Chess clip" });
     videoMocks.fetchYouTubeVideoMeta.mockResolvedValue({ title: "Chess clip", channel: "Chess Channel" });
-    videoMocks.importVideo.mockResolvedValue({ mdPath: "x" });
+    videoMocks.importVideo.mockResolvedValue({ mdPath: "x", hasTranscript: true });
     relayMocks.checkRelayDocsExist.mockResolvedValue({});
     relayMocks.createRelayDoc.mockResolvedValue(undefined);
   });

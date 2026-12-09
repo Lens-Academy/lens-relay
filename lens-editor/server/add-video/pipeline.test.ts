@@ -219,7 +219,7 @@ describe('importVideo', () => {
   it('keeps the published transcript when cleanup fails', async () => {
     mockClaude.runClaude.mockResolvedValue({ exitCode: 1, stdout: '', stderr: 'failed' });
 
-    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
+    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String), hasTranscript: true });
 
     expect(mockRelayDocs.upsertRelayDocReturningId).toHaveBeenCalledWith(
       expect.stringContaining('.md'),
@@ -236,7 +236,7 @@ describe('importVideo', () => {
       '# Someone edited this by hand'
     );
 
-    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
+    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String), hasTranscript: true });
 
     expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
   });
@@ -276,7 +276,7 @@ describe('importVideo', () => {
   it('skips the cleanup when the document cannot be re-read', async () => {
     mockRelayDocs.readRelayDocText.mockRejectedValue(new Error('relay down'));
 
-    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
+    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String), hasTranscript: true });
 
     expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
     const json = mockRelayDocs.createRelayDoc.mock.calls[0][1];
@@ -289,7 +289,7 @@ describe('importVideo', () => {
   it('never replaces the transcript with a failure doc', async () => {
     mockClaude.runClaude.mockRejectedValue(new Error('claude exploded'));
 
-    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
+    await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String), hasTranscript: true });
 
     const wrote = [
       ...mockRelayDocs.createRelayDoc.mock.calls,
@@ -326,8 +326,9 @@ describe('importVideo without captions', () => {
 
   // A caption-less video used to fail outright and write nothing. The document
   // and lens are what let a video be referenced from course content, so they
-  // must exist even with no transcript.
-  it('still creates the document and lens, and skips the empty timestamps file', async () => {
+  // must exist even with no transcript. Its body stays empty (no placeholder
+  // posing as a transcript), and the caller is told there is none.
+  it('creates the document with no transcript text and reports hasTranscript false', async () => {
     const payload = {
       video_id: 'nocaps',
       title: 'Silent Video',
@@ -341,13 +342,16 @@ describe('importVideo without captions', () => {
       importVideo('nocaps-job', payload, new Date().toISOString(), {
         createLens: false,
       })
-    ).resolves.toEqual({ mdPath: expect.any(String) });
+    ).resolves.toEqual({ mdPath: expect.any(String), hasTranscript: false });
 
     expect(mockRelayDocs.upsertRelayDocReturningId).toHaveBeenCalledWith(
       expect.stringContaining('.md'),
       expect.any(String),
       undefined
     );
+    const written = mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1];
+    expect(written).not.toMatch(/no captions/);
+    expect(written.trimEnd().endsWith('%%')).toBe(true);
     const paths = mockRelayDocs.createRelayDoc.mock.calls.map(([p]) => p);
     expect(paths.some((p) => p.endsWith('.timestamps.json'))).toBe(false);
     expect(mockClaude.runClaude).not.toHaveBeenCalled();

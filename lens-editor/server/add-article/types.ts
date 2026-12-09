@@ -34,6 +34,8 @@ export interface ArticleJob {
    *  "writing"; stub mode: "fetching-video-details", "writing". */
   stage?: string;
   error?: string;
+  /** A done import that still needs a person (a video with no captions). */
+  warning?: string;
   relay_url?: string;
   relay_path?: string;
   /** Persistent troubleshooting report (full report is server-local). */
