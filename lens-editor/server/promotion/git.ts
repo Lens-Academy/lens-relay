@@ -623,6 +623,7 @@ export function createGitPromotionService(config: PromotionConfig): GitPromotion
           mainSha: heads.mainSha,
           sourceStagingSha: heads.stagingSha,
           headSha: await git(['rev-parse', 'HEAD']),
+          paths: selectedPaths,
         };
       });
     },

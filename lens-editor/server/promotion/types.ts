@@ -71,6 +71,8 @@ export interface PromotionBranch {
   sourceStagingSha: string;
   /** The commit the editor pushed: the merge takes this commit and no other. */
   headSha: string;
+  /** What the branch promotes: the selection plus the images it embeds. */
+  paths?: string[];
 }
 
 export interface PromotionConfig {
