@@ -59,9 +59,40 @@ fn has_terminal_html(path: &str) -> bool {
 
 /// Whether a wikilink can point at this filemeta entry: a Markdown document,
 /// or an HTML page (widgets are `widgets/<name>.html`, stored as type "file").
-/// Port of the frontend's `isLinkTarget()` in document-resolver.ts.
+/// Port of the frontend's `isLinkTarget()` in document-resolver.ts. Images
+/// are targets too, of embeds only (`![[pic.png]]`, see `image_embed_path`),
+/// so that a rename rewrites the embeds and a delete sees them.
 pub fn is_link_target(path: &str, entry_type: &str) -> bool {
-    has_terminal_html(path) || entry_type == "markdown"
+    has_terminal_html(path) || entry_type == "markdown" || entry_type == "image"
+}
+
+/// Whether a link names an image (lens-platform
+/// content_processor/src/image-embeds.ts IMAGE_FILE).
+fn is_image_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// The path from the shared folder's root that the course site loads for an
+/// image embed's target (lens-platform content_processor/src/image-embeds.ts
+/// imageEmbedPath): leading `./`, `../` and `/` dropped, a bare name in
+/// attachments/.
+fn image_embed_path(target: &str) -> String {
+    let mut path = target.trim();
+    while let Some(rest) = path
+        .strip_prefix("../")
+        .or_else(|| path.strip_prefix("./"))
+        .or_else(|| path.strip_prefix('/'))
+    {
+        path = rest;
+    }
+    if path.contains('/') {
+        path.to_string()
+    } else {
+        format!("attachments/{}", path)
+    }
 }
 
 /// The other file a link without an extension could mean: `x.html` for
@@ -355,9 +386,16 @@ fn wikilink_candidate_paths(link_name: &str, source_virtual_path: Option<&str>) 
         format!("/{}.md", link_name)
     };
 
-    // Candidates in priority order: each .md path is followed by its .html
+    // Candidates in priority order: an image where the course site finds it,
+    // in the source's shared folder; then each .md path followed by its .html
     // twin, for a link without an extension.
-    let mut candidates: Vec<String> = Vec::with_capacity(4);
+    let mut candidates: Vec<String> = Vec::with_capacity(5);
+    if is_image_name(link_name) {
+        if let Some(folder) = source_virtual_path.and_then(|p| p.split('/').find(|s| !s.is_empty()))
+        {
+            candidates.push(format!("/{}/{}", folder, image_embed_path(link_name)).to_lowercase());
+        }
+    }
     for path in relative_path.iter().chain(std::iter::once(&absolute_path)) {
         let lower = path.to_lowercase();
         match lower.strip_suffix(".md") {
@@ -4320,6 +4358,53 @@ mod tests {
         // Other non-Markdown files are still not link targets
         assert_eq!(id("../data", intro), None);
         assert_eq!(id("../data.json", intro), None);
+    }
+
+    #[test]
+    fn image_embed_resolves_where_the_course_site_finds_it() {
+        let entry = |path: &str, entry_type: &str| VirtualEntry {
+            virtual_path: path.into(),
+            entry_type: entry_type.into(),
+            id: path.into(),
+            folder_idx: 0,
+        };
+        let entries = vec![
+            entry("/Lens Edu/attachments/Pic.png", "image"),
+            entry("/Lens Edu/diagrams/d.svg", "image"),
+            entry("/Lens Edu/lenses/x.png", "image"),
+            entry("/Lens Edu/lenses/Pic.md", "markdown"),
+            entry("/Other/attachments/o.png", "image"),
+        ];
+        let index = VirtualTreeIndex::new(&entries);
+        let intro = Some("/Lens Edu/lenses/Intro.md");
+        for (link, found) in [
+            ("pic.png", Some("/Lens Edu/attachments/Pic.png")),
+            (
+                "../attachments/Pic.png",
+                Some("/Lens Edu/attachments/Pic.png"),
+            ),
+            (
+                "./attachments/Pic.png",
+                Some("/Lens Edu/attachments/Pic.png"),
+            ),
+            ("/diagrams/d.svg", Some("/Lens Edu/diagrams/d.svg")),
+            // The site reads a bare name in attachments/, never beside the page
+            ("x.png", None),
+            // nor in another shared folder
+            ("o.png", None),
+            ("Pic", Some("/Lens Edu/lenses/Pic.md")),
+        ] {
+            assert_eq!(
+                resolve_in_virtual_tree(link, intro, &entries).map(|e| e.id.as_str()),
+                found,
+                "{link}"
+            );
+            assert_eq!(
+                index.resolve(link, intro).map(|e| e.id.as_str()),
+                found,
+                "{link}"
+            );
+        }
     }
 
     #[test]
