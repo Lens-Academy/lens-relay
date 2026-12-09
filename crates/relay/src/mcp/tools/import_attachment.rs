@@ -313,7 +313,7 @@ pub async fn execute_with_editor_url(
     let mut note_parts: Vec<String> = Vec::new();
     if let Some(from) = &deduplicated_from {
         note_parts.push(format!(
-            "Identical bytes are already hosted at '{}'; nothing was uploaded — embed that path.",
+            "Identical bytes are already hosted at '{}'; nothing was uploaded — `embed` points at it.",
             from
         ));
     } else if overwritten {

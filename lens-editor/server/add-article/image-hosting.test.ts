@@ -262,6 +262,16 @@ describe("hostRemoteImages", () => {
       "image/jpeg",
     );
   });
+
+  // Prevents: an embed inside a link ([![[x]]](href)) or a bare "|" splitting a table cell.
+  it("unwraps a linked image and escapes the bar in a table row", async () => {
+    const out = await hostRemoteImages(
+      "[![a](https://arxiv.org/a.png)](https://w.org/File:a)\n| ![b](https://arxiv.org/b.png) | caption |",
+      "s",
+      opts(),
+    );
+    expect(out).toMatch(new RegExp(`^!\\[\\[attachments/s-img1-${H}\\.png\\|a\\]\\]\n\\| !\\[\\[attachments/s-img2-${H}\\.png\\\\\\|b\\]\\] \\| caption \\|$`));
+  });
 });
 
 describe("review-hardening: URLs containing parentheses", () => {
