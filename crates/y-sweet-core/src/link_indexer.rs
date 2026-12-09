@@ -67,15 +67,13 @@ pub fn is_link_target(path: &str, entry_type: &str) -> bool {
     has_terminal_html(path) || entry_type == "markdown" || entry_type == "image"
 }
 
-/// Whether a link names an image (lens-editor/shared/embeds.ts
-/// IMAGE_EXTENSIONS).
+/// Whether a link names an image the course site shows (lens-platform
+/// content_processor/src/image-embeds.ts IMAGE_FILE).
 fn is_image_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".tiff", ".avif", ".heic",
-    ]
-    .iter()
-    .any(|ext| lower.ends_with(ext))
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 /// The path from the shared folder's root that the course site loads for an
@@ -1366,52 +1364,6 @@ pub fn update_wikilinks_in_doc_resolved(
     Ok(edits.len())
 }
 
-/// Point the embeds of an image that moved to another directory at its new
-/// path `new_path` (a filemeta path): the bare name when it is directly in
-/// attachments/, else its path from the folder's root (see
-/// `image_embed_path`). Only embeds that resolve to `old_target_virtual_path`
-/// change.
-fn update_image_embeds_in_doc(
-    content_doc: &Doc,
-    source_virtual_path: Option<&str>,
-    entries: &[VirtualEntry],
-    old_target_virtual_path: &str,
-    new_path: &str,
-) -> anyhow::Result<usize> {
-    let plain_text = {
-        let txn = content_doc.transact();
-        match txn.get_text("contents") {
-            Some(text) => text.get_string(&txn),
-            None => return Ok(0),
-        }
-    };
-    let path = new_path.trim_start_matches('/');
-    let new_name = match path.strip_prefix("attachments/") {
-        Some(name) if !name.contains('/') => name.to_string(),
-        _ => path.to_string(),
-    };
-    let old_target_lower = old_target_virtual_path.to_lowercase();
-    let edits = compute_wikilink_move_edits(
-        &plain_text,
-        |link_name| {
-            resolve_in_virtual_tree(link_name, source_virtual_path, entries)
-                .map(|e| e.virtual_path.to_lowercase() == old_target_lower)
-                .unwrap_or(false)
-        },
-        |_| new_name.clone(),
-    );
-    if edits.is_empty() {
-        return Ok(0);
-    }
-    let mut txn = content_doc.transact_mut_with(LINK_INDEXER_ORIGIN);
-    let text = txn.get_or_insert_text("contents");
-    for edit in &edits {
-        text.remove_range(&mut txn, edit.offset as u32, edit.remove_len as u32);
-        text.insert(&mut txn, edit.offset as u32, &edit.insert_text);
-    }
-    Ok(edits.len())
-}
-
 /// Rewrite wikilinks in a content doc after a document move.
 ///
 /// For each wikilink that resolves to `old_target_virtual_path` (in the pre-move
@@ -1438,7 +1390,7 @@ fn rewrite_wikilinks_for_move(
     let edits = compute_wikilink_move_edits(
         &plain_text,
         |link_name| {
-            // An image moves through move_filemeta_entry_path; the worker rewrites its embeds
+            // Images are not moved by path here (move_document is for pages)
             resolve_in_virtual_tree(link_name, Some(source_virtual_path), entries)
                 .map(|e| {
                     e.entry_type != "image" && e.virtual_path.to_lowercase() == old_target_lower
@@ -1555,8 +1507,6 @@ pub(crate) struct RenameEvent {
     pub new_name: String,
     /// Full filemeta path of the old file, e.g. "/Foo.md"
     pub old_path: String,
-    /// Full filemeta path of the file now
-    pub new_path: String,
 }
 
 #[derive(Clone)]
@@ -1840,15 +1790,17 @@ impl LinkIndexer {
         for (uuid, (new_basename, new_path)) in &current {
             if let Some((old_basename, old_path)) = old.get(uuid) {
                 // An image embed names the image's path from the folder's
-                // root, so moving an image is a rename too.
-                let image_moved = is_image_name(new_path) && old_path != new_path;
-                if old_basename != new_basename || image_moved {
+                // root, so a rename that swaps only the file name would
+                // point it into the old directory: an image moved to
+                // another directory keeps its embeds as they are.
+                let dir = |path: &str| path.rsplit_once('/').map(|(d, _)| d.to_string());
+                let image_left_dir = is_image_name(new_path) && dir(old_path) != dir(new_path);
+                if old_basename != new_basename && !image_left_dir {
                     renames.push(RenameEvent {
                         uuid: uuid.clone(),
                         old_name: old_basename.clone(),
                         new_name: new_basename.clone(),
                         old_path: old_path.clone(),
-                        new_path: new_path.clone(),
                     });
                 }
             }
@@ -2015,7 +1967,7 @@ impl LinkIndexer {
         }
         let wanted: HashSet<&str> = uuids.iter().map(|uuid| uuid.as_str()).collect();
         // Only files a wikilink can point at have a name to look for
-        // (folders and non-image attachments in a deleted subtree do not).
+        // (folders and attachments in a deleted subtree do not).
         let wanted_names: HashSet<String> = entries
             .iter()
             .filter(|entry| wanted.contains(entry.id.as_str()))
@@ -2232,28 +2184,14 @@ impl LinkIndexer {
                     .map(|e| e.virtual_path.clone());
 
                 let guard = awareness.write().unwrap_or_else(|e| e.into_inner());
-                let parent = |path: &str| path.rsplit_once('/').map(|(dir, _)| dir.to_string());
-                let updated = if is_image_name(&rename.new_path)
-                    && parent(&rename.old_path) != parent(&rename.new_path)
-                {
-                    update_image_embeds_in_doc(
-                        &guard.doc,
-                        source_virtual_path.as_deref(),
-                        &entries,
-                        &old_virtual_path,
-                        &rename.new_path,
-                    )
-                } else {
-                    update_wikilinks_in_doc_resolved(
-                        &guard.doc,
-                        &rename.old_name,
-                        &rename.new_name,
-                        source_virtual_path.as_deref(),
-                        &entries,
-                        &old_virtual_path,
-                    )
-                };
-                match updated {
+                match update_wikilinks_in_doc_resolved(
+                    &guard.doc,
+                    &rename.old_name,
+                    &rename.new_name,
+                    source_virtual_path.as_deref(),
+                    &entries,
+                    &old_virtual_path,
+                ) {
                     Ok(count) => {
                         tracing::info!(
                             "Updated {} wikilink(s) in {} ({} -> {})",

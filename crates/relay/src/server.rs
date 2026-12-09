@@ -12238,8 +12238,9 @@ mod test {
             vec![LENS_UUID]
         );
 
-        // Moved to another directory (and renamed): the embeds name its new
-        // path from the folder's root.
+        // Moved to another directory and renamed: swapping only the file
+        // name would point the embeds at attachments/fig.png, another file.
+        // They are left as they are.
         server
             .move_path("Notes/attachments/renamed.png", "/figures/fig.png", None)
             .await
@@ -12254,11 +12255,7 @@ mod test {
         worker.abort();
         assert_eq!(
             test_doc_text(&server, LENS_UUID),
-            "![[figures/fig.png|A pic]]\n| ![[figures/fig.png\\|In a table]] |"
-        );
-        assert_eq!(
-            test_backlinks(&server, &folder_doc_id, PIC_UUID),
-            vec![LENS_UUID]
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
         );
     }
 
