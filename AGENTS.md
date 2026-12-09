@@ -263,7 +263,7 @@ in suggestion mode); a link to a Doc with several tabs must name one (`?tab=`). 
 maps Docs structure plus the AI Safety Atlas conventions (component tables, Typst maths) onto Lens article
 markdown and reports what it cannot map; inline maths is rewritten so markdown cannot act on it, because Lens
 finds `$…$` only after markdown has run. Images are hosted as folder attachments (the `import_attachment`
-path) and embedded by the folder's public URL; if one fails for a passing reason the run writes nothing.
+path) and embedded by Lens Edu's raw GitHub URL, since the image titles carry chart ids; if one fails for a passing reason the run writes nothing.
 Only the production server writes synced files: the Vite dev server syncs only into a local relay, and
 `npx tsx scripts/source-sync.ts` only previews. Sources of one article are adapters (`types.ts`
 `SourceAdapter`), so another such source, or a UI that takes a pasted link, adds an adapter or a binding store.

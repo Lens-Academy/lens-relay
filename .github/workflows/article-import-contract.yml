@@ -58,7 +58,6 @@ jobs:
           server/add-article/routes-link-back.test.ts
           shared/external-links.test.ts
           server/attachments/image-types.test.ts
-          server/attachments/public-url.test.ts
           server/attachments/routes.test.ts
           src/components/AddArticlePage/AddArticlePage.test.tsx
       - run: npm run build

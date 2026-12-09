@@ -6,7 +6,6 @@ import { formEmbedFromUrl, formEmbedMeta, formTitleFromHtml, type FormEmbed } fr
 import { embedPdfImages } from "./pdf";
 import { dedupUrlVariants } from "./url-normalize";
 import { hostRemoteImages, newImageBudget, type HostImagesResult } from "./image-hosting";
-import { attachmentPublicUrl } from "../attachments/public-url";
 import {
   ArticleReviewRejectedError,
   ArticleReviewUnavailableError,
@@ -662,7 +661,6 @@ export async function processArticle(
       ex.images,
       filenameBase,
       (p, png, mime) => createRelayAttachment(topFolder, p, png, mime, signal),
-      (p) => attachmentPublicUrl(topFolder, p) ?? p,
     );
     await reporter.programmatic({
       code: "programmatic.pdf-images-hosted",
@@ -697,7 +695,6 @@ export async function processArticle(
     else signal?.addEventListener("abort", forwardAbort, { once: true });
     try {
       const out = await hostRemoteImages(markdown, slug, {
-        folder: topFolder,
         fetchImage: async (url, maxBytes, imageAbort) => {
           const r = await fetchRawBytes(url, imageAbort, { accept: "image/*", maxBytes });
           return { bytes: r.bytes, contentType: r.contentType };

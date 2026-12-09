@@ -258,8 +258,8 @@ describe("embedPdfImages", () => {
     const out = await embedPdfImages(body, [img(0), img(1)], "grey-x", async (p, png) => {
       uploads.push({ path: p, bytes: png });
     });
-    expect(out).toContain("![Figure 1](https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/grey-x-fig1-26eb0004.png)");
-    expect(out).toContain("![Figure 2](https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/grey-x-fig2-686b585e.png)");
+    expect(out).toContain("![[attachments/grey-x-fig1-26eb0004.png|Figure 1]]");
+    expect(out).toContain("![[attachments/grey-x-fig2-686b585e.png|Figure 2]]");
     expect(out).not.toMatch(/__pdfimg_/);
     expect(uploads.map((u) => u.path)).toEqual([
       "/attachments/grey-x-fig1-26eb0004.png",
@@ -280,7 +280,7 @@ describe("embedPdfImages", () => {
     expect(uploads).toHaveLength(2);
     expect(uploads[0]).toMatch(/-fig1-[0-9a-f]{8}\.png$/);
     expect(uploads[1]).toMatch(/-fig1-[0-9a-f]{16}\.png$/);
-    expect(out).toContain(uploads[1]);
+    expect(out).toContain(`![[${uploads[1].slice(1)}|`);
   });
 
   it("gives up after the second conflict", async () => {
@@ -414,11 +414,11 @@ describe("embedPdfImages — content-hash attachment names (reviewer M1)", () =>
     expect(uploads[0]).toMatch(/^\/attachments\/grey-introduction-fig1-[0-9a-f]{8}\.png$/);
     expect(uploads[1]).toMatch(/^\/attachments\/grey-introduction-fig1-[0-9a-f]{8}\.png$/);
     expect(uploads[0]).not.toBe(uploads[1]); // different content → different path
-    expect(outA).toContain(uploads[0]);
-    expect(outB).toContain(uploads[1]);
+    expect(outA).toContain(uploads[0].slice(1));
+    expect(outB).toContain(uploads[1].slice(1));
     // identical bytes → identical path (harmless blob dedup)
     const outC = await embedPdfImages("![[__pdfimg_0__]]", [mk("article-A-figure")], "grey-introduction", up);
     expect(uploads[2]).toBe(uploads[0]);
-    expect(outC).toContain(uploads[0]);
+    expect(outC).toContain(uploads[0].slice(1));
   });
 });

@@ -45,7 +45,6 @@ import type { FolderMetadata } from '../../../hooks/useFolderMetadata';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { noteEmbeds } from './noteEmbed';
 import { isImageEmbedTarget } from '../../../../shared/embeds';
-import { folderPathOfPublicUrl } from '../../../../shared/attachment-public-url';
 import { parseCalloutHeader, CalloutIconWidget } from './callouts';
 import { syntaxReveal } from './syntaxReveal';
 
@@ -205,11 +204,6 @@ class ImageWidget extends WidgetType {
     const img = document.createElement('img');
     img.alt = this.alt;
     img.className = 'cm-image-preview';
-    // A just-hosted attachment's public URL 404s until relay-git-sync has
-    // pushed it: show it from the relay instead, or retry past the CDN cache.
-    const hosted = folderPathOfPublicUrl(this.url);
-    let retries = hosted ? 8 : 0;
-    let triedRelay = false;
     img.src = this.url;
 
     // Loading: hide img until loaded, show placeholder
@@ -225,18 +219,6 @@ class ImageWidget extends WidgetType {
       this.view.requestMeasure();
     };
     img.onerror = () => {
-      const meta = hosted && !triedRelay ? imageEmbedContext?.metadata[`/${hosted.folder}${hosted.path}`] : undefined;
-      if (meta?.type === 'image' && meta.hash) {
-        triedRelay = true;
-        relayBlobUrl(meta.id, meta.hash).then((url) => { img.src = url; }, () => img.onerror?.(new Event('error')));
-        return;
-      }
-      if (retries-- > 0) {
-        setTimeout(() => {
-          if (container.isConnected) img.src = `${this.url}${this.url.includes('?') ? '&' : '?'}editor=${Date.now()}`;
-        }, 5000);
-        return;
-      }
       placeholder.remove();
       img.remove();
       container.classList.add('cm-image-error');
@@ -336,33 +318,28 @@ class ImageEmbedWidget extends WidgetType {
     img.src = blobUrl;
   }
 
-  private resolveBlobUrl(): Promise<string> {
-    return relayBlobUrl(this.docId!, this.hash!);
-  }
-
-  eq(other: ImageEmbedWidget): boolean {
-    return this.embedPath === other.embedPath && this.hash === other.hash;
-  }
-}
-
-/** A same-origin URL serving an attachment's bytes straight from the relay. */
-async function relayBlobUrl(docId: string, hash: string): Promise<string> {
+  private async resolveBlobUrl(): Promise<string> {
     const relayId = imageEmbedContext?.relayId ?? '';
-    const compoundDocId = `${relayId}-${docId}`;
+    const compoundDocId = `${relayId}-${this.docId}`;
 
     if (USE_LOCAL_RELAY && !USE_LOCAL_R2) {
       // /api/blob/ is served by the blobServePlugin directly from the filesystem store
       // without auth — can be used as img.src unlike /api/relay/blob/ which requires X-Share-Token.
-      return `/api/blob/${compoundDocId}/${hash}`;
+      return `/api/blob/${compoundDocId}/${this.hash}`;
     }
 
     const shareToken = localStorage.getItem('lens-share-token') ?? '';
-    const dlRes = await fetch(`/api/relay/f/${compoundDocId}/download-url?hash=${hash}`, {
+    const dlRes = await fetch(`/api/relay/f/${compoundDocId}/download-url?hash=${this.hash}`, {
       headers: { 'X-Share-Token': shareToken },
     });
     if (!dlRes.ok) throw new Error(`Download URL failed: ${dlRes.status}`);
     const { downloadUrl } = await dlRes.json() as { downloadUrl: string };
     return `/api/blob-fetch?url=${encodeURIComponent(downloadUrl)}`;
+  }
+
+  eq(other: ImageEmbedWidget): boolean {
+    return this.embedPath === other.embedPath && this.hash === other.hash;
+  }
 }
 
 /** Display names for common code fence languages; others show as written. */

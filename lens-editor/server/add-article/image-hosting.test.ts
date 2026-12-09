@@ -27,7 +27,7 @@ describe("hostRemoteImages", () => {
       "![ext](https://example.com/keep.png)\n";
     const o = opts();
     const out = await hostRemoteImages(body, "turner-power", o);
-    expect(out).toMatch(new RegExp(`!\\[Fig 1\\]\\(https://raw\\.githubusercontent\\.com/Lens-Academy/lens-edu-staging/staging/attachments/turner-power-img1-${H}\\.png\\)`));
+    expect(out).toMatch(new RegExp(`!\\[\\[attachments/turner-power-img1-${H}\\.png\\|Fig 1\\]\\]`));
     expect(out).toContain("https://example.com/keep.png"); // outside hostPattern: untouched
     expect(o.upload).toHaveBeenCalledWith(
       expect.stringMatching(new RegExp(`^/attachments/turner-power-img1-${H}\\.png$`)),
@@ -51,18 +51,8 @@ describe("hostRemoteImages", () => {
     const out = await hostRemoteImages(body, "s", o);
     expect(out).not.toContain("aisi.gov.uk");
     expect(out).not.toContain("ai-2040.com");
-    expect(out).toMatch(new RegExp(`/attachments/s-img1-${H}\\.png\\)`));
-    expect(out).toMatch(new RegExp(`/attachments/s-img2-${H}\\.jpg\\)`));
-  });
-
-  // Prevents: re-downloading (and duplicating) images that already point at
-  // our own published attachments.
-  it("leaves images on the folder's own attachment URL alone", async () => {
-    const own = "https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/x.png";
-    const o = opts({ hostPattern: undefined });
-    const out = await hostRemoteImages(`![a](${own})`, "s", o);
-    expect(out).toBe(`![a](${own})`);
-    expect(o.fetchImage).not.toHaveBeenCalled();
+    expect(out).toMatch(new RegExp(`!\\[\\[attachments/s-img1-${H}\\.png\\|a\\]\\]`));
+    expect(out).toMatch(new RegExp(`!\\[\\[attachments/s-img2-${H}\\.jpg\\|b\\]\\]`));
   });
 
   // Prevents: an HTML error page served as image/png being hosted as an image
@@ -209,16 +199,6 @@ describe("hostRemoteImages", () => {
     expect(order).toEqual(["1", "2", "3"]);
   });
 
-  it("uses the configured folder's public base URL", async () => {
-    const o = opts({ folder: "Lens" });
-    vi.stubEnv("ATTACHMENT_PUBLIC_URLS", "Lens=https://raw.example/lens/main");
-    try {
-      const out = await hostRemoteImages("![f](https://arxiv.org/a/x1.png)", "b", o);
-      expect(out).toMatch(new RegExp(`https://raw\\.example/lens/main/attachments/b-img1-${H}\\.png`));
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
 
   it("retries with a longer hash suffix on a relay name conflict", async () => {
     const { RelayAttachmentConflictError } = await import("../add-video/relay-docs");
@@ -275,7 +255,7 @@ describe("hostRemoteImages", () => {
       "b",
       o,
     );
-    expect(out).toMatch(new RegExp(`/attachments/b-img1-${H}\\.jpg\\)`));
+    expect(out).toMatch(new RegExp(`attachments/b-img1-${H}\\.jpg\\|f\\]\\]`));
     expect(o.upload).toHaveBeenCalledWith(
       expect.stringMatching(new RegExp(`^/attachments/b-img1-${H}\\.jpg$`)),
       expect.any(Buffer),
@@ -290,7 +270,7 @@ describe("review-hardening: URLs containing parentheses", () => {
     const url = "https://arxiv.org/img.png?x=(1)";
     const o = opts();
     const out = await hostRemoteImages(`before ![a](${url}) after`, "s", o);
-    expect(out).toMatch(new RegExp(`^before !\\[a\\]\\(https://raw\\.githubusercontent\\.com/Lens-Academy/lens-edu-staging/staging/attachments/s-img1-${H}\\.png\\) after$`));
+    expect(out).toMatch(new RegExp(`^before !\\[\\[attachments/s-img1-${H}\\.png\\|a\\]\\] after$`));
     expect(o.fetchImage).toHaveBeenCalledWith(url, expect.any(Number), undefined);
   });
 });

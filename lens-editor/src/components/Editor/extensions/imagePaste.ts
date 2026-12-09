@@ -2,7 +2,6 @@ import { EditorView } from '@codemirror/view';
 import { Prec, type Extension } from '@codemirror/state';
 import type * as Y from 'yjs';
 import { importAttachment, uploadAttachment } from '../../../lib/uploadAttachment';
-import { DEFAULT_PUBLIC_URLS, parsePublicUrlMap } from '../../../../shared/attachment-public-url';
 
 export interface ImagePasteOptions {
   getFolderDoc: () => Y.Doc | null;
@@ -52,22 +51,18 @@ export function imagePasteExtension(options: ImagePasteOptions): Extension {
   }));
 }
 
-/** The markdown to embed a hosted image: a plain image link when the folder
- *  is published (the course site renders only those), else an Obsidian embed. */
-export function imageMarkdown(path: string, publicUrl: string | null): string {
-  if (publicUrl) return `![](${publicUrl})`;
-  return `![[${path.startsWith('/') ? path.slice(1) : path}]]`;
-}
-
+/** Host the image and return its `![[...]]` embed. Lens Edu uploads through
+ *  the server's import route (the folder its edit share tokens cover). */
 async function upload(file: File, folderName: string, currentFilePath: string, getFolderDoc: () => Y.Doc | null): Promise<string> {
-  if (parsePublicUrlMap(DEFAULT_PUBLIC_URLS).has(folderName)) {
-    const { path, publicUrl } = await importAttachment({ folderName, currentFilePath, file });
-    return imageMarkdown(path, publicUrl);
+  let path: string;
+  if (folderName === 'Lens Edu') {
+    ({ path } = await importAttachment({ folderName, currentFilePath, file }));
+  } else {
+    const folderDoc = getFolderDoc();
+    if (!folderDoc) throw new Error('The folder is not loaded yet; try again in a moment');
+    ({ path } = await uploadAttachment({ folderDoc, currentFilePath, file }));
   }
-  const folderDoc = getFolderDoc();
-  if (!folderDoc) throw new Error('The folder is not loaded yet; try again in a moment');
-  const { path } = await uploadAttachment({ folderDoc, currentFilePath, file });
-  return imageMarkdown(path, null);
+  return `![[${path.replace(/^\//, '')}]]`;
 }
 
 function scheduleUpload(

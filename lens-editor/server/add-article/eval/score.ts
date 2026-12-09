@@ -186,7 +186,7 @@ export function structureCounts(md: string) {
     tables: count(/^\|.+\|$/gm),
     code: count(/^```/gm) / 2 | 0,
     math: count(/\$\$[^$]+\$\$/g) + count(/(?<!\$)\$(?!\$)[^$\n]+\$/g),
-    images: count(/!\[[^\]]*\]\([^)]*\)/g),
+    images: count(/!\[[^\]]*\]\([^)]*\)|!\[\[[^\]\n]+\]\]/g),
     links: count(/(?<!!)\[[^\]]*\]\([^)]*\)/g),
   };
 }
