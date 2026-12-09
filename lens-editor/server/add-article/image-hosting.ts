@@ -201,11 +201,17 @@ export async function hostRemoteImages(
       }
     }
     hosted += 1;
-    // Each image keeps its alt text.
+    // Each image keeps its alt text. An embed cannot sit inside a link, so a
+    // linked image loses its link; in a table row the bar is escaped.
     const embedPath = inFolderPath.slice(1);
+    const image = `!\\[([^\\]]*)\\]\\(${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`;
     out = out.replace(
-      new RegExp(`!\\[([^\\]]*)\\]\\(${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`, "g"),
-      (_image, alt: string) => `![[${embedPath}${alt ? `|${alt}` : ""}]]`,
+      new RegExp(`\\[${image}\\]\\((?:[^\\s()]|\\([^\\s()]*\\))*\\)|${image}`, "g"),
+      (_image, linkedAlt: string | undefined, alt: string | undefined, at: number, text: string) => {
+        const caption = linkedAlt ?? alt ?? "";
+        const inTable = /^\s*\|/.test(text.slice(text.lastIndexOf("\n", at) + 1, at + 1));
+        return `![[${embedPath}${caption ? `${inTable ? "\\|" : "|"}${caption}` : ""}]]`;
+      },
     );
   }
   if (kept.length > 0) {
