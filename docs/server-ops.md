@@ -122,6 +122,9 @@ relay-git-sync commits them into the synced repo. Documents embed them as
 `![[attachments/<file>|alt]]`; the platform renders that from lens-edu-staging's
 raw URL (content_processor/src/image-embeds.ts in lens-platform), so production
 content uses staging's files too: never delete a staging attachment.
+Production validation still checks each embed against lens-edu-production's
+own files (`image-not-found`), so promote the image with the file that embeds
+it; the Promote page's course and module filters leave images out.
 
 **Writers.** The article importer (PDF figures, image rehosting for HTML imports) and the MCP
 `import_attachment` tool all go through lens-editor, which uploads with the
