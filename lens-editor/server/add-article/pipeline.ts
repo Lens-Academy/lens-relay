@@ -650,18 +650,22 @@ export async function processArticle(
     console.log(`[add-article] Wrote stub ${stubPath}; importing the full text into it`);
   }
 
+  // The images this job put in the relay: every validation is told they
+  // exist, so their ![[attachments/...]] embeds resolve.
+  const attachments = new Set<string>();
+  const uploadAttachment = async (p: string, data: Uint8Array, mime: string) => {
+    const result = await createRelayAttachment(topFolder, p, data, mime, signal);
+    attachments.add(p.replace(/^\//, ""));
+    return result;
+  };
+
   // 4.5. Host + embed any PDF figure images: upload each to the folder's
   //      /attachments/ and replace its placeholder with the embed. Images that
   //      fail to upload are dropped (the text stays); never fails the import.
   if (ex.images?.length) {
     await setStage("uploading-images");
     const beforeImages = body;
-    body = await embedPdfImages(
-      body,
-      ex.images,
-      filenameBase,
-      (p, png, mime) => createRelayAttachment(topFolder, p, png, mime, signal),
-    );
+    body = await embedPdfImages(body, ex.images, filenameBase, uploadAttachment);
     await reporter.programmatic({
       code: "programmatic.pdf-images-hosted",
       count: ex.images.filter((_, index) => beforeImages.includes(`![[__pdfimg_${index}__]]`)).length,
@@ -699,8 +703,7 @@ export async function processArticle(
           const r = await fetchRawBytes(url, imageAbort, { accept: "image/*", maxBytes });
           return { bytes: r.bytes, contentType: r.contentType };
         },
-        upload: (p, data, mime) =>
-          createRelayAttachment(topFolder, p, data, mime, signal),
+        upload: uploadAttachment,
         budget: imageBudget,
         signal: ctrl.signal,
         cache: hostedImages,
@@ -799,7 +802,7 @@ export async function processArticle(
   let validation = await validateArticleDraft(
     `articles/${filenameBase}.md`,
     draft,
-    { signal },
+    { signal, attachments },
   );
   let initialValidationDuration = Date.now() - validationStarted;
   let reviewCandidates: ArticleReviewCandidates | undefined;
@@ -836,7 +839,7 @@ export async function processArticle(
     const unrenderedValidation = await validateArticleDraft(
       `articles/${unrenderedFilenameBase}.md`,
       unrenderedDraft,
-      { signal },
+      { signal, attachments },
     );
     const unrenderedValidationDuration = Date.now() - unrenderedValidationStarted;
 
@@ -969,7 +972,7 @@ export async function processArticle(
 
     await setStage("validating-repair");
     validationStarted = Date.now();
-    validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+    validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, attachments });
     await reporter.validation("post-review", validation, Date.now() - validationStarted);
     // A pass whose protected-content edits were reverted must be followed by a
     // confirmation pass: an LLM checks that the reverted article is still
@@ -1051,7 +1054,7 @@ export async function processArticle(
       filenameBase = generateArticleFilenameBase(meta.author, meta.title);
       draft = generateArticleMarkdown(meta, body, createdDate);
       validationStarted = Date.now();
-      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, attachments });
       await reporter.validation(
         repairRound === 1 ? "post-repair-review" : `post-repair-review-${repairRound + 1}`,
         validation,
@@ -1081,7 +1084,7 @@ export async function processArticle(
         detail: { rows: forced.rows },
       });
       validationStarted = Date.now();
-      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, attachments });
       await reporter.validation("post-table-repair", validation, Date.now() - validationStarted);
     }
   }
@@ -1146,7 +1149,7 @@ export async function processArticle(
           })
         : promotedBase;
     const finalValidationStarted = Date.now();
-    const finalValidation = await validateArticleDraft(refreshed.path.replace(/^\//, ""), promotedMd, { signal });
+    const finalValidation = await validateArticleDraft(refreshed.path.replace(/^\//, ""), promotedMd, { signal, attachments });
     await reporter.validation("final", finalValidation, Date.now() - finalValidationStarted);
     assertArticleValid(finalValidation);
     await reporter.finalDocument(promotedMd);

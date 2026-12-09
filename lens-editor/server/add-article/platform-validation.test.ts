@@ -20,6 +20,23 @@ describe("validateArticleDraft", () => {
     );
   });
 
+  // Prevents: every import with an image failing as image-not-found, because
+  // the platform was not told the uploaded image exists.
+  it("names the relay's images as attachments/ files", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      valid: true, issues: [], truncated: false, counts: { errors: 0, warnings: 0 },
+    })));
+    await validateArticleDraft("articles/a.md", "![[attachments/a-img1.jpg]]", {
+      platformUrl: "https://platform.test", secret: "secret", fetchImpl,
+      attachments: new Set(["attachments/a-img1.jpg"]),
+    });
+    expect(JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+      path: "articles/a.md",
+      content: "![[attachments/a-img1.jpg]]",
+      files: { "attachments/a-img1.jpg": "" },
+    });
+  });
+
   it("fails closed on malformed responses and invalid drafts", async () => {
     await expect(validateArticleDraft("articles/a.md", "x", {
       platformUrl: "https://p", secret: "s", fetchImpl: vi.fn(async () => new Response("{}")),

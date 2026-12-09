@@ -245,4 +245,34 @@ describe("processArticle table errors", () => {
     // Initial, after each of the three review passes, and after the forced repair.
     expect(reviewMocks.validateArticleDraft).toHaveBeenCalledTimes(5);
   });
+
+  // Prevents: every import with an image failing as image-not-found (jobs
+  // 2de42ab2, 933fbd9c), because validation was not told the image exists.
+  it("tells every validation which images it uploaded", async () => {
+    reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
+    reviewMocks.buildSourceEvidence.mockResolvedValue({
+      extraction: {
+        meta,
+        body: `${"Intro paragraph. ".repeat(20)}\n\n![A figure](https://example.com/fig.png)`,
+        siteName: "Example",
+        linkedOut: false,
+        assessment: { flags: [] },
+        via: "readability",
+        images: [],
+      },
+      manifest: { fetched_at: "2026-10-01T00:00:00.000Z", source_kind: "live", media_type: "html" },
+    });
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489", "hex");
+    fetchMocks.fetchRawBytes.mockResolvedValue({ bytes: png, contentType: "image/png" });
+    relayMocks.createRelayAttachment.mockResolvedValue({});
+
+    await processArticle(job());
+
+    const image = (relayMocks.createRelayAttachment.mock.calls[0][1] as string).replace(/^\//, "");
+    expect(relayMocks.createRelayDoc.mock.calls.at(-1)![1]).toContain(`![[${image}|A figure]]`);
+    expect(reviewMocks.validateArticleDraft).toHaveBeenCalled();
+    for (const call of reviewMocks.validateArticleDraft.mock.calls) {
+      expect([...call[2].attachments]).toEqual([image]);
+    }
+  });
 });
