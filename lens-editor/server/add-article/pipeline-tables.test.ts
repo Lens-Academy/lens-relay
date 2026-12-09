@@ -249,7 +249,11 @@ describe("processArticle table errors", () => {
   // Prevents: every import with an image failing as image-not-found (jobs
   // 2de42ab2, 933fbd9c), because validation was not told the image exists.
   it("tells every validation which images it uploaded", async () => {
-    reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
+    const sent: string[][] = [];
+    reviewMocks.validateArticleDraft.mockImplementation(async (_path: string, _draft: string, options: { attachments?: Iterable<string> }) => {
+      sent.push([...(options.attachments ?? [])]);
+      return result([]);
+    });
     reviewMocks.buildSourceEvidence.mockResolvedValue({
       extraction: {
         meta,
@@ -270,9 +274,7 @@ describe("processArticle table errors", () => {
 
     const image = (relayMocks.createRelayAttachment.mock.calls[0][1] as string).replace(/^\//, "");
     expect(relayMocks.createRelayDoc.mock.calls.at(-1)![1]).toContain(`![[${image}|A figure]]`);
-    expect(reviewMocks.validateArticleDraft).toHaveBeenCalled();
-    for (const call of reviewMocks.validateArticleDraft.mock.calls) {
-      expect([...call[2].attachments]).toEqual([image]);
-    }
+    expect(sent.length).toBeGreaterThan(0);
+    for (const attachments of sent) expect(attachments).toEqual([image]);
   });
 });
