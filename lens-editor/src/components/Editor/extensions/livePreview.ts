@@ -218,7 +218,16 @@ class ImageWidget extends WidgetType {
       img.style.display = '';
       this.view.requestMeasure();
     };
+    // A synced Lens image (source-sync writes its raw URL) 404s until
+    // git-sync has pushed it: retry past the CDN cache for a while.
+    let retries = this.url.startsWith('https://raw.githubusercontent.com/Lens-Academy/') ? 8 : 0;
     img.onerror = () => {
+      if (retries-- > 0) {
+        setTimeout(() => {
+          if (container.isConnected) img.src = `${this.url}${this.url.includes('?') ? '&' : '?'}editor=${Date.now()}`;
+        }, 5000);
+        return;
+      }
       placeholder.remove();
       img.remove();
       container.classList.add('cm-image-error');
