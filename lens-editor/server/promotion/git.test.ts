@@ -543,6 +543,7 @@ exec '${realGit}' "$@"
 
     const result = await service.createPromotionBranch({ paths: ['articles/Art.md'] });
 
+    expect(result.paths).toEqual(['articles/Art.md', 'attachments/fig one.png']);
     await runGit(fixture.inspectDir, ['fetch', 'origin', 'main']);
     await expect(branchDiffNames(fixture, result.branch)).resolves.toEqual(['articles/Art.md', 'attachments/fig one.png']);
   });
