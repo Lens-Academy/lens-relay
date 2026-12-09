@@ -12213,7 +12213,6 @@ mod test {
         })
         .await
         .expect("the worker should get through the folder");
-        worker.abort();
 
         assert_eq!(
             test_doc_text(&server, LENS_UUID),
@@ -12233,6 +12232,29 @@ mod test {
         assert_eq!(
             test_doc_text(&server, LENS_UUID),
             "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // Moved to another directory (and renamed): the embeds name its new
+        // path from the folder's root.
+        server
+            .move_path("Notes/attachments/renamed.png", "/figures/fig.png", None)
+            .await
+            .expect("image move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+        worker.abort();
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[figures/fig.png|A pic]]\n| ![[figures/fig.png\\|In a table]] |"
         );
         assert_eq!(
             test_backlinks(&server, &folder_doc_id, PIC_UUID),
