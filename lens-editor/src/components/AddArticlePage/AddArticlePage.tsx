@@ -16,6 +16,8 @@ interface ArticleJob {
    *  uploading-images / writing / creating-lens). */
   stage?: string;
   error?: string;
+  /** A done import that still needs a person (a video with no captions). */
+  warning?: string;
   relay_url?: string;
   importMode: ArticleImportMode;
   /** Present when the URL is a single YouTube video. */
@@ -546,6 +548,11 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
                   <div style={{ fontSize: 12, color: "#9aa4c7" }}>
                     The file stays, with any notes you added. Retry fills the
                     text in.
+                  </div>
+                )}
+                {job.warning && (
+                  <div role="alert" style={{ fontSize: 12, color: "#f0ad4e", whiteSpace: "normal" }}>
+                    {job.warning}
                   </div>
                 )}
                 {job.error && (
