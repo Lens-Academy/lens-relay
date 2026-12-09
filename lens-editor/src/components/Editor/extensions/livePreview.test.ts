@@ -1259,6 +1259,7 @@ describe('livePreview - inline images', () => {
 
   it('finds an embedded image where the course site does: a bare name in attachments/, ../ dropped', () => {
     const image = { id: 'img-1', type: 'image', version: 0, hash: 'h1' } as const;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {}))); // the blob never loads
     updateImageEmbedContext({
       metadata: { '/Lens Edu/attachments/fig.png': image, '/Lens Edu/root.png': { ...image, id: 'img-2' } },
       relayId: 'relay',
@@ -1278,6 +1279,7 @@ describe('livePreview - inline images', () => {
       }
     } finally {
       updateImageEmbedContext(undefined);
+      vi.unstubAllGlobals();
     }
   });
 

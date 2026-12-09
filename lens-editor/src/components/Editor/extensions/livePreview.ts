@@ -870,7 +870,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
                   const folderName = imageEmbedContext?.currentFilePath?.split('/').filter(Boolean)[0];
                   let meta: FolderMetadata[string] | undefined;
                   for (const normalizedPath of candidates) {
-                    if (meta) break;
+                    if (meta?.type === 'image') break;
                     const lookupPath = folderName ? `/${folderName}${normalizedPath}` : normalizedPath;
                     meta = imageEmbedContext?.metadata[lookupPath];
                     // Fallback: if currentFilePath wasn't populated yet (race on initial
