@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageMarkdown, isImageFile } from './imagePaste';
+import { isImageFile } from './imagePaste';
 import { stemFromDocPath } from '../../../lib/uploadAttachment';
 
 describe('isImageFile', () => {
@@ -8,17 +8,6 @@ describe('isImageFile', () => {
     expect(isImageFile(new File(['x'], 'Screenshot 2026-12-02 at 17.58.00.png'))).toBe(true);
     expect(isImageFile(new File(['x'], 'notes.md', { type: 'text/markdown' }))).toBe(false);
     expect(isImageFile(new File(['x'], 'notes.txt'))).toBe(false);
-  });
-});
-
-describe('imageMarkdown', () => {
-  it('links the public URL when the folder is published', () => {
-    expect(imageMarkdown('/attachments/a-1a2b3c4d.png', 'https://raw.example/attachments/a-1a2b3c4d.png'))
-      .toBe('![](https://raw.example/attachments/a-1a2b3c4d.png)');
-  });
-
-  it('falls back to an Obsidian embed', () => {
-    expect(imageMarkdown('/attachments/Doc-1.png', null)).toBe('![[attachments/Doc-1.png]]');
   });
 });
 

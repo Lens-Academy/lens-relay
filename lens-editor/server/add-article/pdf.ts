@@ -11,7 +11,6 @@ import { configuredPdfProvider, parsePdfWithProvider } from "./pdf-provider";
 import { escapeTagOpeners } from "./escape";
 import type { ArticleMeta } from "./types";
 import type { ExtractResult } from "./extract";
-import { attachmentPublicUrl } from "../attachments/public-url";
 import { EXT_BY_MIME } from "../attachments/image-types";
 import { uploadWithHashSuffix } from "./image-hosting";
 
@@ -734,8 +733,6 @@ export async function embedPdfImages(
   images: PdfPageImage[],
   slugBase: string,
   upload: (inFolderPath: string, png: Buffer, mimetype: string) => Promise<unknown>,
-  publicUrl: (inFolderPath: string) => string = (inFolderPath) =>
-    attachmentPublicUrl("Lens Edu", inFolderPath) ?? inFolderPath,
 ): Promise<string> {
   let out = body;
   for (let i = 0; i < images.length; i += 1) {
@@ -757,7 +754,7 @@ export async function embedPdfImages(
         mime,
         upload,
       );
-      out = out.split(placeholder).join(`![Figure ${i + 1}](${publicUrl(inFolderPath)})`);
+      out = out.split(placeholder).join(`![[${inFolderPath.slice(1)}|Figure ${i + 1}]]`);
     } catch (error) {
       throw new Error(`Failed to host required PDF figure ${i + 1}: ${error}`);
     }

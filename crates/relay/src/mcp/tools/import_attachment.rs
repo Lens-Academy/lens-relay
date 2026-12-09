@@ -6,8 +6,8 @@
 //! folder, the relay adds no new trust). The editor fetches or decodes the
 //! bytes, sniffs the type, applies the allowlist and size caps, dedups by
 //! sha256 and uploads through the relay's server-token attachment API. This
-//! side adds the public URL (per-folder config, `ATTACHMENT_PUBLIC_URLS`),
-//! writes a tracing record and a Recent-changes event, and shapes the reply.
+//! side adds the `![[...]]` embed, writes a tracing record and a
+//! Recent-changes event, and shapes the reply.
 
 use super::import_source::{editor_url_from_env, request_token};
 use crate::server::Server;
@@ -29,12 +29,6 @@ pub const ALLOWED_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", 
 const MAX_STEM_LEN: usize = 80;
 /// Fetch (≤30 s) + upload (≤60 s) on the editor side, with headroom.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
-/// Environment variable holding `Folder=https://base;Other=https://base2`.
-pub const PUBLIC_URLS_ENV: &str = "ATTACHMENT_PUBLIC_URLS";
-/// Mapping used when the variable is unset: the importer has always written
-/// staging raw URLs for `Lens Edu`, and this keeps that behaviour.
-const DEFAULT_PUBLIC_URLS: &str =
-    "Lens Edu=https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging";
 
 /// Validated arguments, ready to forward to the editor.
 #[derive(Debug, Clone, PartialEq)]
@@ -190,54 +184,6 @@ fn validate_stem(stem: &str) -> Result<(), String> {
     }
 }
 
-/// Parse `Folder=https://base;Other=https://base2` into pairs.
-pub fn parse_public_url_map(raw: &str) -> Vec<(String, String)> {
-    raw.split(';')
-        .filter_map(|entry| {
-            let (folder, base) = entry.split_once('=')?;
-            let folder = folder.trim();
-            let base = base.trim().trim_end_matches('/');
-            if folder.is_empty() || base.is_empty() {
-                return None;
-            }
-            Some((folder.to_string(), base.to_string()))
-        })
-        .collect()
-}
-
-/// Public raw base URL for `folder` from [`PUBLIC_URLS_ENV`] (falling back
-/// to the built-in `Lens Edu` mapping), or `None` when the folder is not
-/// published anywhere.
-pub fn public_base_url_for_folder(folder: &str) -> Option<String> {
-    let raw = std::env::var(PUBLIC_URLS_ENV)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_PUBLIC_URLS.to_string());
-    public_base_url_from(&raw, folder)
-}
-
-fn public_base_url_from(raw: &str, folder: &str) -> Option<String> {
-    parse_public_url_map(raw)
-        .into_iter()
-        .find(|(f, _)| f == folder)
-        .map(|(_, base)| base)
-}
-
-/// Public URL for an in-folder path (`/attachments/x.png`), percent-encoding
-/// the path segments the way a browser would.
-pub fn public_url(base: &str, in_folder_path: &str) -> String {
-    let encoded: Vec<String> = in_folder_path
-        .trim_start_matches('/')
-        .split('/')
-        .map(|seg| {
-            url::form_urlencoded::byte_serialize(seg.as_bytes())
-                .collect::<String>()
-                .replace('+', "%20")
-        })
-        .collect();
-    format!("{}/{}", base.trim_end_matches('/'), encoded.join("/"))
-}
-
 /// Execute the `import_attachment` tool.
 pub async fn execute(
     server: &Arc<Server>,
@@ -362,8 +308,7 @@ pub async fn execute_with_editor_url(
         })
         .unwrap_or_default();
 
-    let public_url =
-        public_base_url_for_folder(&req.folder).map(|base| public_url(&base, &in_folder_path));
+    let embed = format!("![[{}]]", in_folder_path.trim_start_matches('/'));
 
     let mut note_parts: Vec<String> = Vec::new();
     if let Some(from) = &deduplicated_from {
@@ -373,20 +318,14 @@ pub async fn execute_with_editor_url(
         ));
     } else if overwritten {
         note_parts.push(
-            "Replaced the bytes at an existing path; the public URL may keep serving the old image for up to 5 minutes (CDN cache)."
+            "Replaced the bytes at an existing path; the course site may keep showing the old image for up to 5 minutes (CDN cache)."
                 .to_string(),
         );
     } else if created {
         note_parts.push(
-            "public_url resolves once git-sync has committed the file (typically 10-30 s); do not poll it before embedding."
+            "validate_content reports the image missing until git-sync has committed it (typically 10-30 s)."
                 .to_string(),
         );
-    }
-    if public_url.is_none() {
-        note_parts.push(format!(
-            "No public URL is configured for folder '{}' ({}); the file is stored but only the editor can render it.",
-            req.folder, PUBLIC_URLS_ENV
-        ));
     }
     // The editor owns the size checks (shared/attachment-limits.json) and
     // reports the soft-limit warning in `warnings`; it is forwarded, not
@@ -414,7 +353,6 @@ pub async fn execute_with_editor_url(
                 &author,
                 client_id,
                 &full_path,
-                public_url.as_deref(),
                 overwritten,
             );
         }
@@ -422,7 +360,7 @@ pub async fn execute_with_editor_url(
 
     let out = json!({
         "path": full_path,
-        "public_url": public_url,
+        "embed": embed,
         "sha256": sha256,
         "bytes": bytes,
         "mimetype": mimetype,
@@ -444,7 +382,6 @@ static ACTIVITY_SEQ: AtomicU32 = AtomicU32::new(1);
 /// have no Y.Doc, so there is no `activity_v0` map to persist the event in
 /// and it is lost on relay restart; a folder-level activity log needs a
 /// schema change in `y_sweet_core::activity` plus editor support.
-#[allow(clippy::too_many_arguments)]
 fn record_activity(
     server: &Arc<Server>,
     uuid: &str,
@@ -452,7 +389,6 @@ fn record_activity(
     author: &str,
     client_id: u64,
     full_path: &str,
-    public_url: Option<&str>,
     overwritten: bool,
 ) {
     let ts = std::time::SystemTime::now()
@@ -466,10 +402,6 @@ fn record_activity(
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
     let seq = ACTIVITY_SEQ.fetch_add(1, Ordering::Relaxed) ^ nanos;
-    let new = match public_url {
-        Some(u) => format!("{} ({})", full_path, u),
-        None => full_path.to_string(),
-    };
     let event = ActivityEvent {
         id: ActivityEvent::event_id(ts, client_id, seq),
         ts,
@@ -482,7 +414,7 @@ fn record_activity(
         } else {
             String::new()
         },
-        new,
+        new: full_path.to_string(),
         old_truncated: false,
         new_truncated: false,
         ctx_before: String::new(),
@@ -664,37 +596,6 @@ mod tests {
         assert_eq!(exts, ours);
     }
 
-    // ---- public URL config ----
-
-    #[test]
-    fn public_url_map_parses_pairs_and_falls_back_to_the_staging_default() {
-        let raw = "Lens Edu=https://raw.example/edu/staging/; Lens = https://raw.example/lens/main ;junk;=x";
-        assert_eq!(
-            public_base_url_from(raw, "Lens Edu").as_deref(),
-            Some("https://raw.example/edu/staging")
-        );
-        assert_eq!(
-            public_base_url_from(raw, "Lens").as_deref(),
-            Some("https://raw.example/lens/main")
-        );
-        assert_eq!(public_base_url_from(raw, "Other"), None);
-        assert_eq!(
-            public_base_url_from(DEFAULT_PUBLIC_URLS, "Lens Edu").as_deref(),
-            Some("https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging")
-        );
-    }
-
-    #[test]
-    fn public_url_encodes_path_segments() {
-        assert_eq!(
-            public_url(
-                "https://raw.example/edu/staging/",
-                "/attachments/fig one.png"
-            ),
-            "https://raw.example/edu/staging/attachments/fig%20one.png"
-        );
-    }
-
     // ---- proxying ----
 
     /// Mock editor that records (auth, body) and replies with `reply`.
@@ -755,7 +656,7 @@ mod tests {
     // Prevents: the editor request going out without the caller's share
     // token, with a folder other than the session's, or losing arguments.
     #[tokio::test]
-    async fn forwards_token_folder_and_arguments_and_adds_public_url() {
+    async fn forwards_token_folder_and_arguments_and_adds_the_embed() {
         let server = build_blob_test_server_with_folder().await;
         let sid = setup_session_no_reads(&server);
         let (editor_url, mut rx) = mock_editor((200, created_reply())).await;
@@ -781,10 +682,7 @@ mod tests {
 
         let out: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(out["path"], "Lens Edu/attachments/fig-1a2b3c4d.png");
-        assert_eq!(
-            out["public_url"],
-            "https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/fig-1a2b3c4d.png"
-        );
+        assert_eq!(out["embed"], "![[attachments/fig-1a2b3c4d.png]]");
         assert_eq!(out["created"], true);
         assert_eq!(out["overwritten"], false);
         assert!(out["deduplicated_from"].is_null());

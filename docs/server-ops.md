@@ -118,8 +118,10 @@ for folder_id, files in d.items():
 
 Binary files live as blobs at `files/<relay-id>-<uuid>/<sha256>` with a
 `filemeta_v0` entry (`type: image`, `hash`, `mimetype`) in the folder doc;
-relay-git-sync commits them into the synced repo, and the platform renders
-them from the repo's raw URL (`![alt](https://raw.githubusercontent.com/…/attachments/<file>)`).
+relay-git-sync commits them into the synced repo. Documents embed them as
+`![[attachments/<file>|alt]]`; the platform renders that from lens-edu-staging's
+raw URL (content_processor/src/image-embeds.ts in lens-platform), so production
+content uses staging's files too: never delete a staging attachment.
 
 **Writers.** The article importer (PDF figures, image rehosting for HTML imports) and the MCP
 `import_attachment` tool all go through lens-editor, which uploads with the
@@ -153,13 +155,6 @@ the lookup because the path, not the bytes, is the intent.
 **Overwrite and the CDN.** New paths are public as soon as git-sync pushes
 (~10-30 s). raw.githubusercontent.com caches for `max-age=300`, so an
 overwritten file can keep serving the old bytes for up to 5 minutes.
-
-**Public URL.** `ATTACHMENT_PUBLIC_URLS` (`Folder=https://base;…`) maps a
-relay folder to its raw base URL for both the relay (MCP reply; the relay
-container reads it from `/root/auth.env`) and the editor (importer output;
-compose passes it from `.env`). Unset, `Lens Edu` maps to the staging repo.
-Production-promoted content therefore still references staging URLs; never
-delete a staging attachment that production content uses.
 
 **Logging.** Uploads are logged by both containers (`[attachments] …` in
 lens-editor, `import_attachment` spans in the relay) and appear on the

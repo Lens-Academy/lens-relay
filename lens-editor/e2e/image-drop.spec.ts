@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-const PUBLIC = 'https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging/attachments/c-acc-how-this-course-works-1a2b3c4d.png';
+const EMBED = '![[attachments/c-acc-how-this-course-works-1a2b3c4d.png]]';
 // 1x1 transparent PNG
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -32,10 +32,8 @@ test.describe('Dropping or pasting an image into a Lens Edu file', () => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.route('**/api/attachments/import', async (route) => {
       importBodies.push(route.request().postDataJSON());
-      await route.fulfill({ json: { path: '/attachments/c-acc-how-this-course-works-1a2b3c4d.png', public_url: PUBLIC } });
+      await route.fulfill({ json: { path: '/attachments/c-acc-how-this-course-works-1a2b3c4d.png' } });
     });
-    await page.route('https://raw.githubusercontent.com/**', (route) =>
-      route.fulfill({ body: Buffer.from(PNG_B64, 'base64'), contentType: 'image/png' }));
     await page.goto('/e2e/fixtures/image-drop.html');
     await expect(page.locator('.cm-line').first()).toHaveText('First line');
   });
@@ -44,33 +42,21 @@ test.describe('Dropping or pasting an image into a Lens Edu file', () => {
     expect(errors).toEqual([]);
   });
 
-  test('a dropped PNG becomes a public image link', async ({ page }) => {
+  test('a dropped PNG becomes an image embed', async ({ page }) => {
     await dropFile(page, 'shot.png', 'image/png');
-    await expect.poll(() => docText(page)).toContain(`![](${PUBLIC})`);
+    await expect.poll(() => docText(page)).toContain(EMBED);
     expect(await docText(page)).not.toContain('uploading-');
     expect(importBodies[0]).toMatchObject({ folder: 'Lens Edu', stem: 'c-acc-how-this-course-works', mimetype: 'image/png' });
     expect(importBodies[0].content_base64).toBe(PNG_B64);
-    await expect(page.locator('img.cm-image-preview')).toBeVisible();
-  });
-
-  test('a just-hosted image previews once the public URL serves it', async ({ page }) => {
-    let misses = 1;
-    await page.unroute('https://raw.githubusercontent.com/**');
-    await page.route('https://raw.githubusercontent.com/**', (route) => misses-- > 0
-      ? route.fulfill({ status: 404, body: '404: Not Found' })
-      : route.fulfill({ body: Buffer.from(PNG_B64, 'base64'), contentType: 'image/png' }));
-    page.removeAllListeners('console');
-    await dropFile(page, 'shot.png', 'image/png');
-    await expect(page.locator('img.cm-image-preview')).toBeVisible({ timeout: 10_000 });
   });
 
   test('a dropped screenshot without a MIME type is uploaded too', async ({ page }) => {
     await dropFile(page, 'Screenshot 2026-12-02 at 17.58.00.png', '');
-    await expect.poll(() => docText(page)).toContain(`![](${PUBLIC})`);
+    await expect.poll(() => docText(page)).toContain(EMBED);
     expect(importBodies[0]).not.toHaveProperty('mimetype');
   });
 
-  test('a pasted image becomes a public image link', async ({ page }) => {
+  test('a pasted image becomes an image embed', async ({ page }) => {
     await page.evaluate((b64) => {
       const view = (window as unknown as { __view: import('@codemirror/view').EditorView }).__view;
       view.focus();
@@ -80,7 +66,7 @@ test.describe('Dropping or pasting an image into a Lens Edu file', () => {
       dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }));
       view.contentDOM.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     }, PNG_B64);
-    await expect.poll(() => docText(page)).toBe(`First line\n\nLast line![](${PUBLIC})\n`);
+    await expect.poll(() => docText(page)).toBe(`First line\n\nLast line${EMBED}\n`);
   });
 
   test('a failed upload says why in the file', async ({ page }) => {

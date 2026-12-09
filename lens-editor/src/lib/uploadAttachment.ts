@@ -76,14 +76,13 @@ export function stemFromDocPath(filePath: string): string {
 /**
  * Host an image through the server's `/api/attachments/import` (the route
  * behind the relay MCP import_attachment): it sniffs the bytes, dedups, names
- * the file `/attachments/<stem>-<hash>.<ext>` and returns the public URL the
- * course site loads, or null when the folder is not published.
+ * the file `/attachments/<stem>-<hash>.<ext>`.
  */
 export async function importAttachment({
   folderName,
   currentFilePath,
   file,
-}: { folderName: string; currentFilePath: string; file: File }): Promise<{ path: string; publicUrl: string | null }> {
+}: { folderName: string; currentFilePath: string; file: File }): Promise<{ path: string }> {
   if (file.size > limits.max_bytes) {
     throw new Error(`The image is over ${limits.max_bytes / (1024 * 1024)} MiB; downscale it`);
   }
@@ -103,11 +102,11 @@ export async function importAttachment({
       ...(file.type ? { mimetype: file.type } : {}),
     }),
   });
-  const body = await res.json().catch(() => ({})) as { path?: string; public_url?: string | null; error?: string };
+  const body = await res.json().catch(() => ({})) as { path?: string; error?: string };
   if (!res.ok || !body.path) {
     throw new Error(body.error ?? `Image upload failed: ${res.status}`);
   }
-  return { path: body.path, publicUrl: body.public_url ?? null };
+  return { path: body.path };
 }
 
 export interface UploadAttachmentOptions {

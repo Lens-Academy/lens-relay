@@ -5,29 +5,23 @@
  * expire (the blind eval docked every figure-bearing arXiv item for leaving
  * them external), and the library should be self-contained. This walks the
  * Markdown's `![alt](https://…)` images, downloads them (any host unless
- * `hostPattern` narrows it; images already on the folder's public attachment
- * URL are left alone), uploads them through the same attachment endpoint the
- * PDF path uses, and rewrites the embed's destination to the attachment's
- * public raw URL (the platform renders only absolute image URLs). Any failure
- * keeps the original external URL — hosting is an upgrade, never a gate —
- * and is reported through `onResult`.
+ * `hostPattern` narrows it), uploads them through the same attachment endpoint
+ * the PDF path uses, and rewrites each as the attachment's embed,
+ * `![[attachments/<name>|alt]]`. Any failure keeps the original external URL
+ * — hosting is an upgrade, never a gate — and is reported through `onResult`.
  *
- * Type detection, naming and the public URL come from `../attachments/`, the
- * same helpers the MCP import_attachment route uses.
+ * Type detection comes from `../attachments/`, as for the MCP
+ * import_attachment route.
  */
 
 import { createHash } from "node:crypto";
 import { RelayAttachmentConflictError } from "../add-video/relay-docs";
-import { attachmentPublicUrl, publicBaseUrlForFolder } from "../attachments/public-url";
 import { sniffImage } from "../attachments/image-types";
 
 // URL may contain one level of balanced parentheses (Wikipedia "File:(x).png",
 // signed CDN URLs) — a bare [^)]+ would truncate at the first ")" and leave a
 // stray paren in the body.
 const IMG_MD_RE = /!\[[^\]]*\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g;
-
-/** Folder the importer writes to when the caller does not say. */
-const DEFAULT_FOLDER = "Lens Edu";
 
 /**
  * Upload with the importer's content-hash naming. Names carry the first 8 hex
@@ -60,9 +54,6 @@ export async function uploadWithHashSuffix(
 export interface HostImagesOptions {
   /** Only rehost images on these hosts (match on hostname). Default: any host. */
   hostPattern?: RegExp;
-  /** Top-level relay folder the attachments land in (default "Lens Edu");
-   *  decides the public URL. */
-  folder?: string;
   /** Download an image; must give up past `maxBytes` (oversized files are
    *  never read whole) and when `signal` aborts. */
   fetchImage: (
@@ -83,8 +74,7 @@ export interface HostImagesOptions {
   concurrency?: number;
   /** Ends the image phase: unfinished images stay external. */
   signal?: AbortSignal;
-  publicUrl?: (inFolderPath: string) => string;
-  /** url -> hosted URL, shared between calls (the rendered and unrendered
+  /** url -> hosted path, shared between calls (the rendered and unrendered
    *  candidates of one import) so an image is downloaded and uploaded once. */
   cache?: Map<string, string>;
   /** What happened: images hosted, and each image left external with why. */
@@ -118,8 +108,6 @@ export async function hostRemoteImages(
   const maxBytes = opts.maxBytesPerImage ?? DEFAULT_MAX_BYTES_PER_IMAGE;
   const budget = opts.budget ?? newImageBudget();
   const concurrency = Math.max(1, opts.concurrency ?? 4);
-  const folder = opts.folder ?? DEFAULT_FOLDER;
-  const ownBase = publicBaseUrlForFolder(folder);
   const kept: HostImagesResult["kept"] = [];
 
   // Unique matching URLs, in order of first appearance.
@@ -127,7 +115,6 @@ export async function hostRemoteImages(
   for (const m of body.matchAll(IMG_MD_RE)) {
     const url = m[1];
     if (urls.includes(url)) continue;
-    if (ownBase && url.startsWith(`${ownBase}/`)) continue; // already ours
     try {
       const host = new URL(url).hostname;
       if (!opts.hostPattern || opts.hostPattern.test(host)) urls.push(url);
@@ -165,8 +152,8 @@ export async function hostRemoteImages(
   let out = body;
   let hosted = 0;
   for (const url of urls) {
-    let publicUrl = opts.cache?.get(url);
-    if (!publicUrl) {
+    let inFolderPath = opts.cache?.get(url);
+    if (!inFolderPath) {
       fillWindow();
       const download = downloads.get(url);
       if (!download) {
@@ -194,7 +181,7 @@ export async function hostRemoteImages(
         // Numbered by what this article has already hosted, so the second
         // candidate continues the first one's numbering.
         const n = budget.usedImages;
-        const inFolderPath = await uploadWithHashSuffix(
+        inFolderPath = await uploadWithHashSuffix(
           (h) => `/attachments/${slugBase}-img${n + 1}-${h}.${image.ext}`,
           Buffer.from(bytes),
           image.mime,
@@ -202,13 +189,7 @@ export async function hostRemoteImages(
         );
         budget.usedImages += 1;
         budget.usedBytes += bytes.byteLength;
-        publicUrl = opts.publicUrl?.(inFolderPath) ?? attachmentPublicUrl(folder, inFolderPath) ?? undefined;
-        if (!publicUrl) {
-          console.warn(`[add-article] no public URL for folder; keeping external: ${url}`);
-          kept.push({ url, reason: `folder ${folder} has no public attachment URL` });
-          continue;
-        }
-        opts.cache?.set(url, publicUrl);
+        opts.cache?.set(url, inFolderPath);
       } catch (err) {
         downloads.delete(url);
         const reason = opts.signal?.aborted
@@ -220,10 +201,11 @@ export async function hostRemoteImages(
       }
     }
     hosted += 1;
-    // Preserve each image's alt text while replacing its destination.
+    // Each image keeps its alt text.
+    const embedPath = inFolderPath.slice(1);
     out = out.replace(
-      new RegExp(`(!\\[[^\\]]*\\]\\()${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\))`, "g"),
-      `$1${publicUrl}$2`,
+      new RegExp(`!\\[([^\\]]*)\\]\\(${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`, "g"),
+      (_image, alt: string) => `![[${embedPath}${alt ? `|${alt}` : ""}]]`,
     );
   }
   if (kept.length > 0) {
