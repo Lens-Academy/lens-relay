@@ -519,6 +519,34 @@ exec '${realGit}' "$@"
     await expect(showFile(fixture, `origin/${result.branch}`, 'Dir/Path With Spaces.md')).resolves.toBe('space staging');
   });
 
+  it('promotes the changed images a selected file embeds', async () => {
+    const fixture = await createFixture();
+    await runGit(fixture.seedDir, ['switch', 'main']);
+    await writeBinaryFile(fixture.seedDir, 'attachments/same.png', Buffer.from([1]));
+    await runGit(fixture.seedDir, ['add', '.']);
+    await runGit(fixture.seedDir, ['commit', '-m', 'production image']);
+    await runGit(fixture.seedDir, ['push', 'origin', 'main']);
+    await runGit(fixture.seedDir, ['switch', 'staging']);
+    await runGit(fixture.seedDir, ['merge', '--no-edit', 'main']);
+    await writeFile(
+      fixture.seedDir,
+      'articles/Art.md',
+      'Text\n![[attachments/fig one.png|A figure]]\n![[same.png]]\n`![[attachments/code.png]]`\n',
+    );
+    await writeBinaryFile(fixture.seedDir, 'attachments/fig one.png', Buffer.from([2]));
+    await writeBinaryFile(fixture.seedDir, 'attachments/code.png', Buffer.from([3]));
+    await writeBinaryFile(fixture.seedDir, 'attachments/other.png', Buffer.from([4]));
+    await runGit(fixture.seedDir, ['add', '.']);
+    await runGit(fixture.seedDir, ['commit', '-m', 'article with images']);
+    await runGit(fixture.seedDir, ['push', 'origin', 'staging']);
+    const service = createGitPromotionService(fixture.config);
+
+    const result = await service.createPromotionBranch({ paths: ['articles/Art.md'] });
+
+    await runGit(fixture.inspectDir, ['fetch', 'origin', 'main']);
+    await expect(branchDiffNames(fixture, result.branch)).resolves.toEqual(['articles/Art.md', 'attachments/fig one.png']);
+  });
+
   it('throws nothing_to_promote when the latest branches no longer differ for the selected file', async () => {
     const fixture = await createFixture();
     const service = createGitPromotionService(fixture.config);
