@@ -1566,7 +1566,8 @@ pub fn upsert_pending_update(
 }
 
 /// `upsert_pending_update`; with `background`, a new entry is a background
-/// one (see `PendingEntry::background`), and an existing one keeps its kind.
+/// one (see `PendingEntry::background`). Without, an existing background
+/// entry stops being one: the doc changed itself.
 fn upsert_pending(
     pending: &DashMap<String, PendingEntry>,
     doc_id: &str,
@@ -3155,6 +3156,21 @@ mod tests {
 
         assert!(indexer.pending.contains_key("doc-race"));
         assert!(indexer.pending.get("doc-race").unwrap().generation > scanned_generation);
+    }
+
+    // Prevents: a page that a folder change re-queued, then edited (the
+    // page an image was dropped into), still waiting behind the folder.
+    #[tokio::test]
+    async fn an_edit_moves_a_requeued_doc_to_the_front() {
+        let (indexer, _rx) = LinkIndexer::new();
+        let background = |id: &str| indexer.pending.get(id).unwrap().background;
+        indexer.queue("doc-page", None, true);
+        assert!(background("doc-page"));
+        indexer.queue_document_update_with_lease("doc-page", None);
+        assert!(!background("doc-page"));
+        // A later folder change leaves it in front.
+        indexer.queue("doc-page", None, true);
+        assert!(!background("doc-page"));
     }
 
     #[tokio::test]
@@ -6679,8 +6695,8 @@ mod tests {
         let pic_uuid = "c0000002-0000-4000-8000-000000000000";
         let other_uuid = |i: usize| format!("a0000002-0000-4000-8000-{:012}", i + 1);
 
-        fn put(doc: &DocWithSyncKv, path: &str, id: &str, kind: &str) {
-            let awareness = doc.awareness();
+        type Awareness = Arc<RwLock<crate::sync::awareness::Awareness>>;
+        fn put(awareness: &Awareness, path: &str, id: &str, kind: &str) {
             let guard = awareness.write().unwrap();
             let mut txn = guard.doc.transact_mut();
             let filemeta = txn.get_or_insert_map("filemeta_v0");
@@ -6703,12 +6719,18 @@ mod tests {
         let folder = DocWithSyncKv::new(&folder_id, None, || {}, None)
             .await
             .unwrap();
-        set_folder_name(&folder.awareness().read().unwrap().doc, "Lens Edu");
-        put(&folder, "/scratch/page.md", page_uuid, "markdown");
+        let folder_awareness = folder.awareness();
+        set_folder_name(&folder_awareness.read().unwrap().doc, "Lens Edu");
+        put(&folder_awareness, "/scratch/page.md", page_uuid, "markdown");
         let docs: Arc<DashMap<String, DocWithSyncKv>> = Arc::new(DashMap::new());
         for i in 0..OTHERS {
             let uuid = other_uuid(i);
-            put(&folder, &format!("/Lenses/L{i}.md"), &uuid, "markdown");
+            put(
+                &folder_awareness,
+                &format!("/Lenses/L{i}.md"),
+                &uuid,
+                "markdown",
+            );
             let doc_id = format!("{relay_id}-{uuid}");
             docs.insert(doc_id.clone(), content(&doc_id, "No links.").await);
         }
@@ -6728,12 +6750,7 @@ mod tests {
         };
 
         // The image lands in the folder: the worker re-queues every loaded doc.
-        put(
-            docs.get(&folder_id).unwrap().value(),
-            "/attachments/pic.png",
-            pic_uuid,
-            "image",
-        );
+        put(&folder_awareness, "/attachments/pic.png", pic_uuid, "image");
         indexer.queue_document_update_with_lease(&folder_id, None);
         // Their debounce over, the worker is part-way through them.
         tokio::time::sleep(DEBOUNCE_DURATION + Duration::from_millis(500)).await;
