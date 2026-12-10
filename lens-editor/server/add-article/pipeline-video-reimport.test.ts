@@ -8,7 +8,7 @@ const relayMocks = vi.hoisted(() => ({
   createRelayAttachment: vi.fn(),
   checkRelayVideoIds: vi.fn(),
   readRelayDocAtPath: vi.fn(),
-  updateRelayDoc: vi.fn(),
+  editRelayDocText: vi.fn(),
   relayTranscriptFolder: () => "Lens Edu/video_transcripts",
   editorOpenUrl: (p: string) => `https://editor.lensacademy.org/open/${encodeURI(p)}`,
 }));
@@ -170,20 +170,28 @@ describe("processArticle video stubs", () => {
 
 // Prevents: a video licensed to course participants only staying public
 // because the import that asked for it to be private found it in the library
-// already, or wrote it without the flag.
+// already, failed half way, or wrote it without the flag.
 describe("processArticle private videos", () => {
   const transcript =
     '---\ntitle: "Chess clip"\nurl: "https://www.youtube.com/watch?v=oH-txHzE4jA"\n---\n\nTranscript.\n';
+  const existing = { "oH-txHzE4jA": "/video_transcripts/Chess.md" };
+  // The file as the in-place edit leaves it.
+  let file: string;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    file = transcript;
     videoMocks.fetchYouTubeTranscript.mockResolvedValue({ title: "Chess clip" });
     videoMocks.fetchYouTubeVideoMeta.mockResolvedValue({ title: "Chess clip", channel: "Chess Channel" });
     videoMocks.importVideo.mockResolvedValue({ mdPath: "x" });
     relayMocks.checkRelayDocsExist.mockResolvedValue({});
     relayMocks.createRelayDoc.mockResolvedValue(undefined);
-    relayMocks.updateRelayDoc.mockResolvedValue(undefined);
-    relayMocks.readRelayDocAtPath.mockResolvedValue(transcript);
+    relayMocks.readRelayDocAtPath.mockImplementation(async () => file);
+    relayMocks.editRelayDocText.mockImplementation(async (_path: string, change: (t: string) => string) => {
+      const before = file;
+      file = change(file);
+      return file !== before;
+    });
   });
 
   it("asks importVideo for a private transcript", async () => {
@@ -198,41 +206,56 @@ describe("processArticle private videos", () => {
     expect(relayMocks.createRelayDoc.mock.calls[0][1]).toContain("\nprivate: true\n");
   });
 
-  it("marks an already-imported video private and still skips it", async () => {
-    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": "/video_transcripts/Chess.md" });
+  it("marks an already-imported video private in place and still skips it", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue(existing);
 
     const err = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
     expect(err).toBeInstanceOf(DuplicateDocumentError);
-    expect(err.message).toMatch(/now marked private/);
-    expect(relayMocks.updateRelayDoc).toHaveBeenCalledWith(
-      "Lens Edu/video_transcripts/Chess.md",
-      transcript,
-      transcript.replace('jA"\n', 'jA"\nprivate: true\n'),
-      undefined,
-    );
+    expect(err.message).toMatch(/Chess\.md\. It is now marked private\.$/);
+    expect(relayMocks.editRelayDocText.mock.calls[0][0]).toBe("Lens Edu/video_transcripts/Chess.md");
+    expect(file).toBe(transcript.replace('jA"\n', 'jA"\nprivate: true\n'));
     expect(videoMocks.importVideo).not.toHaveBeenCalled();
   });
 
-  it("leaves a private duplicate alone, and fails when it cannot read one to mark it", async () => {
-    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": "/video_transcripts/Chess.md" });
-    relayMocks.readRelayDocAtPath.mockResolvedValue(transcript.replace("---\n\n", "private: true\n---\n\n"));
+  it("says nothing of marking a private duplicate, and stops when it cannot mark one", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue(existing);
+    file = transcript.replace("---\n\n", "private: true\n---\n\n");
     const skipped = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
     expect(skipped).toBeInstanceOf(DuplicateDocumentError);
-    expect(relayMocks.updateRelayDoc).not.toHaveBeenCalled();
+    expect(skipped.message).not.toMatch(/marked private/);
 
-    relayMocks.readRelayDocAtPath.mockRejectedValue(new Error("relay down"));
+    relayMocks.editRelayDocText.mockRejectedValue(new Error("relay down"));
     const failed = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
     expect(failed).not.toBeInstanceOf(DuplicateDocumentError);
-    expect(failed.message).toMatch(/not marked private/);
+    expect(failed.message).toMatch(/could not be marked private, so nothing was imported.*relay down/);
   });
 
   it("marks a video private whose stub is already there, when only a stub was asked for", async () => {
-    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": "/video_transcripts/Chess.md" });
-    const stub = '---\ntitle: "Chess clip"\nurl: "u"\ntags:\n  - "video-stub"\n---\n\n%%\nA note.\n%%\n';
-    relayMocks.readRelayDocAtPath.mockResolvedValue(stub);
+    relayMocks.checkRelayVideoIds.mockResolvedValue(existing);
+    file = '---\ntitle: "Chess clip"\nurl: "u"\ntags:\n  - "video-stub"\n---\n\n%%\nA note.\n%%\n';
 
     const err = await processArticle(job(false, "stub", true)).catch((e) => e);
     expect(err.message).toMatch(/video stub already exists.*now marked private/);
-    expect(relayMocks.updateRelayDoc.mock.calls[0][2]).toContain('url: "u"\nprivate: true\n');
+    expect(file).toContain('  - "video-stub"\nprivate: true\n---');
+  });
+
+  // Filling a stub in, or re-importing, can fail after minutes of work: the
+  // file is marked first, so it is private whether or not they finish.
+  it.each([
+    ["a stub fill", '---\ntitle: "Chess clip"\nurl: "u"\ntags:\n  - "video-stub"\n---\n', false],
+    ["a re-import", transcript, true],
+  ])("marks the file before %s, which then fails", async (_what, start, replaceExisting) => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue(existing);
+    file = start;
+    videoMocks.importVideo.mockRejectedValue(new Error("YouTube said no"));
+
+    await expect(processArticle(job(replaceExisting, "article-and-lens", true))).rejects.toThrow("YouTube said no");
+    expect(file).toContain("\nprivate: true\n");
+  });
+
+  it("refuses a private import when the library cannot be checked", async () => {
+    relayMocks.checkRelayVideoIds.mockRejectedValue(new Error("relay down"));
+    await expect(processArticle(job(false, "article-and-lens", true))).rejects.toThrow(/nothing was imported/);
+    expect(videoMocks.importVideo).not.toHaveBeenCalled();
   });
 });

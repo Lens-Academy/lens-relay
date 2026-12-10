@@ -102,6 +102,12 @@ async fn link_back(
         Some(Value::String(path)) => path,
         Some(_) => return Err("link_from must be a string".to_string()),
     };
+    // Checked before the page is read: the editor refuses the pair anyway.
+    if arguments.get("private") == Some(&Value::Bool(true)) {
+        return Err(
+            "private can't be combined with link_from: import the video on its own".to_string(),
+        );
+    }
     let doc_info = server
         .doc_resolver()
         .resolve_path(path)
@@ -765,6 +771,30 @@ mod tests {
         )
         .await
         .expect_err("link_from must be refused before contacting the editor")
+    }
+
+    // Prevents: a private import queued with a link-back the editor refuses,
+    // after the page was read for nothing
+    #[tokio::test]
+    async fn private_refuses_link_from_before_reading_the_page() {
+        let server = build_test_server(&[]).await;
+        let sid = lens_session(&server);
+        let arguments = json!({
+            "urls": ["https://www.youtube.com/watch?v=abc123def45"],
+            "import_mode": "article",
+            "private": true,
+            "link_from": "Lens/Nothing.md"
+        });
+        let err = execute_for_session(
+            &server,
+            &sid,
+            &access_with_token("tok"),
+            &arguments,
+            "http://127.0.0.1:1",
+        )
+        .await
+        .expect_err("private with link_from must be refused");
+        assert!(err.contains("private can't be combined with link_from"), "{err}");
     }
 
     // Prevents: a swap in a lens, which breaks a working link for learners

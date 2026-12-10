@@ -269,6 +269,19 @@ export async function importVideo(
         discussionBlocks: parsed.discussionBlocks || ARTICLE_DISCUSSION_PROMPT,
         tags: parsed.extraTags.length ? parsed.extraTags : undefined,
       };
+    } else {
+      // A file already at this path (the video-id lookup missed it, or
+      // another upload has the same title) is written over: if it is private,
+      // what replaces it is too.
+      let there: string | null;
+      try {
+        there = await readRelayDocAtPath(mdPath, signal);
+      } catch (readErr) {
+        throw new Error(
+          `Could not check whether ${mdPath} is already there, so nothing was written. Try again. (${readErr})`,
+        );
+      }
+      if (there && isPrivateVideoMarkdown(there)) isPrivate = true;
     }
     // A video without captions still gets its document and lens: those are
     // what let it be referenced from course content, and neither depends on

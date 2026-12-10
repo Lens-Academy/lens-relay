@@ -500,6 +500,18 @@ describe("DELETE /api/add-article/:id and POST /:id/retry", () => {
     });
   });
 
+  // Prevents: Retry of a private import joining a public one started since,
+  // which writes the transcript without the flag.
+  it("won't retry a private video into a public import that is running", async () => {
+    const url = "https://www.youtube.com/watch?v=Nl7-bRFSZBs";
+    mockQueue.get.mockReturnValueOnce({ id: "job1", url, status: "failed", importMode: "article", private: true });
+    mockQueue.findActive.mockReturnValueOnce({ id: "open", url, status: "processing" });
+    const res = await app.request("/api/add-article/job1/retry", { method: "POST", headers: auth });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ id: "open", error: expect.stringMatching(/not as private/) });
+    expect(mockQueue.add).not.toHaveBeenCalled();
+  });
+
   it("refuses to retry a job that is not failed", async () => {
     mockQueue.get.mockReturnValueOnce({
       id: "job1",

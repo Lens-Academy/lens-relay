@@ -283,9 +283,6 @@ describe('importVideo', () => {
     expect(JSON.parse(json).map((w: { text: string }) => w.text)).toEqual(['hello', 'world']);
   });
 
-  // Prevents a regression to the old "Transcript processing failed" doc, which
-  // both destroyed a usable transcript and (when it carried a watch?v= url)
-  // tripped the relay's video-id dedup scan, blocking every resubmission.
   // Prevents: a video licensed to course participants only losing its flag
   // when the cleanup rewrites the transcript.
   it('writes a private video private, and keeps it so through the cleanup', async () => {
@@ -301,6 +298,20 @@ describe('importVideo', () => {
     expect(cleaned).toContain('Hello world.');
   });
 
+  // Prevents: a plain import that missed the existing file (its video-id
+  // lookup failed, or another upload has the same title) writing over a
+  // private one without the flag.
+  it('keeps a private file private when a fresh import writes over it', async () => {
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue('---\ntitle: "Old"\nprivate: true\n---\n\nOld.\n');
+
+    await importVideo('test-job', makePayload(), new Date().toISOString(), { createLens: false });
+
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1]).toContain('\nprivate: true\n');
+  });
+
+  // Prevents a regression to the old "Transcript processing failed" doc, which
+  // both destroyed a usable transcript and (when it carried a watch?v= url)
+  // tripped the relay's video-id dedup scan, blocking every resubmission.
   it('never replaces the transcript with a failure doc', async () => {
     mockClaude.runClaude.mockRejectedValue(new Error('claude exploded'));
 

@@ -38,6 +38,10 @@ const MAX_LINKS_PER_CHECK = 300;
 const MAX_CANCEL_IDS = 200;
 /** How long a page's doc id is trusted: the offer polls, and a rename is rare. */
 const PAGE_ID_TTL_MS = 30_000;
+// A private import does not join a running public one: that job would write
+// the transcript without the flag.
+const PUBLIC_IMPORT_RUNNING =
+  "This video is already being imported, not as private. Import it again with the private option once that job has finished: the video is then marked private.";
 
 function validateUrl(raw: string): string | null {
   let parsed: URL;
@@ -372,14 +376,7 @@ export function createAddArticleRoutes(
         link ? (job) => link.urls.every((spelling) => sameSourceAsJob(spelling, job)) : undefined,
       );
       if (active && isPrivate && !active.private) {
-        // Its job would write the transcript without the flag.
-        results.push({
-          url: shownUrl,
-          status: "invalid",
-          id: active.id,
-          error:
-            "This video is already being imported, not as private. Import it again with the private option once that job has finished: the video is then marked private.",
-        });
+        results.push({ url: shownUrl, status: "invalid", id: active.id, error: PUBLIC_IMPORT_RUNNING });
         continue;
       }
       if (active) {
@@ -514,6 +511,9 @@ export function createAddArticleRoutes(
         ? (other) => waiting.every((link) => link.urls.every((spelling) => sameSourceAsJob(spelling, other)))
         : undefined,
     );
+    if (active && job.private && !active.private) {
+      return c.json({ error: PUBLIC_IMPORT_RUNNING, id: active.id }, 409);
+    }
     if (active) {
       for (const link of waiting) queue.attachLinkBack(active.id, link);
       return c.json({ error: "URL is already queued", id: active.id }, 409);
@@ -523,7 +523,7 @@ export function createAddArticleRoutes(
     const startedBy = waiting.some((link) => link.doc_id === job.started_by) ? job.started_by : undefined;
     const retried = queue.add(job.url, job.importMode, job.id, {
       replaceExisting: job.replaceExisting,
-      ...(job.private ? { private: true } : {}),
+      private: job.private,
       ...(waiting.length > 0 ? { linkBack: waiting } : {}),
       ...(startedBy ? { startedBy } : {}),
     });

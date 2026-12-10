@@ -250,8 +250,9 @@ See the attachments section of `docs/server-ops.md`.
 **Private videos** (`lens-editor/server/add-video/export.ts`, `add-article/routes.ts`, MCP `import_source`
 `private`): the Add Source page's "Private video" box and `import_source` `private: true` write `private: true`
 into a video's `Lens Edu/video_transcripts/` file (YouTube only; article URLs and link-backs are refused with
-it). A video already in the library is marked private and skipped; a re-import or a stub fill never takes the
-flag off. The Lens platform reads the flag and shows the video and its transcript only to members of a cohort
+it). A private import marks a file already in the library before anything else, in place
+(`editRelayDocText`), so the file is private even when the import is skipped or fails; nothing (a re-import, a
+stub fill, a fresh import over a file at the same path) takes the flag off. The Lens platform reads the flag and shows the video and its transcript only to members of a cohort
 whose course uses it. The file, `url:` included, is still mirrored to the public lens-edu GitHub repos by
 relay-git-sync.
 

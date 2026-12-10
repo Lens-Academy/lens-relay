@@ -73,6 +73,7 @@ describe("private videos", () => {
     ["private: true", true],
     ["private: yes", true],
     ['private: "true"', true],
+    ["private:", true],
     ["private: false", false],
     ["", false],
   ])("reads %j as private=%s, like the platform", (line, expected) => {
@@ -82,21 +83,28 @@ describe("private videos", () => {
   it("counts a private: line in a frontmatter that does not parse as private", () => {
     expect(isPrivateVideoMarkdown("---\ntitle: [unclosed\nprivate: false\n---\n")).toBe(true);
     expect(isPrivateVideoMarkdown("No frontmatter. private: true\n")).toBe(false);
+    expect(isPrivateVideoMarkdown("Text\n\n---\nprivate: [x\n---\n")).toBe(false);
+    expect(isPrivateVideoMarkdown("\uFEFF---\ntitle: x\nprivate: true\n---\n")).toBe(true);
   });
 
-  it("adds the flag after url:, keeping everything else byte for byte", () => {
+  it("adds the flag last in the frontmatter, keeping everything else byte for byte", () => {
     const md = '---\ntitle: "Lecture"\nurl: "u"\ntags:\n  - "a"\n---\n\n%%\nnote\n%%\n\nprivate: false in the body\n';
     expect(withPrivateFlag(md)).toBe(
-      '---\ntitle: "Lecture"\nurl: "u"\nprivate: true\ntags:\n  - "a"\n---\n\n%%\nnote\n%%\n\nprivate: false in the body\n',
+      '---\ntitle: "Lecture"\nurl: "u"\ntags:\n  - "a"\nprivate: true\n---\n\n%%\nnote\n%%\n\nprivate: false in the body\n',
     );
   });
 
-  it("turns private: false into true, appends without url:, and leaves a private file alone", () => {
+  // Prevents: a hand-edited file whose flag only looked added (a url wrapped
+  // onto its next line lost; a later or quoted `private: false` still winning).
+  it("replaces every private key, keeps a wrapped url, and leaves a private file alone", () => {
     expect(withPrivateFlag("---\ntitle: x\nprivate: false\n---\nBody\n")).toBe("---\ntitle: x\nprivate: true\n---\nBody\n");
-    expect(withPrivateFlag("---\ntitle: x\n---\nBody\n")).toBe("---\ntitle: x\nprivate: true\n---\nBody\n");
+    expect(withPrivateFlag("---\nprivate: true\nprivate: false\n---\nBody\n")).toBe("---\nprivate: true\n---\nBody\n");
+    expect(withPrivateFlag('---\n"private": false\n---\nBody\n')).toBe("---\nprivate: true\n---\nBody\n");
+    expect(withPrivateFlag('---\nurl:\n  "https://y/v"\n---\n')).toBe('---\nurl:\n  "https://y/v"\nprivate: true\n---\n');
+    expect(withPrivateFlag("\uFEFF---\r\ntitle: x\r\n---\r\nBody\r\n")).toBe("---\ntitle: x\nprivate: true\n---\nBody\r\n");
     const already = "---\ntitle: x\nprivate: yes\n---\nBody\n";
     expect(withPrivateFlag(already)).toBe(already);
-    expect(isPrivateVideoMarkdown(withPrivateFlag("Body only.\n"))).toBe(true);
+    expect(withPrivateFlag("Body only.\n")).toBe("---\nprivate: true\n---\n\nBody only.\n");
   });
 });
 

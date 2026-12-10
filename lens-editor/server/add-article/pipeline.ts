@@ -47,7 +47,7 @@ import {
   readRelayDocAtPath,
   relayTranscriptFolder,
   editorOpenUrl,
-  updateRelayDoc,
+  editRelayDocText,
 } from "../add-video/relay-docs";
 import type { VideoInput } from "../add-video/video-url";
 import {
@@ -57,7 +57,6 @@ import {
 import {
   generateFilenameBase as generateVideoFilenameBase,
   generateVideoStubMarkdown,
-  isPrivateVideoMarkdown,
   withPrivateFlag,
 } from "../add-video/export";
 import { importVideo } from "../add-video/pipeline";
@@ -210,8 +209,15 @@ async function processYouTubeVideo(
   // A video stub is not a duplicate for a full import: the transcript is
   // filled in under its notes.
   let stubPath: string | undefined;
-  let content: string | null = null;
+  // Said when a duplicate is skipped: the import still marked it private.
+  let marked = "";
   if (existingPath) {
+    // A private import marks the file before anything else, so one that is
+    // skipped, or fails later, still leaves the video private.
+    if (job.private && (await markVideoPrivate(topFolder + existingPath, signal))) {
+      marked = ". It is now marked private.";
+    }
+    let content: string | null = null;
     try {
       content = await readRelayDocAtPath(topFolder + existingPath, signal);
     } catch (err) {
@@ -222,12 +228,9 @@ async function processYouTubeVideo(
     if (content !== null && isStub(content, VIDEO_STUB)) {
       job.relay_url = editorOpenUrl(topFolder + existingPath);
       if (behavior.stubOnly) {
-        await skipDuplicateVideo(
-          job,
-          `A video stub already exists for this video: ${topFolder}${existingPath}`,
+        throw new DuplicateDocumentError(
+          `A video stub already exists for this video: ${topFolder}${existingPath}${marked}`,
           topFolder + existingPath,
-          content,
-          signal,
         );
       }
       stubPath = topFolder + existingPath;
@@ -235,19 +238,17 @@ async function processYouTubeVideo(
   }
   if (existingPath && !stubPath && !job.replaceExisting) {
     job.relay_url = editorOpenUrl(topFolder + existingPath);
-    await skipDuplicateVideo(
-      job,
-      `This video was already imported: ${topFolder}${existingPath}`,
+    throw new DuplicateDocumentError(
+      `This video was already imported: ${topFolder}${existingPath}${marked}`,
       topFolder + existingPath,
-      content,
-      signal,
     );
   }
   // A re-import must know which document it replaces: guessing the path from
-  // the title could write a second transcript for the same video.
-  if (job.replaceExisting && lookupFailed) {
+  // the title could write a second transcript for the same video. A private
+  // import must find it to mark it private.
+  if ((job.replaceExisting || job.private) && lookupFailed) {
     throw new Error(
-      "Could not look up the existing transcript for this video, so nothing was re-imported. Try again.",
+      `Could not look up the existing transcript for this video, so nothing was ${job.replaceExisting ? "re-imported" : "imported"}. Try again.`,
     );
   }
   const replaceExisting = job.replaceExisting && existingPath && !stubPath
@@ -308,28 +309,22 @@ async function processYouTubeVideo(
 }
 
 /**
- * Skip a video that is already in the library (DuplicateDocumentError). A job
- * asking for it to be private marks the existing file private first, so the
- * video is never left public by an import that asked for it not to be.
+ * Mark a video's file private where it stands: only its frontmatter changes
+ * (editRelayDocText), so its notes keep their authors. Returns whether the
+ * file changed. Throws when it cannot be marked, so a private import never
+ * goes on with the video public.
  */
-async function skipDuplicateVideo(
-  job: ArticleJob,
-  message: string,
-  docPath: string,
-  content: string | null,
-  signal?: AbortSignal,
-): Promise<never> {
-  if (!job.private || (content !== null && isPrivateVideoMarkdown(content))) {
-    throw new DuplicateDocumentError(message, docPath);
-  }
-  if (content === null) {
+async function markVideoPrivate(path: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const changed = await editRelayDocText(path, withPrivateFlag, signal);
+    if (changed) console.log(`[add-article] Marked ${path} private`);
+    return changed;
+  } catch (err) {
+    signal?.throwIfAborted();
     throw new Error(
-      `${message}. It could not be read, so it was not marked private: add "private: true" to its frontmatter, or import it again.`,
+      `${path} is already in the library but could not be marked private, so nothing was imported. Add "private: true" to its frontmatter, or try again. (${err instanceof Error ? err.message : err})`,
     );
   }
-  await updateRelayDoc(docPath, content, withPrivateFlag(content), signal);
-  console.log(`[add-article] Marked ${docPath} private`);
-  throw new DuplicateDocumentError(`${message}. It is now marked private.`, docPath);
 }
 
 function documentTitle(markdown: string): string | undefined {
