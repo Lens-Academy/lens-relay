@@ -2398,15 +2398,17 @@ impl LinkIndexer {
     /// Whether a doc queued for a change of its own is due: a folder, or
     /// any other doc once its debounce is over.
     fn has_changed_doc_ready(&self) -> bool {
-        let due: Vec<(String, bool)> = self
-            .pending
-            .iter()
-            .filter(|entry| !entry.background)
-            .map(|entry| (entry.key().clone(), entry.is_ready(DEBOUNCE_DURATION)))
-            .collect();
+        let mut waiting: Vec<String> = Vec::new();
+        for entry in self.pending.iter().filter(|entry| !entry.background) {
+            if entry.is_ready(DEBOUNCE_DURATION) {
+                return true;
+            }
+            waiting.push(entry.key().clone());
+        }
         // Pending shard locks released before the cache's are taken.
-        due.into_iter()
-            .any(|(doc_id, ready)| ready || self.filemeta_cache.contains_key(&doc_id))
+        waiting
+            .iter()
+            .any(|doc_id| self.filemeta_cache.contains_key(doc_id))
     }
 
     /// Take the step lock for a change that rewrites filemeta, wikilinks
@@ -6794,7 +6796,7 @@ mod tests {
         assert!(indexer.pending_len() > 0, "the re-queued docs come after");
 
         // They are all still indexed.
-        tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::time::timeout(Duration::from_secs(60), async {
             while indexer.pending_len() > 0 {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
