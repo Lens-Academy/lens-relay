@@ -12136,6 +12136,129 @@ mod test {
         );
     }
 
+    // Prevents: an image renamed or deleted in the editor leaving the pages
+    // that embed it with a broken embed. `![[pic.png]]` was not a link, so
+    // the delete guard did not see it and the worker's rename rewrite
+    // skipped it. A bare name is in attachments/, and a leading ../ is
+    // dropped, as the course site reads embeds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn image_embeds_guard_the_delete_and_follow_a_rename() {
+        const FOLDER_UUID: &str = "f0f0f0f0-0000-4000-8000-000000000009";
+        const PIC_UUID: &str = "a0a0a0a0-0000-4000-8000-000000000009";
+        const LENS_UUID: &str = "a0a0a0a0-0000-4000-8000-000000000019";
+
+        let server = attachment_test_server("Lens").await;
+        let folder_doc_id = insert_test_folder_doc_with_uuid(
+            &server,
+            FOLDER_UUID,
+            "Notes",
+            &[
+                ("/attachments/pic.png", PIC_UUID, "image"),
+                ("/Lenses/L.md", LENS_UUID, "markdown"),
+            ],
+        )
+        .await;
+        insert_test_content_doc(
+            &server,
+            LENS_UUID,
+            "![[pic.png|A pic]]\n| ![[../attachments/pic.png\\|In a table]] |",
+        )
+        .await;
+        server.doc_resolver().rebuild(server.docs());
+        let indexer = server.link_indexer().clone().expect("link indexer");
+        indexer.seed_filemeta_cache(server.docs());
+        indexer.plan_reindex(server.docs());
+        tokio::time::timeout(Duration::from_secs(20), server.spawn_backlink_reindex())
+            .await
+            .expect("the reindex should finish")
+            .unwrap();
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        match server.trash_path("Notes/attachments/pic.png", false).await {
+            Err(trash::TrashError::InboundLinks { referencing, .. }) => {
+                assert_eq!(referencing.len(), 1);
+                assert_eq!(referencing[0].path, "Notes/Lenses/L.md");
+            }
+            other => panic!(
+                "expected the delete to be refused, got {:?}",
+                other.map(|_| ())
+            ),
+        }
+
+        // The test server runs no link indexer worker of its own.
+        let (_wake, mut rx) = tokio::sync::mpsc::channel::<String>(8);
+        let worker = {
+            let (indexer, docs, resolver) = (
+                indexer.clone(),
+                server.docs().clone(),
+                server.doc_resolver().clone(),
+            );
+            tokio::spawn(async move { indexer.run_worker(&mut rx, docs, resolver).await })
+        };
+        server
+            .move_path(
+                "Notes/attachments/pic.png",
+                "/attachments/renamed.png",
+                None,
+            )
+            .await
+            .expect("move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // An embed is read from the folder's root, wherever the page is: a
+        // page move leaves it as it is.
+        server
+            .move_path("Notes/Lenses/L.md", "/Lenses/sub/L2.md", None)
+            .await
+            .expect("page move");
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // Moved to another directory and renamed: swapping only the file
+        // name would point the embeds at attachments/fig.png, another file.
+        // They are left as they are.
+        server
+            .move_path("Notes/attachments/renamed.png", "/figures/fig.png", None)
+            .await
+            .expect("image move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+        worker.abort();
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+    }
+
     // Server code that changes filemeta queues the folder for the worker
     // while it still holds the folder's write lock, not after persisting the
     // folder doc: the startup reindex tells an unapplied rename by the
