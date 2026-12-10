@@ -2258,16 +2258,20 @@ impl LinkIndexer {
         doc_resolver: Arc<DocumentResolver>,
     ) {
         tracing::info!("Link indexer worker started");
+        // A batch left for a changed doc: the next one starts at once.
+        let mut cut_short = false;
         loop {
             // 1. Wait for work: either a new channel message or poll timeout
-            tokio::select! {
-                msg = rx.recv() => {
-                    match msg {
-                        Some(_) => { /* already in pending map, nothing extra to do */ }
-                        None => break, // channel closed
+            if !std::mem::take(&mut cut_short) {
+                tokio::select! {
+                    msg = rx.recv() => {
+                        match msg {
+                            Some(_) => { /* already in pending map, nothing extra to do */ }
+                            None => break, // channel closed
+                        }
                     }
+                    _ = tokio::time::sleep(POLL_INTERVAL) => {}
                 }
-                _ = tokio::time::sleep(POLL_INTERVAL) => {}
             }
 
             // 2. Drain any remaining channel messages (non-blocking)
@@ -2300,10 +2304,17 @@ impl LinkIndexer {
             // One all-folders listing per batch; the content branch below
             // needed one per doc, which multiplied under backlog.
             let folder_doc_ids = find_all_folder_docs(&docs);
+            let mut background_done = false;
             for (doc_id, queued) in ready {
-                // And a doc that changes meanwhile goes before the rest of them.
-                if queued.background && self.has_changed_doc_ready() {
-                    break;
+                // And a doc that changes meanwhile goes before the rest of
+                // them, after at least one, so a folder written to over and
+                // over cannot hold them up for good.
+                if queued.background {
+                    if background_done && self.has_changed_doc_ready() {
+                        cut_short = true;
+                        break;
+                    }
+                    background_done = true;
                 }
                 {
                     // One step at a time against the startup reindex (see
