@@ -286,6 +286,21 @@ describe('importVideo', () => {
   // Prevents a regression to the old "Transcript processing failed" doc, which
   // both destroyed a usable transcript and (when it carried a watch?v= url)
   // tripped the relay's video-id dedup scan, blocking every resubmission.
+  // Prevents: a video licensed to course participants only losing its flag
+  // when the cleanup rewrites the transcript.
+  it('writes a private video private, and keeps it so through the cleanup', async () => {
+    await importVideo('test-job', makePayload(), new Date().toISOString(), {
+      createLens: false,
+      private: true,
+    });
+
+    const published = mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1];
+    expect(published).toContain('url: "https://www.youtube.com/watch?v=abc123"\nprivate: true\n');
+    const [, , cleaned] = mockRelayDocs.updateRelayDoc.mock.calls[0];
+    expect(cleaned).toContain('\nprivate: true\n');
+    expect(cleaned).toContain('Hello world.');
+  });
+
   it('never replaces the transcript with a failure doc', async () => {
     mockClaude.runClaude.mockRejectedValue(new Error('claude exploded'));
 
@@ -464,6 +479,32 @@ describe('importVideo with replaceExisting', () => {
     expect(md).toBe('---\ntitle: "Old"\nfrom: "1:00"\n---\n\n%%\nLuc: keep this\n%%\n\nHello world.\n');
   });
 
+  // Prevents: a re-import making a private video public again by writing a
+  // fresh frontmatter without the flag.
+  it('keeps a private transcript private, with or without notes, and can make one private', async () => {
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue('---\ntitle: "Old"\nprivate: true\n---\n\nOld transcript.\n');
+    await reimport();
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1]).toContain('\nprivate: true\n');
+
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue(
+      '---\ntitle: "Old"\nprivate: true\n---\n\n%%\nkeep\n%%\n\nOld transcript.\n'
+    );
+    await reimport();
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[1][1]).toBe(
+      '---\ntitle: "Old"\nprivate: true\n---\n\n%%\nkeep\n%%\n\nHello world.\n'
+    );
+
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue('---\ntitle: "Old"\n---\n\n%%\nkeep\n%%\n\nOld transcript.\n');
+    await importVideo('test-job', makePayload(), new Date().toISOString(), {
+      createLens: false,
+      replaceExisting: { mdPath: existing },
+      private: true,
+    });
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[2][1]).toBe(
+      '---\ntitle: "Old"\nprivate: true\n---\n\n%%\nkeep\n%%\n\nHello world.\n'
+    );
+  });
+
   it('uses the human captions as they are, without a cleanup pass', async () => {
     await importVideo(
       'test-job',
@@ -514,6 +555,19 @@ describe('importVideo over a video stub', () => {
     expect(md).toContain('  - "curated"');
     expect(md).not.toContain('video-stub');
     expect(md).not.toContain('Add discussion note here');
+  });
+
+  // Prevents: filling in a private stub writing the transcript public.
+  it('keeps a private stub private when the transcript is filled in', async () => {
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue(
+      stub.replace('url: "https://www.youtube.com/watch?v=abc123"\n', '$&private: true\n')
+    );
+
+    await importVideo('test-job', makePayload(), new Date().toISOString(), { createLens: false, stubPath });
+
+    for (const [, md] of mockRelayDocs.upsertRelayDocReturningId.mock.calls) {
+      expect(md).toContain('\nprivate: true\n');
+    }
   });
 
   it('writes nothing when the stub gained text outside its notes', async () => {

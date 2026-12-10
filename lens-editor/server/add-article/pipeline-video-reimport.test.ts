@@ -8,6 +8,7 @@ const relayMocks = vi.hoisted(() => ({
   createRelayAttachment: vi.fn(),
   checkRelayVideoIds: vi.fn(),
   readRelayDocAtPath: vi.fn(),
+  updateRelayDoc: vi.fn(),
   relayTranscriptFolder: () => "Lens Edu/video_transcripts",
   editorOpenUrl: (p: string) => `https://editor.lensacademy.org/open/${encodeURI(p)}`,
 }));
@@ -31,6 +32,7 @@ const url = "https://www.youtube.com/watch?v=oH-txHzE4jA";
 const job = (
   replaceExisting?: boolean,
   importMode: "stub" | "article" | "article-and-lens" = "article-and-lens",
+  isPrivate?: boolean,
 ) => {
   const now = new Date().toISOString();
   return {
@@ -40,6 +42,7 @@ const job = (
     importMode,
     video: extractVideoInput(url) ?? undefined,
     ...(replaceExisting ? { replaceExisting } : {}),
+    ...(isPrivate ? { private: true } : {}),
     created_at: now,
     updated_at: now,
   };
@@ -162,5 +165,74 @@ describe("processArticle video stubs", () => {
       stubPath: "Lens Edu/video_transcripts/Chess.md",
       replaceExisting: undefined,
     });
+  });
+});
+
+// Prevents: a video licensed to course participants only staying public
+// because the import that asked for it to be private found it in the library
+// already, or wrote it without the flag.
+describe("processArticle private videos", () => {
+  const transcript =
+    '---\ntitle: "Chess clip"\nurl: "https://www.youtube.com/watch?v=oH-txHzE4jA"\n---\n\nTranscript.\n';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    videoMocks.fetchYouTubeTranscript.mockResolvedValue({ title: "Chess clip" });
+    videoMocks.fetchYouTubeVideoMeta.mockResolvedValue({ title: "Chess clip", channel: "Chess Channel" });
+    videoMocks.importVideo.mockResolvedValue({ mdPath: "x" });
+    relayMocks.checkRelayDocsExist.mockResolvedValue({});
+    relayMocks.createRelayDoc.mockResolvedValue(undefined);
+    relayMocks.updateRelayDoc.mockResolvedValue(undefined);
+    relayMocks.readRelayDocAtPath.mockResolvedValue(transcript);
+  });
+
+  it("asks importVideo for a private transcript", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": null });
+    await processArticle(job(false, "article-and-lens", true));
+    expect(videoMocks.importVideo.mock.calls[0][3]).toMatchObject({ private: true });
+  });
+
+  it("writes a private stub", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": null });
+    await processArticle(job(false, "stub", true));
+    expect(relayMocks.createRelayDoc.mock.calls[0][1]).toContain("\nprivate: true\n");
+  });
+
+  it("marks an already-imported video private and still skips it", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": "/video_transcripts/Chess.md" });
+
+    const err = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
+    expect(err).toBeInstanceOf(DuplicateDocumentError);
+    expect(err.message).toMatch(/now marked private/);
+    expect(relayMocks.updateRelayDoc).toHaveBeenCalledWith(
+      "Lens Edu/video_transcripts/Chess.md",
+      transcript,
+      transcript.replace('jA"\n', 'jA"\nprivate: true\n'),
+      undefined,
+    );
+    expect(videoMocks.importVideo).not.toHaveBeenCalled();
+  });
+
+  it("leaves a private duplicate alone, and fails when it cannot read one to mark it", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": "/video_transcripts/Chess.md" });
+    relayMocks.readRelayDocAtPath.mockResolvedValue(transcript.replace("---\n\n", "private: true\n---\n\n"));
+    const skipped = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
+    expect(skipped).toBeInstanceOf(DuplicateDocumentError);
+    expect(relayMocks.updateRelayDoc).not.toHaveBeenCalled();
+
+    relayMocks.readRelayDocAtPath.mockRejectedValue(new Error("relay down"));
+    const failed = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
+    expect(failed).not.toBeInstanceOf(DuplicateDocumentError);
+    expect(failed.message).toMatch(/not marked private/);
+  });
+
+  it("marks a video private whose stub is already there, when only a stub was asked for", async () => {
+    relayMocks.checkRelayVideoIds.mockResolvedValue({ "oH-txHzE4jA": "/video_transcripts/Chess.md" });
+    const stub = '---\ntitle: "Chess clip"\nurl: "u"\ntags:\n  - "video-stub"\n---\n\n%%\nA note.\n%%\n';
+    relayMocks.readRelayDocAtPath.mockResolvedValue(stub);
+
+    const err = await processArticle(job(false, "stub", true)).catch((e) => e);
+    expect(err.message).toMatch(/video stub already exists.*now marked private/);
+    expect(relayMocks.updateRelayDoc.mock.calls[0][2]).toContain('url: "u"\nprivate: true\n');
   });
 });

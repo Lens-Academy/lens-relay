@@ -4,6 +4,9 @@ import {
   generateTimestampsJson,
   generateMarkdown,
   generateFilenameBase,
+  generateVideoStubMarkdown,
+  isPrivateVideoMarkdown,
+  withPrivateFlag,
 } from "./export";
 import type { TimestampedWord } from "./types";
 
@@ -49,6 +52,51 @@ describe("generateMarkdown", () => {
         "\n" +
         "Second paragraph.\n",
     );
+  });
+});
+
+// Private videos: the Lens platform shows a file with `private:` set to
+// anything but false only to cohort members of a course that uses it
+// (lens-platform content_processor isPrivateVideo).
+describe("private videos", () => {
+  const params = { title: "Lecture", channel: "Iliad", url: "https://www.youtube.com/watch?v=abc" };
+
+  it("writes private: true only when asked", () => {
+    expect(generateMarkdown({ ...params, body: "Words.", private: true })).toBe(
+      '---\ntitle: "Lecture"\nchannel: "Iliad"\nurl: "https://www.youtube.com/watch?v=abc"\nprivate: true\n---\n\nWords.\n',
+    );
+    expect(generateMarkdown({ ...params, body: "Words." })).not.toContain("private");
+    expect(generateVideoStubMarkdown({ ...params, private: true })).toContain('watch?v=abc"\nprivate: true\ntags:');
+  });
+
+  it.each([
+    ["private: true", true],
+    ["private: yes", true],
+    ['private: "true"', true],
+    ["private: false", false],
+    ["", false],
+  ])("reads %j as private=%s, like the platform", (line, expected) => {
+    expect(isPrivateVideoMarkdown(`---\ntitle: x\n${line}\n---\n\nBody.\n`)).toBe(expected);
+  });
+
+  it("counts a private: line in a frontmatter that does not parse as private", () => {
+    expect(isPrivateVideoMarkdown("---\ntitle: [unclosed\nprivate: false\n---\n")).toBe(true);
+    expect(isPrivateVideoMarkdown("No frontmatter. private: true\n")).toBe(false);
+  });
+
+  it("adds the flag after url:, keeping everything else byte for byte", () => {
+    const md = '---\ntitle: "Lecture"\nurl: "u"\ntags:\n  - "a"\n---\n\n%%\nnote\n%%\n\nprivate: false in the body\n';
+    expect(withPrivateFlag(md)).toBe(
+      '---\ntitle: "Lecture"\nurl: "u"\nprivate: true\ntags:\n  - "a"\n---\n\n%%\nnote\n%%\n\nprivate: false in the body\n',
+    );
+  });
+
+  it("turns private: false into true, appends without url:, and leaves a private file alone", () => {
+    expect(withPrivateFlag("---\ntitle: x\nprivate: false\n---\nBody\n")).toBe("---\ntitle: x\nprivate: true\n---\nBody\n");
+    expect(withPrivateFlag("---\ntitle: x\n---\nBody\n")).toBe("---\ntitle: x\nprivate: true\n---\nBody\n");
+    const already = "---\ntitle: x\nprivate: yes\n---\nBody\n";
+    expect(withPrivateFlag(already)).toBe(already);
+    expect(isPrivateVideoMarkdown(withPrivateFlag("Body only.\n"))).toBe(true);
   });
 });
 

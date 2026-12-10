@@ -7,6 +7,8 @@ import {
   generateMarkdown,
   generateTimestampsJson,
   generateFilenameBase,
+  isPrivateVideoMarkdown,
+  withPrivateFlag,
 } from "./export";
 import { runClaude } from "./claude";
 import { verifyCorrection } from "./verify";
@@ -54,6 +56,10 @@ export interface VideoImportOptions {
   /** Fill in the video stub at this relay path: the transcript is written
    *  under the notes people added to the stub, which are kept. */
   stubPath?: string;
+  /** Mark the video private (`private: true` in its frontmatter). A file that
+   *  is private already stays private whatever this says: neither a re-import
+   *  nor filling in a stub ever takes the flag off. */
+  private?: boolean;
 }
 
 /**
@@ -68,6 +74,8 @@ export async function importVideo(
   opts: VideoImportOptions = {},
 ): Promise<{ mdPath: string }> {
   const { createLens = true, signal, onStage, onRelayUrl, replaceExisting, stubPath } = opts;
+  // Becomes true too when the stub or the transcript being replaced is private.
+  let isPrivate = opts.private === true;
   const setStage = (stage: string) => {
     signal?.throwIfAborted();
     onStage?.(stage);
@@ -111,6 +119,7 @@ export async function importVideo(
         channel: payload.channel,
         url: payload.url,
         ...discussion,
+        private: isPrivate,
         body: hasTranscript
           ? body
           : "*This video has no captions on YouTube, so no transcript could be imported.*",
@@ -119,7 +128,9 @@ export async function importVideo(
     // (the transcript) replaced: their frontmatter and %% notes stay.
     const withBody = (current: string, body: string): string | null => {
       const split = splitImportedDoc(current);
-      return split ? `${split.head}\n\n${body.trim()}\n` : null;
+      if (!split) return null;
+      const content = `${split.head}\n\n${body.trim()}\n`;
+      return isPrivate ? withPrivateFlag(content) : content;
     };
     const sidecarJson = (words: TimestampedWord[]) =>
       JSON.stringify(generateTimestampsJson(words), null, 2);
@@ -217,6 +228,7 @@ export async function importVideo(
           `Could not read the existing transcript at ${mdPath}, so nothing was changed. Try again. (${readErr})`,
         );
       }
+      if (existing && isPrivateVideoMarkdown(existing)) isPrivate = true;
       const content =
         (existing && splitImportedDoc(existing)?.hasComments && withBody(existing, final.text)) ||
         transcriptMarkdown(final.text);
@@ -251,6 +263,7 @@ export async function importVideo(
           `The video stub ${mdPath} disappeared while importing. Nothing was written; retry the import.`,
         );
       }
+      if (isPrivateVideoMarkdown(stub)) isPrivate = true;
       const parsed = parsePromotableStub(stub, mdPath, VIDEO_STUB);
       discussion = {
         discussionBlocks: parsed.discussionBlocks || ARTICLE_DISCUSSION_PROMPT,

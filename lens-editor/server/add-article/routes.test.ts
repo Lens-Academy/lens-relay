@@ -230,6 +230,58 @@ describe("POST /api/add-article", () => {
     expect(mockQueue.add).not.toHaveBeenCalled();
   });
 
+  // Prevents: a video licensed to course participants only being queued (or
+  // joined to a job) that writes it public, or an article silently imported
+  // public when the caller asked for private.
+  describe("private", () => {
+    const video = "https://www.youtube.com/watch?v=Nl7-bRFSZBs";
+
+    it("passes private through for a video, and leaves it out otherwise", async () => {
+      const resp = await post({ urls: [video], importMode: "article-and-lens", private: true });
+      expect((await resp.json()).results[0].status).toBe("queued");
+      expect(mockQueue.add).toHaveBeenCalledWith(video, "article-and-lens", undefined, {
+        replaceExisting: false,
+        private: true,
+      });
+
+      await post({ urls: [video], importMode: "article-and-lens", private: false });
+      expect(mockQueue.add).toHaveBeenLastCalledWith(video, "article-and-lens", undefined, {
+        replaceExisting: false,
+      });
+    });
+
+    it("refuses it for an article, a non-boolean flag and a link-back", async () => {
+      const article = await (
+        await post({ urls: ["https://example.com/article", video], importMode: "article", private: true })
+      ).json();
+      expect(article.results[0]).toMatchObject({ status: "invalid", error: expect.stringMatching(/Only YouTube videos can be private/) });
+      expect(article.results[1].status).toBe("queued");
+      expect(mockQueue.add).toHaveBeenCalledTimes(1);
+
+      expect((await post({ urls: [video], importMode: "article", private: "yes" })).status).toBe(400);
+      const linked = await post({
+        urls: [video],
+        importMode: "article",
+        private: true,
+        linkBack: { path: "Lens/Reading list.md" },
+      });
+      expect(linked.status).toBe(400);
+      expect((await linked.json()).error).toMatch(/link-back/);
+      expect(mockQueue.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("won't join a job that imports the video public, but joins a private one", async () => {
+      mockQueue.findActive.mockReturnValue({ id: "open", url: video, status: "processing" });
+      const open = (await (await post({ urls: [video], importMode: "article", private: true })).json()).results[0];
+      expect(open).toMatchObject({ status: "invalid", id: "open", error: expect.stringMatching(/not as private/) });
+
+      mockQueue.findActive.mockReturnValue({ id: "closed", url: video, status: "queued", private: true });
+      const closed = (await (await post({ urls: [video], importMode: "article", private: true })).json()).results[0];
+      expect(closed).toEqual({ url: video, status: "already_queued", id: "closed" });
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+  });
+
   it("dedupes different spellings of the same video within one request", async () => {
     const resp = await post({
       urls: [
@@ -430,6 +482,22 @@ describe("DELETE /api/add-article/:id and POST /:id/retry", () => {
       "job1",
       { replaceExisting: undefined },
     );
+  });
+
+  it("retries a private video as private", async () => {
+    mockQueue.get.mockReturnValueOnce({
+      id: "job1",
+      url: "https://www.youtube.com/watch?v=Nl7-bRFSZBs",
+      status: "failed",
+      importMode: "article",
+      private: true,
+    });
+    const res = await app.request("/api/add-article/job1/retry", { method: "POST", headers: auth });
+    expect(res.status).toBe(200);
+    expect(mockQueue.add).toHaveBeenCalledWith("https://www.youtube.com/watch?v=Nl7-bRFSZBs", "article", "job1", {
+      replaceExisting: undefined,
+      private: true,
+    });
   });
 
   it("refuses to retry a job that is not failed", async () => {

@@ -47,6 +47,7 @@ import {
   readRelayDocAtPath,
   relayTranscriptFolder,
   editorOpenUrl,
+  updateRelayDoc,
 } from "../add-video/relay-docs";
 import type { VideoInput } from "../add-video/video-url";
 import {
@@ -56,6 +57,8 @@ import {
 import {
   generateFilenameBase as generateVideoFilenameBase,
   generateVideoStubMarkdown,
+  isPrivateVideoMarkdown,
+  withPrivateFlag,
 } from "../add-video/export";
 import { importVideo } from "../add-video/pipeline";
 import { resolveVideoEmbeds } from "./video-embeds";
@@ -207,8 +210,8 @@ async function processYouTubeVideo(
   // A video stub is not a duplicate for a full import: the transcript is
   // filled in under its notes.
   let stubPath: string | undefined;
+  let content: string | null = null;
   if (existingPath) {
-    let content: string | null = null;
     try {
       content = await readRelayDocAtPath(topFolder + existingPath, signal);
     } catch (err) {
@@ -219,9 +222,12 @@ async function processYouTubeVideo(
     if (content !== null && isStub(content, VIDEO_STUB)) {
       job.relay_url = editorOpenUrl(topFolder + existingPath);
       if (behavior.stubOnly) {
-        throw new DuplicateDocumentError(
+        await skipDuplicateVideo(
+          job,
           `A video stub already exists for this video: ${topFolder}${existingPath}`,
           topFolder + existingPath,
+          content,
+          signal,
         );
       }
       stubPath = topFolder + existingPath;
@@ -229,9 +235,12 @@ async function processYouTubeVideo(
   }
   if (existingPath && !stubPath && !job.replaceExisting) {
     job.relay_url = editorOpenUrl(topFolder + existingPath);
-    throw new DuplicateDocumentError(
+    await skipDuplicateVideo(
+      job,
       `This video was already imported: ${topFolder}${existingPath}`,
       topFolder + existingPath,
+      content,
+      signal,
     );
   }
   // A re-import must know which document it replaces: guessing the path from
@@ -258,7 +267,12 @@ async function processYouTubeVideo(
     signal?.throwIfAborted();
     await createRelayDoc(
       mdPath,
-      generateVideoStubMarkdown({ title: meta.title, channel: meta.channel, url: video.url }),
+      generateVideoStubMarkdown({
+        title: meta.title,
+        channel: meta.channel,
+        url: video.url,
+        private: job.private,
+      }),
       signal,
     );
     job.relay_url = editorOpenUrl(mdPath);
@@ -277,6 +291,7 @@ async function processYouTubeVideo(
     createLens: behavior.createLens,
     replaceExisting,
     stubPath,
+    private: job.private,
     signal,
     onStage: setStage,
     // Surface the link as soon as the path is known -- the placeholder doc
@@ -290,6 +305,31 @@ async function processYouTubeVideo(
   console.log(
     `[add-article] Imported video transcript for ${job.url} ("${payload.title}")`,
   );
+}
+
+/**
+ * Skip a video that is already in the library (DuplicateDocumentError). A job
+ * asking for it to be private marks the existing file private first, so the
+ * video is never left public by an import that asked for it not to be.
+ */
+async function skipDuplicateVideo(
+  job: ArticleJob,
+  message: string,
+  docPath: string,
+  content: string | null,
+  signal?: AbortSignal,
+): Promise<never> {
+  if (!job.private || (content !== null && isPrivateVideoMarkdown(content))) {
+    throw new DuplicateDocumentError(message, docPath);
+  }
+  if (content === null) {
+    throw new Error(
+      `${message}. It could not be read, so it was not marked private: add "private: true" to its frontmatter, or import it again.`,
+    );
+  }
+  await updateRelayDoc(docPath, content, withPrivateFlag(content), signal);
+  console.log(`[add-article] Marked ${docPath} private`);
+  throw new DuplicateDocumentError(`${message}. It is now marked private.`, docPath);
 }
 
 function documentTitle(markdown: string): string | undefined {

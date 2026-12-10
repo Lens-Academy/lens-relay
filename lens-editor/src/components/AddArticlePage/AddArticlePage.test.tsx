@@ -110,6 +110,52 @@ describe("AddArticlePage status polling", () => {
     });
   });
 
+  // Prevents: a video licensed to course participants only being imported
+  // public because the box did not reach the server, and a refused URL
+  // (an article ticked private) being left without its reason.
+  it("sends private only when Private video is ticked, and says why a URL was refused", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [
+              { url: "https://www.youtube.com/watch?v=oH-txHzE4jA", status: "queued", id: "a" },
+              {
+                url: "https://example.com/article",
+                status: "invalid",
+                error: "Only YouTube videos can be private",
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ jobs: [] }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AddArticlePage shareToken="test-token" />);
+    await advance(0);
+
+    const box = screen.getByRole("checkbox", { name: /Private video/ });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "https://www.youtube.com/watch?v=oH-txHzE4jA\nhttps://example.com/article" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import Sources" }));
+    await advance(0);
+
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      urls: ["https://www.youtube.com/watch?v=oH-txHzE4jA", "https://example.com/article"],
+      importMode: "article-and-lens",
+      private: true,
+    });
+    expect(screen.getByText(/https:\/\/example.com\/article: Only YouTube videos can be private/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("https://example.com/article");
+  });
+
   // A skipped video can be re-imported, but only after a warning that hand
   // edits are lost; an article (no video) never gets the button.
   it("re-imports a skipped video only after the warning is confirmed", async () => {
