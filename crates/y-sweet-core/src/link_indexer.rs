@@ -1522,6 +1522,9 @@ pub struct PendingEntry {
     // Strong lease keeps the source Y.Doc alive until this generation is
     // indexed. GC already treats awareness strong refs as active use.
     pub lease: Option<Arc<RwLock<crate::sync::awareness::Awareness>>>,
+    /// Queued only because its folder's files changed, not for a change of
+    /// its own: the link indexer gets to it after the docs that changed.
+    pub background: bool,
 }
 
 impl PendingEntry {
@@ -1532,6 +1535,7 @@ impl PendingEntry {
             generation: 1,
             suggestions_scanned_generation: 0,
             lease: None,
+            background: false,
         }
     }
 
@@ -1558,6 +1562,18 @@ pub fn upsert_pending_update(
     doc_id: &str,
     lease: Option<Arc<RwLock<crate::sync::awareness::Awareness>>>,
 ) -> bool {
+    upsert_pending(pending, doc_id, lease, false)
+}
+
+/// `upsert_pending_update`; with `background`, a new entry is a background
+/// one (see `PendingEntry::background`). Without, an existing background
+/// entry stops being one: the doc changed itself.
+fn upsert_pending(
+    pending: &DashMap<String, PendingEntry>,
+    doc_id: &str,
+    lease: Option<Arc<RwLock<crate::sync::awareness::Awareness>>>,
+    background: bool,
+) -> bool {
     use dashmap::mapref::entry::Entry;
     let now = Instant::now();
     // Atomically check-and-insert to avoid TOCTOU race where two concurrent
@@ -1570,13 +1586,15 @@ pub fn upsert_pending_update(
             if lease.is_some() {
                 entry.lease = lease;
             }
+            entry.background &= background;
             false
         }
         Entry::Vacant(e) => {
-            let entry = match lease {
+            let mut entry = match lease {
                 Some(lease) => PendingEntry::with_lease(now, lease),
                 None => PendingEntry::new(now),
             };
+            entry.background = background;
             e.insert(entry);
             true
         }
@@ -1661,6 +1679,9 @@ pub struct LinkIndexer {
     /// Test hook: called inside each reindex step, with `step_lock` held.
     #[cfg(test)]
     reindex_step_hook: std::sync::Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Test hook: called as the worker indexes a content doc.
+    #[cfg(test)]
+    worker_index_hook: std::sync::Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl LinkIndexer {
@@ -1682,6 +1703,8 @@ impl LinkIndexer {
                 reindex_todo: std::sync::Mutex::new(None),
                 #[cfg(test)]
                 reindex_step_hook: std::sync::Mutex::new(None),
+                #[cfg(test)]
+                worker_index_hook: std::sync::Mutex::new(None),
             },
             index_rx,
         )
@@ -1697,7 +1720,16 @@ impl LinkIndexer {
         doc_id: &str,
         lease: Option<Arc<RwLock<crate::sync::awareness::Awareness>>>,
     ) {
-        let is_new = upsert_pending_update(&self.pending, doc_id, lease);
+        self.queue(doc_id, lease, false);
+    }
+
+    fn queue(
+        &self,
+        doc_id: &str,
+        lease: Option<Arc<RwLock<crate::sync::awareness::Awareness>>>,
+        background: bool,
+    ) {
+        let is_new = upsert_pending(&self.pending, doc_id, lease, background);
         // Only send to channel on the first update — subsequent updates just
         // reset the timestamp for debouncing without flooding the channel.
         //
@@ -2226,16 +2258,20 @@ impl LinkIndexer {
         doc_resolver: Arc<DocumentResolver>,
     ) {
         tracing::info!("Link indexer worker started");
+        // A batch left for a changed doc: the next one starts at once.
+        let mut cut_short = false;
         loop {
             // 1. Wait for work: either a new channel message or poll timeout
-            tokio::select! {
-                msg = rx.recv() => {
-                    match msg {
-                        Some(_) => { /* already in pending map, nothing extra to do */ }
-                        None => break, // channel closed
+            if !std::mem::take(&mut cut_short) {
+                tokio::select! {
+                    msg = rx.recv() => {
+                        match msg {
+                            Some(_) => { /* already in pending map, nothing extra to do */ }
+                            None => break, // channel closed
+                        }
                     }
+                    _ = tokio::time::sleep(POLL_INTERVAL) => {}
                 }
-                _ = tokio::time::sleep(POLL_INTERVAL) => {}
             }
 
             // 2. Drain any remaining channel messages (non-blocking)
@@ -2253,19 +2289,33 @@ impl LinkIndexer {
             // Iterator dropped — all shard locks released.
 
             // 3b. Filter to ready (safe to acquire awareness locks now)
-            let ready: Vec<(String, PendingEntry)> = snapshot
+            let mut ready: Vec<(String, PendingEntry)> = snapshot
                 .into_iter()
                 .filter(|(key, entry)| {
                     let is_folder = is_folder_doc(key, &docs).is_some();
                     is_folder || entry.is_ready(DEBOUNCE_DURATION)
                 })
                 .collect();
+            // A folder change re-queues every loaded doc of the folder (10k
+            // in production, minutes of work): the docs that changed go first.
+            ready.sort_by_key(|(_, entry)| entry.background);
 
             // 4. Process each ready doc (sequentially, but NO sleeping between them)
             // One all-folders listing per batch; the content branch below
             // needed one per doc, which multiplied under backlog.
             let folder_doc_ids = find_all_folder_docs(&docs);
+            let mut background_done = false;
             for (doc_id, queued) in ready {
+                // And a doc that changes meanwhile goes before the rest of
+                // them, after at least one, so a folder written to over and
+                // over cannot hold them up for good.
+                if queued.background {
+                    if background_done && self.has_changed_doc_ready() {
+                        cut_short = true;
+                        break;
+                    }
+                    background_done = true;
+                }
                 {
                     // One step at a time against the startup reindex (see
                     // `step_lock`). No await inside this block once it is held.
@@ -2308,7 +2358,7 @@ impl LinkIndexer {
                                     docs.get(&content_id).map(|doc| doc.awareness())
                                 {
                                     tracing::info!("Re-queuing content doc: {}", content_id);
-                                    self.queue_document_update_with_lease(&content_id, Some(lease));
+                                    self.queue(&content_id, Some(lease), true);
                                 }
                             }
                         } else {
@@ -2323,6 +2373,10 @@ impl LinkIndexer {
                     } else {
                         // Content doc — index it
                         tracing::info!("Indexing content doc: {}", doc_id);
+                        #[cfg(test)]
+                        if let Some(hook) = self.worker_index_hook.lock().unwrap().as_ref() {
+                            hook();
+                        }
                         match self.index_document(&doc_id, &docs, &folder_doc_ids) {
                             Ok(()) => tracing::info!("Successfully indexed: {}", doc_id),
                             Err(e) => tracing::error!("Failed to index {}: {:?}", doc_id, e),
@@ -2339,6 +2393,22 @@ impl LinkIndexer {
                 tokio::task::yield_now().await;
             }
         }
+    }
+
+    /// Whether a doc queued for a change of its own is due: a folder, or
+    /// any other doc once its debounce is over.
+    fn has_changed_doc_ready(&self) -> bool {
+        let mut waiting: Vec<String> = Vec::new();
+        for entry in self.pending.iter().filter(|entry| !entry.background) {
+            if entry.is_ready(DEBOUNCE_DURATION) {
+                return true;
+            }
+            waiting.push(entry.key().clone());
+        }
+        // Pending shard locks released before the cache's are taken.
+        waiting
+            .iter()
+            .any(|doc_id| self.filemeta_cache.contains_key(doc_id))
     }
 
     /// Take the step lock for a change that rewrites filemeta, wikilinks
@@ -3099,6 +3169,21 @@ mod tests {
 
         assert!(indexer.pending.contains_key("doc-race"));
         assert!(indexer.pending.get("doc-race").unwrap().generation > scanned_generation);
+    }
+
+    // Prevents: a page that a folder change re-queued, then edited (the
+    // page an image was dropped into), still waiting behind the folder.
+    #[tokio::test]
+    async fn an_edit_moves_a_requeued_doc_to_the_front() {
+        let (indexer, _rx) = LinkIndexer::new();
+        let background = |id: &str| indexer.pending.get(id).unwrap().background;
+        indexer.queue("doc-page", None, true);
+        assert!(background("doc-page"));
+        indexer.queue_document_update_with_lease("doc-page", None);
+        assert!(!background("doc-page"));
+        // A later folder change leaves it in front.
+        indexer.queue("doc-page", None, true);
+        assert!(!background("doc-page"));
     }
 
     #[tokio::test]
@@ -6601,6 +6686,124 @@ mod tests {
             .expect("backlinks_v0 should exist");
         let ideas_backlinks = read_backlinks_array(&backlinks, &txn, ideas_uuid);
         assert_eq!(ideas_backlinks, vec![notes_uuid]);
+    }
+
+    // Prevents: an edit waiting behind a whole folder. Adding a file (an
+    // image dropped into a page) re-queues every loaded doc of the folder,
+    // 10k in production at ~0.1 s each, and the page that embeds the image
+    // came after all of them: for many minutes it was missing from the
+    // image's backlinks, so a rename left its embed and a delete did not
+    // name it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_edit_goes_before_the_docs_a_folder_change_requeued() {
+        use crate::doc_resolver::DocumentResolver;
+        use crate::doc_sync::DocWithSyncKv;
+
+        const OTHERS: usize = 80;
+        const STEP: Duration = Duration::from_millis(100);
+        let relay_id = "cb696037-0f72-4e93-8717-4e433129d789";
+        let folder_id = format!("{relay_id}-b0000002-0000-4000-8000-000000000002");
+        let page_uuid = "a0000002-0000-4000-8000-000000000000";
+        let page_id = format!("{relay_id}-{page_uuid}");
+        let pic_uuid = "c0000002-0000-4000-8000-000000000000";
+        let other_uuid = |i: usize| format!("a0000002-0000-4000-8000-{:012}", i + 1);
+
+        type Awareness = Arc<RwLock<crate::sync::awareness::Awareness>>;
+        fn put(awareness: &Awareness, path: &str, id: &str, kind: &str) {
+            let guard = awareness.write().unwrap();
+            let mut txn = guard.doc.transact_mut();
+            let filemeta = txn.get_or_insert_map("filemeta_v0");
+            let mut meta = HashMap::new();
+            meta.insert("id".to_string(), Any::String(id.into()));
+            meta.insert("type".to_string(), Any::String(kind.into()));
+            filemeta.insert(&mut txn, path, Any::Map(meta.into()));
+        }
+        async fn content(doc_id: &str, text: &str) -> DocWithSyncKv {
+            let doc = DocWithSyncKv::new(doc_id, None, || {}, None).await.unwrap();
+            {
+                let awareness = doc.awareness();
+                let guard = awareness.write().unwrap();
+                let mut txn = guard.doc.transact_mut();
+                txn.get_or_insert_text("contents").insert(&mut txn, 0, text);
+            }
+            doc
+        }
+
+        let folder = DocWithSyncKv::new(&folder_id, None, || {}, None)
+            .await
+            .unwrap();
+        let folder_awareness = folder.awareness();
+        set_folder_name(&folder_awareness.read().unwrap().doc, "Lens Edu");
+        put(&folder_awareness, "/scratch/page.md", page_uuid, "markdown");
+        let docs: Arc<DashMap<String, DocWithSyncKv>> = Arc::new(DashMap::new());
+        for i in 0..OTHERS {
+            let uuid = other_uuid(i);
+            put(
+                &folder_awareness,
+                &format!("/Lenses/L{i}.md"),
+                &uuid,
+                "markdown",
+            );
+            let doc_id = format!("{relay_id}-{uuid}");
+            docs.insert(doc_id.clone(), content(&doc_id, "No links.").await);
+        }
+        docs.insert(folder_id.clone(), folder);
+
+        let (indexer, mut rx) = LinkIndexer::new();
+        let indexer = Arc::new(indexer);
+        indexer.seed_filemeta_cache(&docs);
+        *indexer.worker_index_hook.lock().unwrap() = Some(Box::new(|| std::thread::sleep(STEP)));
+        let worker = {
+            let (indexer, docs) = (indexer.clone(), docs.clone());
+            tokio::spawn(async move {
+                indexer
+                    .run_worker(&mut rx, docs, Arc::new(DocumentResolver::new()))
+                    .await
+            })
+        };
+
+        // The image lands in the folder: the worker re-queues every loaded doc.
+        put(&folder_awareness, "/attachments/pic.png", pic_uuid, "image");
+        indexer.queue_document_update_with_lease(&folder_id, None);
+        // Their debounce over, the worker is part-way through them.
+        tokio::time::sleep(DEBOUNCE_DURATION + Duration::from_millis(500)).await;
+        assert!(indexer.pending_len() > OTHERS / 2);
+
+        // The page is opened and embeds the image.
+        docs.insert(
+            page_id.clone(),
+            content(&page_id, "![[attachments/pic.png]]").await,
+        );
+        let lease = docs.get(&page_id).map(|doc| doc.awareness());
+        indexer.queue_document_update_with_lease(&page_id, lease);
+        let edited = Instant::now();
+
+        let pic_backlinks = || {
+            let awareness = docs.get(&folder_id).unwrap().awareness();
+            let guard = awareness.read().unwrap();
+            read_backlinks(&guard.doc, pic_uuid)
+        };
+        while pic_backlinks().is_empty() {
+            assert!(
+                edited.elapsed() < DEBOUNCE_DURATION + Duration::from_secs(2),
+                "the page's backlink should not wait for the {} re-queued docs ({} left)",
+                OTHERS,
+                indexer.pending_len()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(pic_backlinks(), vec![page_uuid]);
+        assert!(indexer.pending_len() > 0, "the re-queued docs come after");
+
+        // They are all still indexed.
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while indexer.pending_len() > 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the re-queued docs");
+        worker.abort();
     }
 
     // Prevents: the startup reindex, which runs while the worker is live,
