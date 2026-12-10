@@ -44,7 +44,7 @@ import type { EditorState } from '@codemirror/state';
 import type { FolderMetadata } from '../../../hooks/useFolderMetadata';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { noteEmbeds } from './noteEmbed';
-import { isImageEmbedTarget } from '../../../../shared/embeds';
+import { imageEmbedPath, isImageEmbedTarget } from '../../../../shared/embeds';
 import { parseCalloutHeader, CalloutIconWidget } from './callouts';
 import { syntaxReveal } from './syntaxReveal';
 
@@ -859,21 +859,29 @@ const livePreviewPlugin = ViewPlugin.fromClass(
                 const hasImagePrefix = view.state.doc.sliceString(node.from, node.from + 1) === '!';
                 const isImageEmbed = hasImagePrefix && isImageEmbedTarget(content);
                 if (isImageEmbed) {
-                  const normalizedPath = content.startsWith('/') ? content : `/${content}`;
+                  // The image the course site shows (a bare name is in
+                  // attachments/), else the path as written.
+                  const candidates = [...new Set([
+                    `/${imageEmbedPath(content)}`,
+                    content.startsWith('/') ? content : `/${content}`,
+                  ])];
                   // metadata uses folder-prefixed paths (e.g. "/Relay Folder 1/attachments/img.png").
                   // Derive the folder prefix from currentFilePath and prepend it.
                   const folderName = imageEmbedContext?.currentFilePath?.split('/').filter(Boolean)[0];
-                  const lookupPath = folderName ? `/${folderName}${normalizedPath}` : normalizedPath;
-                  let meta = imageEmbedContext?.metadata[lookupPath];
-                  // Fallback: if currentFilePath wasn't populated yet (race on initial
-                  // doc load) the folder-prefixed lookup misses. Scan metadata keys
-                  // for any entry whose suffix matches the embed path.
-                  if (!meta && !folderName && imageEmbedContext) {
-                    const suffix = normalizedPath;
-                    for (const key in imageEmbedContext.metadata) {
-                      if (key.endsWith(suffix)) {
-                        meta = imageEmbedContext.metadata[key];
-                        break;
+                  let meta: FolderMetadata[string] | undefined;
+                  for (const normalizedPath of candidates) {
+                    if (meta?.type === 'image') break;
+                    const lookupPath = folderName ? `/${folderName}${normalizedPath}` : normalizedPath;
+                    meta = imageEmbedContext?.metadata[lookupPath];
+                    // Fallback: if currentFilePath wasn't populated yet (race on initial
+                    // doc load) the folder-prefixed lookup misses. Scan metadata keys
+                    // for any entry whose suffix matches the embed path.
+                    if (!meta && !folderName && imageEmbedContext) {
+                      for (const key in imageEmbedContext.metadata) {
+                        if (key.endsWith(normalizedPath)) {
+                          meta = imageEmbedContext.metadata[key];
+                          break;
+                        }
                       }
                     }
                   }
