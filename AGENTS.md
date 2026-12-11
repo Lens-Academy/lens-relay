@@ -292,6 +292,15 @@ nothing but the files records which lenses exist. Off until `ILIAD_SYNC_COURSE` 
 the production server writes, and `npx tsx scripts/iliad-sync.ts` runs it against a directory. Operating it:
 `docs/server-ops.md`, "Iliad course sync".
 
+**Iliad Intensive Online** (`lens-editor/server/source-sync/iliad/online/`): the online week of 14-18 Dec 2026
+as its own course, a module per day and a lens per block of Leonard's plan (`week.json`, copied from
+intensive-online.pages.dev by `scripts/iliad-online-week.ts`), each lens showing the sections and exercises of
+iliad-intensive.org its block names, through the converter above. Lenses are keyed on each block's lasting `key`
+(carried over by the script when Leonard renumbers a day); nothing is moved or trashed; segments a person adds that are
+not Text segments (`#### Video`, `#### Question`) are kept. No video address may reach Lens Edu (public mirror; the
+lectures are for participants only): the copy leaves recordings out and a test guards `week.json`. Off until
+`ILIAD_ONLINE_COURSE` names the course file. Operating it: `docs/server-ops.md`, "Iliad Intensive Online".
+
 **Import and link sources** (`docs/plans/2026-11-02-import-and-link-sources.md`,
 `lens-editor/src/components/SourceLinksBar/`, `lens-editor/server/add-article/source-links.ts`,
 `crates/relay/src/server/link_source.rs`, `crates/relay/src/mcp/tools/source_link_note.rs`): whoever adds a link to an

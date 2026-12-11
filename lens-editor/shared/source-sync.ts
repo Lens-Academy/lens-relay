@@ -24,6 +24,8 @@ export interface SyncMarker {
 const SOURCES: Record<string, { label: string; editable: boolean }> = {
   "google-doc": { label: "Google Docs", editable: true },
   iliad: { label: "iliad-intensive.org", editable: false },
+  // The Iliad Intensive Online sync (server/source-sync/iliad/online/): Leonard's week plan and iliad-intensive.org.
+  "iliad-online": { label: "Iliad's plan of the online week and iliad-intensive.org", editable: false },
   // The Atlas course sync (server/source-sync/atlas/): its files carry their chapter's Doc link.
   atlas: { label: "the AI Safety Atlas's Google Docs", editable: true },
 };
