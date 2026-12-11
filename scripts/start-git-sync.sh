@@ -53,7 +53,8 @@
 # for snappier GitHub sync). private_content.py (a new module persistence.py
 # and sync_engine.py import) seals a private video's transcript and timings
 # with PRIVATE_VIDEO_KEY before they reach git (docs/server-ops.md, "Private
-# videos"). These override files must be present in $DATA_DIR on the box.
+# videos"); it is mounted, and required, once persistence.py imports it. These
+# override files must be present in $DATA_DIR on the box.
 set -euo pipefail
 
 DATA_DIR=/root/relay-git-sync-data
@@ -67,7 +68,7 @@ IMAGE=docker.system3.md/relay-git-sync:latest
 
 # A missing override file would make Docker mount an empty directory in its
 # place and crash-loop the container - fail fast instead.
-for override in webhook_handler.py persistence.py app.py sync_engine.py operations_queue.py relay_client.py models.py authorship.py yjs_attribution.py log_redaction.py git_config.py cli.py private_content.py; do
+for override in webhook_handler.py persistence.py app.py sync_engine.py operations_queue.py relay_client.py models.py authorship.py yjs_attribution.py log_redaction.py git_config.py cli.py; do
   [[ -f "$DATA_DIR/$override" ]] || { echo "ERROR: override file missing: $DATA_DIR/$override" >&2; exit 1; }
 done
 docker network inspect "$NETWORK" >/dev/null 2>&1 \
@@ -93,7 +94,17 @@ WEBHOOK_SECRET=$(read_env WEBHOOK_SECRET)
 # Optional: without it a private video's transcript reaches GitHub as its
 # frontmatter only, and the platform cannot show the video to anyone.
 PRIVATE_VIDEO_KEY=$(read_env PRIVATE_VIDEO_KEY)
-[[ -n "$PRIVATE_VIDEO_KEY" ]] || echo "WARNING: PRIVATE_VIDEO_KEY missing from $ENV_FILE: private videos will sync as frontmatter only" >&2
+
+# Sealing private videos (private_content.py) is on once the persistence.py in
+# $DATA_DIR imports it. Until relay-git-sync's sealing is deployed there it does
+# not, and this script must still start the container as before.
+SEALING=()
+if grep -q '^import private_content' "$DATA_DIR/persistence.py"; then
+  [[ -f "$DATA_DIR/private_content.py" ]] \
+    || { echo "ERROR: persistence.py imports private_content, but $DATA_DIR/private_content.py is missing" >&2; exit 1; }
+  SEALING=(-v "$DATA_DIR/private_content.py:/app/private_content.py")
+  [[ -n "$PRIVATE_VIDEO_KEY" ]] || echo "WARNING: PRIVATE_VIDEO_KEY missing from $ENV_FILE: private videos will sync as frontmatter only" >&2
+fi
 
 # Remove any existing container (running or stopped) before recreating.
 docker rm -f relay-git-sync 2>/dev/null || true
@@ -118,7 +129,7 @@ docker run -d \
   -v "$DATA_DIR/log_redaction.py:/app/log_redaction.py" \
   -v "$DATA_DIR/git_config.py:/app/git_config.py" \
   -v "$DATA_DIR/cli.py:/app/cli.py" \
-  -v "$DATA_DIR/private_content.py:/app/private_content.py" \
+  ${SEALING[@]+"${SEALING[@]}"} \
   -e RELAY_GIT_DATA_DIR=/data \
   -e RELAY_SERVER_URL=http://relay-server:8080 \
   -e RELAY_SERVER_API_KEY="$RELAY_SERVER_API_KEY" \
