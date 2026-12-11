@@ -14,6 +14,8 @@ import { APPROVE_RETIREMENT_ENV } from "./iliad/course-files";
 import { layoutFor } from "./iliad/layout";
 import { relayCourseFiles } from "./iliad/relay-course-files";
 import { askClaude } from "./iliad/summaries";
+import { onlineLayout } from "./iliad/online/build";
+import { startOnlineCourseSync } from "./iliad/online/sync";
 import { startCourseSync } from "./iliad/sync";
 import { relayFiles } from "./relay-files";
 import { startSourceSync, type SyncLog } from "./runner";
@@ -86,6 +88,26 @@ export function startIliadSyncFromEnv(log: SyncLog = console): (() => void) | nu
     );
   } catch (err) {
     log.error(`[iliad-sync] not started: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+export const ILIAD_ONLINE_COURSE_ENV = "ILIAD_ONLINE_COURSE";
+
+/**
+ * Start the Iliad Intensive Online sync (iliad/online/) when
+ * ILIAD_ONLINE_COURSE names its course file, e.g.
+ * "Lens Edu/courses/in-development/iliad-intensive-online.md"; do nothing
+ * when it is unset. It runs at the article sync's interval.
+ */
+export function startIliadOnlineSyncFromEnv(log: SyncLog = console): (() => void) | null {
+  const course = process.env[ILIAD_ONLINE_COURSE_ENV]?.trim();
+  if (!course) return null;
+  try {
+    if (!course.includes("/") || !course.endsWith(".md")) throw new Error(`${ILIAD_ONLINE_COURSE_ENV} must be "<Folder>/courses/.../<file>.md"`);
+    return startOnlineCourseSync({ files: relayCourseFiles({ folder: course.slice(0, course.indexOf("/")) }), layout: onlineLayout(course) }, intervalMs(), log);
+  } catch (err) {
+    log.error(`[iliad-online] not started: ${(err as Error).message}`);
     return null;
   }
 }
