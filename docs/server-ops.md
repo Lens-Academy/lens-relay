@@ -343,6 +343,7 @@ two days after the deploy.
 | `/root/relay-git-sync-data/git_connectors.toml` | Maps shared folders to GitHub repos |
 | `/root/relay-git-sync-data/webhook_handler.py` | Patched webhook handler (mounted volume) |
 | `/root/relay-git-sync-data/persistence.py` | Patched persistence.py for SSH config support |
+| `/root/relay-git-sync-data/private_content.py` | Seals private video transcripts before they reach git (see "Private videos" below) |
 | `/root/relay-git-sync-data/*.py` (others) | Further relay-git-sync overrides; the authoritative list of what is mounted into `/app` is `scripts/start-git-sync.sh` |
 | `/root/relay-git-sync-data/ssh/config` | SSH config with host aliases for multiple deploy keys |
 | `/root/relay-git-sync-data/ssh/git_sync_key` | SSH key for lens-relay repo |
@@ -361,6 +362,42 @@ two days after the deploy.
 
 - **Sync interval:** Changes committed every ~10 seconds
 - **Webhook endpoint:** https://relay.lensacademy.org/git-sync/webhooks
+
+### Private videos
+
+A Markdown file whose frontmatter says `private: true` (a video transcript licensed to course participants only)
+never reaches the public GitHub repos in the clear, in any folder. relay-git-sync (`private_content.py`, from our
+fork Lens-Academy/relay-git-sync) writes its title, channel, `private: true` and `sealed: v1`, then the whole file
+encrypted (AES-256-GCM) with `PRIVATE_VIDEO_KEY`; the `<name>.timestamps.json` beside it, which holds the same
+words, goes sealed too. It errs towards sealing: a file is written in the clear only when the platform will
+certainly read it as public (one plain `private: false`, no pending changes or comments in the frontmatter, YAML
+that parses), and timings only beside such a transcript. The Relay keeps the originals, and the Lens platform opens
+the sealed files with the same key when it fetches the content repo (lens-platform `core/content/sealed.py`, and
+`content_processor/src/engine/sealed.ts` for the engine). A file the key cannot open is a private video no one is
+shown.
+
+- **The key** is 32 random bytes, base64: `python3 -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"`.
+  It goes in `/root/lens-relay/.env` as `PRIVATE_VIDEO_KEY` (read by `scripts/start-git-sync.sh`) and in the
+  platform's Railway variables for staging and production. Keep it only there: anyone with it can read the
+  sealed transcripts in the public repos.
+- **Order:** (1) merge the platform change to staging: that publishes the content processor that reads sealed files
+  (content CI uses the newest on its next run; an older one fails on them), and set the key on staging. (2) Promote
+  it to production, with the key set there. (3) Then relay-git-sync: copy `private_content.py` and the changed
+  `persistence.py` and `sync_engine.py` into `/root/relay-git-sync-data/`, add the key to `.env`, and run
+  `bash scripts/start-git-sync.sh`. Without the key relay-git-sync writes the frontmatter only, and the platform
+  then shows those videos to no one.
+- **Already private when it starts:** relay-git-sync seals those from its copy on disk when it first opens each
+  repo, and the next commit takes them. A link or transcript already pushed stays in the repo's history, and a
+  video marked private later was public until then.
+- **Changing the key:** give every platform the new one together; relay-git-sync re-exports each private file once
+  (its next folder sync finds it differs). A machine whose content-engine store survives restarts
+  (`CONTENT_ENGINE_STORE_DIR`) keeps what it built with the old key until that store is deleted; Railway starts
+  each deploy with an empty one.
+- **Known gaps:** an export that lands between the commit's seal step and `git add` can leave the timings of a video
+  just made private in the clear at the branch head until its next change (those bytes were public already). The
+  editor's file-status panel shows a private transcript as not yet published (it compares the Relay's blob with
+  the sealed one), and git history shows sealed diffs. Without the key, relay-git-sync re-fetches private files on
+  every folder sync.
 
 ### Git Connector Config
 
