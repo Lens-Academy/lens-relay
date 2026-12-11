@@ -40,6 +40,115 @@ pub fn reject_if_contains_markup(text: &str, param_name: &str) -> Result<(), Str
     Ok(())
 }
 
+pub fn contains_markup(text: &str) -> bool {
+    SUGGESTION_DELIMITERS.iter().any(|d| text.contains(d))
+}
+
+/// Byte ranges of every markup construct either parser sees in `raw`: the
+/// suggestions [`parse`] finds, and whatever the editor's parser
+/// (lens-editor criticmarkup-parser.ts) matches, which also reads inside
+/// code blocks and knows comments, highlights and substitutions.
+fn markup_ranges(raw: &str) -> Vec<(usize, usize)> {
+    static EDITOR: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| {
+        [
+            r"(?s)\{\+\+.*?\+\+\}",
+            r"(?s)\{--.*?--\}",
+            r"(?s)\{~~.*?~>.*?~~\}",
+            r"(?s)\{>>.*?<<\}",
+            r"(?s)\{==.*?==\}",
+        ]
+        .iter()
+        .map(|p| regex::Regex::new(p).unwrap())
+        .collect()
+    });
+    let spans = parse(raw);
+    let positions = compute_raw_positions(raw, &spans);
+    let mut ranges: Vec<(usize, usize)> = spans
+        .iter()
+        .zip(&positions)
+        .filter(|(s, _)| matches!(s, Span::Suggestion { .. }))
+        .map(|(s, &at)| (at, at + span_raw_length(raw, s, at)))
+        .collect();
+    for re in EDITOR.iter() {
+        ranges.extend(re.find_iter(raw).map(|m| (m.start(), m.end())));
+    }
+    ranges.sort_unstable();
+    ranges
+}
+
+/// Byte ranges of code and math (fences, `$$…$$`, inline backticks and
+/// `$…$`), where text like `\text{--}` is content, never markup.
+fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut fence: Option<usize> = None;
+    let mut display_math: Option<usize> = None;
+    let mut pos = 0;
+    for line in raw.split_inclusive('\n') {
+        let end = pos + line.len();
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            match fence.take() {
+                Some(start) => out.push((start, end)),
+                None => fence = Some(pos),
+            }
+        } else if fence.is_none() {
+            let bytes = line.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i..].starts_with(b"$$") {
+                    match display_math.take() {
+                        Some(start) => out.push((start, pos + i + 2)),
+                        None => display_math = Some(pos + i),
+                    }
+                    i += 2;
+                    continue;
+                }
+                if display_math.is_none() && matches!(bytes[i], b'`' | b'$') {
+                    if let Some(close) = line[i + 1..].find(bytes[i] as char) {
+                        out.push((pos + i, pos + i + 1 + close + 1));
+                        i += close + 2;
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+        pos = end;
+    }
+    if let Some(start) = fence.or(display_math) {
+        out.push((start, raw.len()));
+    }
+    out
+}
+
+/// Suggestion delimiters in `raw` that belong to no markup in either parser,
+/// outside code and math: half of a suggestion whose other half is gone.
+/// Broken syntax, not a change anyone proposed.
+pub fn stray_delimiters(raw: &str) -> Vec<(usize, usize)> {
+    let mut taken = markup_ranges(raw);
+    taken.extend(literal_ranges(raw));
+    let mut out: Vec<(usize, usize)> = SUGGESTION_DELIMITERS
+        .iter()
+        .flat_map(|d| raw.match_indices(d).map(|(i, d)| (i, i + d.len())))
+        .filter(|&(from, to)| !taken.iter().any(|&(a, b)| from < b && to > a))
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// Every markup construct of `raw` in document order, as its text and
+/// whether it touches the next one (touching constructs pair up: a deletion
+/// and an insertion become one change, a comment joins a highlight's
+/// thread). What a stray-fragment removal must leave exactly as it was.
+pub fn markup_layout(raw: &str) -> Vec<(&str, bool)> {
+    let ranges = markup_ranges(raw);
+    ranges
+        .iter()
+        .enumerate()
+        .map(|(i, &(a, b))| (&raw[a..b], ranges.get(i + 1).is_some_and(|n| n.0 == b)))
+        .collect()
+}
+
 /// Information about a comment extracted from text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommentInfo {
@@ -494,6 +603,10 @@ pub struct MergeResult {
     /// chars, or the human's characters could end up owning metadata and
     /// the AI's the human's words (see edit_policy::minimal_hunks_exact_masked).
     pub unmatchable: Vec<(usize, usize)>,
+    /// A pending change would open in one table cell and close in another
+    /// (columns added or removed): a per-cell edit of the table would then
+    /// leave half its markup behind.
+    pub crosses_table_cell: bool,
 }
 
 /// A segment in the covered range, tracking accepted/base/raw text.
@@ -534,6 +647,7 @@ pub fn merge_edit(
             raw_len: 0,
             replacement: String::new(),
             unmatchable: Vec::new(),
+            crosses_table_cell: false,
         });
     }
 
@@ -641,8 +755,7 @@ pub fn merge_edit(
 
     // Word-level diff with single-space absorption on expanded strings.
     let meta = suggestion_meta(author, timestamp);
-    let diff = TextDiff::from_words(&expanded_old, &expanded_new);
-    let changes: Vec<_> = diff.iter_all_changes().collect();
+    let changes = word_changes(&expanded_old, &expanded_new);
 
     // Build diff regions: each region has old_start, old_len, new_text, is_change.
     struct DiffRegion {
@@ -661,13 +774,13 @@ pub fn merge_edit(
     let mut old_cursor = 0usize;
 
     while ci < changes.len() {
-        if changes[ci].tag() == ChangeTag::Equal {
-            let eq_val = changes[ci].value();
+        if changes[ci].0 == ChangeTag::Equal {
+            let eq_val = changes[ci].1.as_str();
             let is_trivial = eq_val.chars().all(|c| c == ' ');
 
             if is_trivial && !regions.is_empty() && ci + 1 < changes.len() {
                 let prev_is_change = matches!(regions.last(), Some(r) if r.is_change);
-                let next_is_change = changes[ci + 1].tag() != ChangeTag::Equal;
+                let next_is_change = changes[ci + 1].0 != ChangeTag::Equal;
                 if prev_is_change && next_is_change {
                     if let Some(last) = regions.last_mut() {
                         last.old_len += eq_val.len();
@@ -697,23 +810,23 @@ pub fn merge_edit(
                 if ci >= changes.len() {
                     break;
                 }
-                match changes[ci].tag() {
+                match changes[ci].0 {
                     ChangeTag::Delete => {
-                        del_text.push_str(changes[ci].value());
+                        del_text.push_str(changes[ci].1.as_str());
                         ci += 1;
                     }
                     ChangeTag::Insert => {
-                        let v = changes[ci].value();
+                        let v = changes[ci].1.as_str();
                         push_fresh(&mut fresh, ins_text.len(), ins_text.len() + v.len());
                         ins_text.push_str(v);
                         ci += 1;
                     }
                     ChangeTag::Equal => {
-                        let eq_val = changes[ci].value();
+                        let eq_val = changes[ci].1.as_str();
                         let is_trivial = eq_val.chars().all(|c| c == ' ');
                         if is_trivial
                             && ci + 1 < changes.len()
-                            && changes[ci + 1].tag() != ChangeTag::Equal
+                            && changes[ci + 1].0 != ChangeTag::Equal
                         {
                             del_text.push_str(eq_val);
                             ins_text.push_str(eq_val);
@@ -841,6 +954,7 @@ pub fn merge_edit(
     let mut unmatchable: Vec<(usize, usize)> = Vec::new();
     let mut emitted_suggestions: std::collections::HashSet<usize> =
         std::collections::HashSet::new();
+    let mut crosses_table_cell = false;
 
     for r in &merged_regions {
         if !r.is_change {
@@ -855,6 +969,10 @@ pub fn merge_edit(
         } else {
             // Change region: collect base text, emit CriticMarkup
             let base = collect_base_for_change(&segments, &seg_positions, r.old_start, r.old_len);
+            let from = match_offset - prefix_extra.len() + r.old_start;
+            if splits_table_cells(&accepted, from, from + r.old_len, &base, &r.new_text) {
+                crosses_table_cell = true;
+            }
             if !base.is_empty() {
                 let open = format!("{{--{}", meta);
                 push_fresh(&mut unmatchable, replacement.len(), replacement.len() + open.len());
@@ -883,7 +1001,87 @@ pub fn merge_edit(
         raw_len,
         replacement,
         unmatchable,
+        crosses_table_cell,
     })
+}
+
+/// Words diffed per table cell when old and new have the same cell
+/// separators: a tie in the word diff must never match spaces instead of a
+/// `|`, which would glue two cells into one suggestion.
+fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String)> {
+    let (old_cells, new_cells) = (split_cells(old), split_cells(new));
+    let pieces: Vec<(&str, &str)> = if old_cells.len() == new_cells.len() {
+        old_cells.into_iter().zip(new_cells).collect()
+    } else {
+        vec![(old, new)]
+    };
+    let mut out = Vec::new();
+    for (i, (o, n)) in pieces.iter().enumerate() {
+        if i > 0 {
+            out.push((ChangeTag::Equal, "|".to_string()));
+        }
+        let diff = TextDiff::from_words(*o, *n);
+        out.extend(
+            diff.iter_all_changes()
+                .map(|c| (c.tag(), c.value().to_string())),
+        );
+    }
+    out
+}
+
+/// `text` split at its table cell separators.
+fn split_cells(text: &str) -> Vec<&str> {
+    let mut cells = Vec::new();
+    let mut start = 0;
+    for i in cell_separators(text) {
+        cells.push(&text[start..i]);
+        start = i + 1;
+    }
+    cells.push(&text[start..]);
+    cells
+}
+
+/// Offsets of the `|` that separate table cells, by the editor's rule
+/// (wikilinkTable.ts `parseRow`): not escaped, not inside a `[[…]]` link.
+fn cell_separators(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut esc = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if !esc && bytes[i..].starts_with(b"[[") {
+            let line_end = text[i..].find('\n').map_or(text.len(), |n| i + n);
+            if let Some(close) = text[i + 2..line_end].find("]]") {
+                i += 2 + close + 2;
+                continue;
+            }
+        }
+        if bytes[i] == b'|' && !esc {
+            out.push(i);
+        }
+        esc = !esc && bytes[i] == b'\\';
+        i += 1;
+    }
+    out
+}
+
+/// Whether a pending change over `accepted[from..to]` (old `base`, new
+/// `new_text`) would open in one table cell and close in another: it holds
+/// a cell separator, or a line break between lines that have them.
+fn splits_table_cells(accepted: &str, from: usize, to: usize, base: &str, new_text: &str) -> bool {
+    let sides = [base, new_text];
+    if sides.iter().any(|s| !cell_separators(s).is_empty()) {
+        return true;
+    }
+    if !sides.iter().any(|s| s.contains('\n')) {
+        return false;
+    }
+    let line_start = accepted[..from].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = accepted[to..].find('\n').map_or(accepted.len(), |i| to + i);
+    accepted[line_start..line_end]
+        .lines()
+        .chain(sides.iter().flat_map(|s| s.lines()))
+        .any(|l| !cell_separators(l).is_empty())
 }
 
 /// Append a byte range, merging with the previous one when contiguous.
@@ -1406,6 +1604,70 @@ mod tests {
     }
 
     // --- Group B: merge_edit() ---
+
+    const TABLE: &str = "| A | B |\n|---|---|\n| Follow the run-sheet, don't replace it | Follow the meeting plan; adapt it |\n| x | y |\n";
+
+    /// Every pending change of `raw` lies within one cell of its line.
+    fn suggestions_stay_in_cells(raw: &str) -> bool {
+        raw.lines().all(|line| {
+            split_cells(line).iter().all(|cell| {
+                cell.matches("{--").count() == cell.matches("--}").count()
+                    && cell.matches("{++").count() == cell.matches("++}").count()
+            })
+        })
+    }
+
+    // Prevents: rewriting two cells at once producing one suggestion from
+    // the middle of one cell to the middle of the next (8 Dec, "Navigator
+    // CA - Why CA Meetings Matter": a per-cell edit later left `++}` behind).
+    #[test]
+    fn b_table_rewrite_keeps_each_suggestion_in_its_cell() {
+        let edit = merge_edit(
+            TABLE,
+            "| Follow the run-sheet, don't replace it | Follow the meeting plan;",
+            "| Facilitators followed the run-sheet as written | You follow the meeting plan;",
+            "AI",
+            1,
+        )
+        .unwrap();
+        let result = apply_merge(TABLE, &edit);
+        assert!(!edit.crosses_table_cell);
+        assert!(suggestions_stay_in_cells(&result), "{}", result);
+        let spans = parse(&result);
+        assert!(accepted_view(&spans).contains(
+            "| Facilitators followed the run-sheet as written | You follow the meeting plan; adapt it |"
+        ));
+        assert_eq!(base_view(&spans), TABLE);
+    }
+
+    #[test]
+    fn b_table_column_added_mid_row_is_flagged() {
+        let edit = merge_edit(TABLE, "| x | y |", "| x | new | y |", "AI", 1).unwrap();
+        assert!(edit.crosses_table_cell);
+    }
+
+    // A pending row would open on one row and close on the next.
+    #[test]
+    fn b_table_row_deleted_or_added_is_flagged() {
+        let edit = merge_edit(TABLE, "adapt it |\n| x | y |\n", "adapt it |\n", "AI", 1).unwrap();
+        assert!(edit.crosses_table_cell, "{}", apply_merge(TABLE, &edit));
+        let edit =
+            merge_edit(TABLE, "adapt it |\n| x | y |\n", "adapt it |\n| x | y |\n| p | q |\n", "AI", 1)
+                .unwrap();
+        assert!(edit.crosses_table_cell, "{}", apply_merge(TABLE, &edit));
+    }
+
+    #[test]
+    fn b_escaped_and_link_pipes_do_not_split_cells() {
+        assert_eq!(cell_separators(r"| a \| b | [[N|alias]] |"), vec![0, 9, 23]);
+    }
+
+    #[test]
+    fn b_pipes_outside_tables_are_not_flagged() {
+        let raw = "See [[Note|alias]] here.\n";
+        let edit = merge_edit(raw, "See [[Note|alias]] here.", "See [[Other|name]] there.", "AI", 1).unwrap();
+        assert!(!edit.crosses_table_cell);
+    }
 
     #[test]
     fn b01_plain_text_no_suggestions() {
