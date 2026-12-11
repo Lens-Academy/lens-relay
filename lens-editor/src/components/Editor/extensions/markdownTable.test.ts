@@ -7,7 +7,7 @@ import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { livePreview, toggleSourceMode, wikilinkMetadataChanged } from './livePreview';
 import { markdownTableCompartment, markdownTableExtension, tableEscapeKeymap } from './markdownTable';
 import { lensMarkdownExtensions } from './wikilinkTable';
-import { suggestionModeField, toggleSuggestionMode } from './criticmarkup';
+import { suggestionModeField, toggleSuggestionMode } from './suggestionMode';
 
 // The Markdown language as Editor.tsx configures it
 const tableMarkdown = () => markdown({ base: commonmarkLanguage, extensions: lensMarkdownExtensions });

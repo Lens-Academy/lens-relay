@@ -847,7 +847,9 @@ pub fn merge_edit(
                     }
                     ChangeTag::Insert => {
                         let v = changes[ci].1.as_str();
-                        push_fresh(&mut fresh, ins_text.len(), ins_text.len() + v.len());
+                        if changes[ci].2 {
+                            push_fresh(&mut fresh, ins_text.len(), ins_text.len() + v.len());
+                        }
                         ins_text.push_str(v);
                         ci += 1;
                     }
@@ -1035,26 +1037,54 @@ pub fn merge_edit(
 /// change (a row, column or cell added or removed), whole lines: one
 /// pending change per run of changed rows, its line breaks inside it, so it
 /// is accepted or rejected whole and never leaves a malformed table.
-fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String)> {
-    let (old_cells, new_cells) = (split_cells(old), split_cells(new));
-    if old_cells.len() != new_cells.len() {
-        return TextDiff::from_lines(old, new)
+///
+/// The third field marks inserted text the AI wrote; inside a whole-line
+/// change, the words it keeps are old text, so they keep their authors.
+fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String, bool)> {
+    let words = |o: &str, n: &str| -> Vec<(ChangeTag, String, bool)> {
+        TextDiff::from_words(o, n)
             .iter_all_changes()
-            .map(|c| (c.tag(), c.value().to_string()))
-            .collect();
-    }
-    let pieces: Vec<(&str, &str)> = old_cells.into_iter().zip(new_cells).collect();
-    let mut out = Vec::new();
-    for (i, (o, n)) in pieces.iter().enumerate() {
-        if i > 0 {
-            out.push((ChangeTag::Equal, "|".to_string()));
+            .map(|c| (c.tag(), c.value().to_string(), c.tag() == ChangeTag::Insert))
+            .collect()
+    };
+    let (old_cells, new_cells) = (split_cells(old), split_cells(new));
+    if old_cells.len() == new_cells.len() {
+        let mut out = Vec::new();
+        for (i, (o, n)) in old_cells.into_iter().zip(new_cells).enumerate() {
+            if i > 0 {
+                out.push((ChangeTag::Equal, "|".to_string(), false));
+            }
+            out.extend(words(o, n));
         }
-        let diff = TextDiff::from_words(*o, *n);
-        out.extend(
-            diff.iter_all_changes()
-                .map(|c| (c.tag(), c.value().to_string())),
-        );
+        return out;
     }
+    let mut out = Vec::new();
+    let (mut del, mut ins) = (String::new(), String::new());
+    let flush = |out: &mut Vec<_>, del: &mut String, ins: &mut String| {
+        let kept = words(del, ins);
+        if !del.is_empty() {
+            out.push((ChangeTag::Delete, std::mem::take(del), false));
+        }
+        for (tag, v, _) in kept {
+            match tag {
+                ChangeTag::Insert => out.push((ChangeTag::Insert, v, true)),
+                ChangeTag::Equal => out.push((ChangeTag::Insert, v, false)),
+                ChangeTag::Delete => {}
+            }
+        }
+        ins.clear();
+    };
+    for c in TextDiff::from_lines(old, new).iter_all_changes() {
+        match c.tag() {
+            ChangeTag::Delete => del.push_str(c.value()),
+            ChangeTag::Insert => ins.push_str(c.value()),
+            ChangeTag::Equal => {
+                flush(&mut out, &mut del, &mut ins);
+                out.push((ChangeTag::Equal, c.value().to_string(), false));
+            }
+        }
+    }
+    flush(&mut out, &mut del, &mut ins);
     out
 }
 
@@ -1680,6 +1710,21 @@ mod tests {
                 assert!(open.is_none_or(|i| i == 0 || &line[..i] == "--}"), "{}", result);
             }
         }
+    }
+
+    // A column added rewrites whole rows, but the words it keeps are the
+    // human's: only the new ones may be minted as the AI's.
+    #[test]
+    fn b_table_structure_change_keeps_old_words_matchable() {
+        let t = "| Alpha | Beta |\n|---|---|\n| Gamma | Delta |\n";
+        let edit = merge_edit(t, t, &t.replace("Beta |", "Beta | Zeta |").replace("---|\n", "---|---|\n").replace("Delta |", "Delta | Omega |"), "AI", 1).unwrap();
+        let ins = edit.replacement.rfind("{++").unwrap();
+        let fresh = |word: &str| {
+            let at = ins + edit.replacement[ins..].find(word).unwrap();
+            edit.unmatchable.iter().any(|&(a, b)| a <= at && at < b)
+        };
+        assert!(fresh("Zeta") && fresh("Omega"), "{}", edit.replacement);
+        assert!(!fresh("Gamma") && !fresh("Delta"), "{}", edit.replacement);
     }
 
     #[test]

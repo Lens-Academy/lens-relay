@@ -1,7 +1,7 @@
 import { EditorView, Decoration, WidgetType, keymap } from '@codemirror/view';
 import type { DecorationSet, KeyBinding } from '@codemirror/view';
 import { Compartment, Prec, StateField, RangeSetBuilder, Transaction } from '@codemirror/state';
-import type { EditorState, Extension } from '@codemirror/state';
+import type { EditorState, Extension, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { GFM, parser } from '@lezer/markdown';
@@ -12,7 +12,21 @@ import { WikilinkExtension } from './wikilinkParser';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { wikilinkEnd } from './wikilinkTable';
 import { isSuggestion, parse as parseCriticMarkup } from '../../../lib/criticmarkup-parser';
-import { suggestionModeField } from './criticmarkup';
+import { suggestionModeField } from './suggestionMode';
+
+// CriticMarkup that keeps a table from being drawn as cells, per document
+// (the table view rebuilds on every selection change, not only on edits)
+const tableBlockingMarkup = new WeakMap<Text, Array<{ from: number; to: number }>>();
+function blockingMarkup(state: EditorState): Array<{ from: number; to: number }> {
+  let ranges = tableBlockingMarkup.get(state.doc);
+  if (!ranges) {
+    ranges = parseCriticMarkup(state.doc.toString()).filter(
+      r => isSuggestion(r) || /[|\n]/.test(state.sliceDoc(r.from, r.to)),
+    );
+    tableBlockingMarkup.set(state.doc, ranges);
+  }
+  return ranges;
+}
 
 type Align = 'left' | 'center' | 'right';
 
@@ -544,7 +558,6 @@ function buildTableDecorations(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { selection } = state;
   const widgets: Array<{ from: number; to: number; deco: Decoration }> = [];
-  let markup: Array<{ from: number; to: number }> | undefined;
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -573,9 +586,7 @@ function buildTableDecorations(state: EditorState): DecorationSet {
       // controls; a cell would show raw markup) or markup across a cell
       // boundary (typing in one cell would cut it in two and leave half).
       if (state.field(suggestionModeField, false)) return false;
-      markup ??= parseCriticMarkup(state.doc.toString()).filter(
-        r => isSuggestion(r) || /[|\n]/.test(state.sliceDoc(r.from, r.to)),
-      );
+      const markup = blockingMarkup(state);
       const tableFrom = state.doc.line(tableFromLine).from;
       const tableTo = state.doc.line(tableToLine).to;
       if (markup.some(r => r.from < tableTo && r.to > tableFrom)) return false;
