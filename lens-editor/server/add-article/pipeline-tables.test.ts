@@ -135,6 +135,7 @@ describe("processArticle table errors", () => {
       created_at: now,
       updated_at: now,
     };
+  };
 
   const noticeOf = () => JSON.parse(reviewMocks.reviewArticle.mock.calls[0][8] as string);
   const manifest = { fetched_at: "2026-10-01T00:00:00.000Z", source_kind: "live", media_type: "html" };
@@ -205,11 +206,34 @@ describe("processArticle table errors", () => {
 
     reviewMocks.reviewArticle.mockClear();
     relayMocks.createRelayDoc.mockClear();
-    reviewMocks.buildSourceEvidence.mockResolvedValue({ extraction: extractionOf({ source_url: "https://example.com/other" }, "pdf-datalab"), manifest });
+    reviewMocks.buildSourceEvidence.mockResolvedValue({ extraction: extractionOf({ title: "Other paper", source_url: "https://example.com/other" }, "pdf-datalab"), manifest });
     await processArticle({ ...job(), id: "tables-pdf", url: "https://example.com/other.pdf" });
     expect(noticeOf()).toMatchObject({ forumAccounts: false, pdfProperties: true });
   });
-  };
+
+  it("passes on, after the metadata, the headings a candidate lacks, each once", async () => {
+    reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
+    const lacking = (missing: string[]) => ({
+      ...extractionOf({}),
+      assessment: { flags: ["missing-headings"], signals: { missingHeadings: missing } },
+    });
+    const rendered = lacking(["Which tasks will be automated next?"]);
+    const unrendered = lacking(["Which tasks will be automated next?", "Concluding thoughts"]);
+    reviewMocks.buildSourceEvidence.mockResolvedValue({ extraction: rendered, htmlCandidates: { rendered, unrendered }, manifest });
+    reviewMocks.reviewArticle.mockImplementation(async (_dir, markdown, reviewMeta) => ({
+      review: { decision: "pass", reason: "" },
+      markdown,
+      meta: reviewMeta,
+      reverted: [],
+      model: "sonnet",
+      selectedBase: "rendered",
+      originalMarkdown: markdown,
+    }));
+    await processArticle(job());
+    const [metadata, lead] = (reviewMocks.reviewArticle.mock.calls[0][8] as string).split("\n\n");
+    expect(JSON.parse(metadata)).toMatchObject({ title: meta.title });
+    expect(lead.match(/^- .*/gm)).toEqual(['- "Which tasks will be automated next?"', '- "Concluding thoughts"']);
+  });
 
   it("writes the article with the row fixed and flagged when only table errors survive every round", async () => {
     reviewMocks.validateArticleDraft.mockImplementation(async (_path: string, draft: string) =>
