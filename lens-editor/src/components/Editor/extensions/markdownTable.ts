@@ -11,6 +11,8 @@ import { createWikilinkElement, getWikilinkContext, linksCreate, splitWikilink }
 import { WikilinkExtension } from './wikilinkParser';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { wikilinkEnd } from './wikilinkTable';
+import { isSuggestion, parse as parseCriticMarkup } from '../../../lib/criticmarkup-parser';
+import { suggestionModeField } from './criticmarkup';
 
 type Align = 'left' | 'center' | 'right';
 
@@ -542,6 +544,7 @@ function buildTableDecorations(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { selection } = state;
   const widgets: Array<{ from: number; to: number; deco: Decoration }> = [];
+  let markup: Array<{ from: number; to: number }> | undefined;
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -563,6 +566,19 @@ function buildTableDecorations(state: EditorState): DecorationSet {
         return cursorToLine >= tableFromLine && cursorFromLine <= tableToLine;
       });
       if (cursorInside) return false;
+
+      // The cells write straight into the doc, one cell at a time. So a table
+      // stays Markdown in suggestion mode (cell typing would skip it), and when
+      // it holds a pending change (shown there with its accept/reject
+      // controls; a cell would show raw markup) or markup across a cell
+      // boundary (typing in one cell would cut it in two and leave half).
+      if (state.field(suggestionModeField, false)) return false;
+      markup ??= parseCriticMarkup(state.doc.toString()).filter(
+        r => isSuggestion(r) || /[|\n]/.test(state.sliceDoc(r.from, r.to)),
+      );
+      const tableFrom = state.doc.line(tableFromLine).from;
+      const tableTo = state.doc.line(tableToLine).to;
+      if (markup.some(r => r.from < tableTo && r.to > tableFrom)) return false;
 
       const headers: CellInfo[] = [];
       const rows: CellInfo[][] = [];
@@ -638,7 +654,8 @@ const tableField = StateField.define<DecorationSet>({
     if (
       tr.docChanged || tr.selection || tr.annotation(Transaction.userEvent) !== undefined ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
-      tr.state.field(linkEpochField, false) !== tr.startState.field(linkEpochField, false)
+      tr.state.field(linkEpochField, false) !== tr.startState.field(linkEpochField, false) ||
+      tr.state.field(suggestionModeField, false) !== tr.startState.field(suggestionModeField, false)
     ) {
       return buildTableDecorations(tr.state);
     }

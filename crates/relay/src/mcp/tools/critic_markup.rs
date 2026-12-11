@@ -638,10 +638,6 @@ pub struct MergeResult {
     /// chars, or the human's characters could end up owning metadata and
     /// the AI's the human's words (see edit_policy::minimal_hunks_exact_masked).
     pub unmatchable: Vec<(usize, usize)>,
-    /// A pending change would open in one table cell and close in another
-    /// (columns added or removed): a per-cell edit of the table would then
-    /// leave half its markup behind.
-    pub crosses_table_cell: bool,
 }
 
 /// A segment in the covered range, tracking accepted/base/raw text.
@@ -682,7 +678,6 @@ pub fn merge_edit(
             raw_len: 0,
             replacement: String::new(),
             unmatchable: Vec::new(),
-            crosses_table_cell: false,
         });
     }
 
@@ -989,7 +984,6 @@ pub fn merge_edit(
     let mut unmatchable: Vec<(usize, usize)> = Vec::new();
     let mut emitted_suggestions: std::collections::HashSet<usize> =
         std::collections::HashSet::new();
-    let mut crosses_table_cell = false;
 
     for r in &merged_regions {
         if !r.is_change {
@@ -1004,10 +998,6 @@ pub fn merge_edit(
         } else {
             // Change region: collect base text, emit CriticMarkup
             let base = collect_base_for_change(&segments, &seg_positions, r.old_start, r.old_len);
-            let from = match_offset - prefix_extra.len() + r.old_start;
-            if splits_table_cells(&accepted, from, from + r.old_len, &base, &r.new_text) {
-                crosses_table_cell = true;
-            }
             if !base.is_empty() {
                 let open = format!("{{--{}", meta);
                 push_fresh(&mut unmatchable, replacement.len(), replacement.len() + open.len());
@@ -1036,20 +1026,24 @@ pub fn merge_edit(
         raw_len,
         replacement,
         unmatchable,
-        crosses_table_cell,
     })
 }
 
 /// Words diffed per table cell when old and new have the same cell
 /// separators: a tie in the word diff must never match spaces instead of a
-/// `|`, which would glue two cells into one suggestion.
+/// `|`, which would glue two cells into one suggestion. When the cells
+/// change (a row, column or cell added or removed), whole lines: one
+/// pending change per run of changed rows, its line breaks inside it, so it
+/// is accepted or rejected whole and never leaves a malformed table.
 fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String)> {
     let (old_cells, new_cells) = (split_cells(old), split_cells(new));
-    let pieces: Vec<(&str, &str)> = if old_cells.len() == new_cells.len() {
-        old_cells.into_iter().zip(new_cells).collect()
-    } else {
-        vec![(old, new)]
-    };
+    if old_cells.len() != new_cells.len() {
+        return TextDiff::from_lines(old, new)
+            .iter_all_changes()
+            .map(|c| (c.tag(), c.value().to_string()))
+            .collect();
+    }
+    let pieces: Vec<(&str, &str)> = old_cells.into_iter().zip(new_cells).collect();
     let mut out = Vec::new();
     for (i, (o, n)) in pieces.iter().enumerate() {
         if i > 0 {
@@ -1095,65 +1089,6 @@ fn cell_separators(text: &str) -> Vec<usize> {
             out.push(i);
         }
         esc = !esc && bytes[i] == b'\\';
-        i += 1;
-    }
-    out
-}
-
-/// Whether a pending change over `accepted[from..to]` (old `base`, new
-/// `new_text`) would open in one table cell and close in another: it holds
-/// a cell separator or a line break, on a line of a table.
-fn splits_table_cells(accepted: &str, from: usize, to: usize, base: &str, new_text: &str) -> bool {
-    let sides = [base, new_text];
-    if !sides
-        .iter()
-        .any(|s| s.contains('\n') || !cell_separators(s).is_empty())
-    {
-        return false;
-    }
-    let line_start = accepted[..from].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = accepted[to..].find('\n').map_or(accepted.len(), |i| to + i);
-    // Each table line's range runs to the start of the next line: text
-    // inserted there (even on a blank line after the table) joins the table.
-    table_lines(accepted)
-        .iter()
-        .any(|&(a, b)| a <= line_end && b >= line_start)
-}
-
-/// Byte ranges of the lines of GFM tables in `text`, each with its line
-/// break: a header row, the delimiter row under it (`|---|:--:|`), and every
-/// line up to the next blank one. Tables in code don't count.
-fn table_lines(text: &str) -> Vec<(usize, usize)> {
-    let is_delimiter_row = |l: &str| {
-        let t = l.trim();
-        t.contains('-')
-            && !cell_separators(t).is_empty()
-            && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
-    };
-    let literal = literal_ranges(text);
-    let mut lines = Vec::new();
-    let mut pos = 0;
-    for l in text.split_inclusive('\n') {
-        let body = l.trim_end_matches(['\n', '\r']);
-        let in_code = literal
-            .iter()
-            .any(|&(a, b)| a <= pos && b >= pos + body.len() && b > a);
-        lines.push((pos, pos + l.len(), if in_code { "" } else { body }));
-        pos += l.len();
-    }
-    let mut out = Vec::new();
-    let mut i = 1;
-    while i < lines.len() {
-        let (_, _, header) = lines[i - 1];
-        if is_delimiter_row(lines[i].2) && !cell_separators(header).is_empty() {
-            out.push((lines[i - 1].0, lines[i - 1].1));
-            let mut j = i;
-            while j < lines.len() && !lines[j].2.trim().is_empty() {
-                out.push((lines[j].0, lines[j].1));
-                j += 1;
-            }
-            i = j;
-        }
         i += 1;
     }
     out
@@ -1706,7 +1641,6 @@ mod tests {
         )
         .unwrap();
         let result = apply_merge(TABLE, &edit);
-        assert!(!edit.crosses_table_cell);
         assert!(suggestions_stay_in_cells(&result), "{}", result);
         let spans = parse(&result);
         assert!(accepted_view(&spans).contains(
@@ -1715,38 +1649,42 @@ mod tests {
         assert_eq!(base_view(&spans), TABLE);
     }
 
+    // Every table change stays possible as a pending change: accepting it
+    // gives the new table, rejecting it (what the platform publishes) the old.
     #[test]
-    fn b_table_column_added_mid_row_is_flagged() {
-        let edit = merge_edit(TABLE, "| x | y |", "| x | new | y |", "AI", 1).unwrap();
-        assert!(edit.crosses_table_cell);
-    }
-
-    // A pending row would open on one row and close on the next.
-    #[test]
-    fn b_table_row_deleted_or_added_is_flagged() {
-        let edit = merge_edit(TABLE, "adapt it |\n| x | y |\n", "adapt it |\n", "AI", 1).unwrap();
-        assert!(edit.crosses_table_cell, "{}", apply_merge(TABLE, &edit));
-        let edit =
-            merge_edit(TABLE, "adapt it |\n| x | y |\n", "adapt it |\n| x | y |\n| p | q |\n", "AI", 1)
-                .unwrap();
-        assert!(edit.crosses_table_cell, "{}", apply_merge(TABLE, &edit));
+    fn b_table_structure_changes_stay_pending_changes() {
+        let t = "| A | B |\n|---|---|\n| x | y |\n";
+        for (old, new) in [
+            // row added, removed, added empty
+            ("| x | y |\n", "| x | y |\n| p | q |\n"),
+            ("|---|---|\n| x | y |\n", "|---|---|\n"),
+            ("| x | y |\n", "| x | y |\n|  |  |\n"),
+            // column added, removed (in every row)
+            ("| A | B |\n|---|---|\n| x | y |\n", "| A | B | C |\n|---|---|---|\n| x | y | z |\n"),
+            ("| A | B |\n|---|---|\n| x | y |\n", "| A |\n|---|\n| x |\n"),
+            // one cell added, one removed
+            ("| x | y |", "| x | y | z |"),
+            ("| x | y |", "| x |"),
+        ] {
+            let edit = merge_edit(t, old, new, "AI", 1).unwrap();
+            let result = apply_merge(t, &edit);
+            let spans = parse(&result);
+            assert_eq!(accepted_view(&spans), t.replace(old, new), "{}", result);
+            assert_eq!(base_view(&spans), t, "{}", result);
+            // One change of whole rows, accepted or rejected whole: it
+            // opens at a line start and holds its line breaks.
+            let changes = spans.iter().filter(|s| matches!(s, Span::Suggestion { .. })).count();
+            assert_eq!(changes, 1, "{}", result);
+            for line in result.lines() {
+                let open = [line.find("{--"), line.find("{++")].into_iter().flatten().min();
+                assert!(open.is_none_or(|i| i == 0 || &line[..i] == "--}"), "{}", result);
+            }
+        }
     }
 
     #[test]
     fn b_escaped_and_link_pipes_do_not_split_cells() {
         assert_eq!(cell_separators(r"| a \| b | [[N|alias]] |"), vec![0, 9, 23]);
-    }
-
-    #[test]
-    fn b_pipes_outside_tables_are_not_flagged() {
-        let raw = "See [[Note|alias]] here.\n";
-        let edit = merge_edit(raw, "See [[Note|alias]] here.", "See [[Other|name]] there.", "AI", 1).unwrap();
-        assert!(!edit.crosses_table_cell);
-        let raw = "Code: if (a || b) { go(); }\n\nA | B\n";
-        let edit = merge_edit(raw, "if (a || b)", "if (a && b)", "AI", 1).unwrap();
-        assert!(!edit.crosses_table_cell);
-        let edit = merge_edit(raw, "A | B\n", "A | B\n\n| new | table |\n|---|---|\n", "AI", 1).unwrap();
-        assert!(!edit.crosses_table_cell);
     }
 
     #[test]
@@ -1760,12 +1698,6 @@ mod tests {
         assert_eq!(stray_delimiters(raw), vec![(raw.find("++}").unwrap(), raw.find("++}").unwrap() + 3)]);
     }
 
-    #[test]
-    fn b_table_in_code_is_no_table() {
-        let raw = "```\n| A | B |\n|---|---|\n| x | y |\n| z | w |\n```\n";
-        let edit = merge_edit(raw, "| x | y |\n| z | w |\n", "| x | y |\n", "AI", 1).unwrap();
-        assert!(!edit.crosses_table_cell);
-    }
 
     #[test]
     fn b01_plain_text_no_suggestions() {

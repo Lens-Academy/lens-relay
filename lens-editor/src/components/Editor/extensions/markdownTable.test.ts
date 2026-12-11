@@ -7,6 +7,7 @@ import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { livePreview, toggleSourceMode, wikilinkMetadataChanged } from './livePreview';
 import { markdownTableCompartment, markdownTableExtension, tableEscapeKeymap } from './markdownTable';
 import { lensMarkdownExtensions } from './wikilinkTable';
+import { suggestionModeField, toggleSuggestionMode } from './criticmarkup';
 
 // The Markdown language as Editor.tsx configures it
 const tableMarkdown = () => markdown({ base: commonmarkLanguage, extensions: lensMarkdownExtensions });
@@ -48,6 +49,47 @@ afterEach(() => {
 });
 
 describe('markdownTable - rendering', () => {
+  // Prevents: a pending change spanning cells (8 Dec, a new cell) cut in
+  // two by typing in one cell, leaving a stray `++}` (9 Dec).
+  it('shows a table with a pending change as Markdown, and others as tables', () => {
+    const meta = '{"author":"AI","timestamp":1}@@';
+    const pending = [
+      `| A | B |\n| - | - |\n| 1 | 2 |{++${meta} 3 |++}\n\nAfter`,
+      `| A | B |\n| - | - |\n| 1 | 2 |\n{++${meta}| 3 | 4 |\n++}\nAfter`,
+      `| A | B |\n| - | - |\n{--${meta}| 1 | 2 |\n--}| 3 | 4 |\n\nAfter`,
+      `| A | B |\n| - | - |\n| {--${meta}1--}{++${meta}one++} | 2 |\n\nAfter`,
+    ];
+    for (const content of pending) {
+      view = createEditor(content, content.indexOf('After'));
+      expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
+      view.destroy();
+    }
+    // A highlight across two cells stays Markdown; a comment in one is fine.
+    const across = `| A | B |\n| - | - |\n| {==1 | 2==} |\n\nAfter`;
+    view = createEditor(across, across.indexOf('After'));
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(0);
+    view.destroy();
+    const commented = `| A | B |\n| - | - |\n| 1{>>${meta}note<<} | 2 |\n\nAfter`;
+    view = createEditor(commented, commented.indexOf('After'));
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
+  });
+
+  // Cell typing writes straight into the doc, so it would skip suggestion mode.
+  it('shows tables as Markdown while suggestion mode is on', () => {
+    const content = '| A | B |\n| - | - |\n| 1 | 2 |\n\nAfter';
+    const state = EditorState.create({
+      doc: content,
+      selection: { anchor: content.indexOf('After') },
+      extensions: [tableMarkdown(), suggestionModeField, markdownTableExtension()],
+    });
+    view = new EditorView({ state, parent: document.body });
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
+    view.dispatch({ effects: toggleSuggestionMode.of(true) });
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(0);
+    view.dispatch({ effects: toggleSuggestionMode.of(false) });
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
+  });
+
   it('renders an HTML table widget when cursor is outside the table', () => {
     const content = '| A | B |\n| - | - |\n| 1 | 2 |\n\nAfter';
     view = createEditor(content, content.indexOf('After'));

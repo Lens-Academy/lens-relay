@@ -486,12 +486,6 @@ pub(crate) async fn execute_checked(
                         })
                     }
                     Err(reason) => {
-                        if final_merge.crosses_table_cell {
-                            return Err(format!(
-                                "This would be a pending change ({}) that starts in one table cell and ends in another, which breaks the table. Change one cell per edit; adding or removing rows or columns can't be a pending change.",
-                                reason.describe()
-                            ));
-                        }
                         // Apply the merged replacement as minimal exact hunks
                         // rather than replacing the whole matched span:
                         // unchanged characters (human context, earlier AI
@@ -2282,9 +2276,9 @@ mod tests {
     }
 
     // Prevents: an AI rewrite of two cells landing as one pending change from
-    // one cell into the next.
+    // one cell into the next. A column removal stays a pending change.
     #[tokio::test]
-    async fn pending_change_never_spans_table_cells() {
+    async fn cell_rewrites_stay_in_their_cells_and_columns_can_go() {
         let raw = "| A | B |\n|---|---|\n| Follow the run-sheet, don't replace it | Follow the plan |\n";
         let (result, after) = edit_once(
             raw,
@@ -2309,8 +2303,13 @@ mod tests {
             }),
         )
         .await;
-        assert!(result.unwrap_err().contains("table cell"));
-        assert_eq!(after, raw);
+        assert!(result.unwrap().starts_with("Made pending changes"));
+        let spans = critic_markup::parse(&after);
+        assert_eq!(critic_markup::base_view(&spans), raw);
+        assert_eq!(
+            critic_markup::accepted_view(&spans),
+            "| A | B |\n|---|---|\n| Follow the plan |\n"
+        );
     }
 
     #[tokio::test]
