@@ -21,6 +21,7 @@ import {
   type ReviewOutcome,
 } from "./claude";
 import { buildSourceEvidence, writeSourceEvidence } from "./source-evidence";
+import { missingHeadingsLead } from "./confidence";
 import {
   normalizeArticleBody,
   type NormalizationChange,
@@ -530,10 +531,16 @@ export async function processArticle(
       detail: evidence.manifest.linked_tables,
     });
   }
+  // Headings one extractor kept that a candidate lacks: possibly a section the
+  // other dropped whole (confidence.ts). The reviewer gets them as a lead.
+  const missingHeadings = [
+    ...new Set(availableExtractions.flatMap((candidate) => candidate.assessment?.signals?.missingHeadings ?? [])),
+  ];
   await reporter.extraction({
     via: ex.via,
     linked_out: ex.linkedOut,
     assessment_flags: ex.assessment.flags,
+    missing_headings: missingHeadings,
     source_kind: evidence.manifest.source_kind,
     media_type: evidence.manifest.media_type,
     fetched_url: evidence.manifest.fetched_url,
@@ -884,16 +891,21 @@ export async function processArticle(
       signal,
       reviewer,
       reviewCandidates,
-      buildMetadataNotice({
-        // Either candidate may have found what the other missed.
-        dateIsFallback: availableExtractions.every((candidate) => !candidate.meta.published),
-        authorIsFallback: availableExtractions.every((candidate) => candidate.meta.author.length === 0),
-        forumAccounts: ex.via === "forum-adapter",
-        pdfProperties: ex.via.startsWith("pdf"),
-        urlFragment: urlFragment(job.url),
-        pageHeading: availableExtractions.map((candidate) => candidate.pageHeading).find(Boolean),
-        title: meta.title,
-      }),
+      [
+        buildMetadataNotice({
+          // Either candidate may have found what the other missed.
+          dateIsFallback: availableExtractions.every((candidate) => !candidate.meta.published),
+          authorIsFallback: availableExtractions.every((candidate) => candidate.meta.author.length === 0),
+          forumAccounts: ex.via === "forum-adapter",
+          pdfProperties: ex.via.startsWith("pdf"),
+          urlFragment: urlFragment(job.url),
+          pageHeading: availableExtractions.map((candidate) => candidate.pageHeading).find(Boolean),
+          title: meta.title,
+        }),
+        missingHeadingsLead(missingHeadings),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     );
     trackReviewModel(outcome.model);
     if (
