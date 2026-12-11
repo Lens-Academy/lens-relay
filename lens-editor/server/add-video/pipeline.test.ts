@@ -41,6 +41,8 @@ const runImport = () =>
   });
 
 describe('importVideo', () => {
+  // What the cleanup wrote, in order.
+  let cleanupWrites: string[] = [];
   beforeEach(() => {
     vi.resetAllMocks();
     mockFs.mkdir.mockResolvedValue(undefined);
@@ -60,6 +62,16 @@ describe('importVideo', () => {
       }
     );
     mockRelayDocs.readRelayDocText.mockImplementation(async () => published);
+    // The cleanup's in-place edit, made to the document as it reads back.
+    cleanupWrites = [];
+    mockRelayDocs.editRelayDocTextById.mockImplementation(
+      async (docId: string, change: (text: string) => string) => {
+        const before = await mockRelayDocs.readRelayDocText(docId);
+        const after = change(before);
+        if (after !== before) cleanupWrites.push(after);
+        return after !== before;
+      }
+    );
     mockRelayDocs.relayTranscriptFolder.mockReturnValue(
       'Lens Edu/video_transcripts'
     );
@@ -152,7 +164,7 @@ describe('importVideo', () => {
 
     await runImport();
 
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
     const [, json] = timestampWrites()[0];
     expect(JSON.parse(String(json)).map((w: { text: string }) => w.text)).toEqual(
       ['hello', 'world']
@@ -201,8 +213,7 @@ describe('importVideo', () => {
   it('updates relay doc with final content after processing', async () => {
     await runImport();
 
-    // Should have called updateRelayDoc to replace placeholder
-    expect(mockRelayDocs.updateRelayDoc).toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(1);
   });
 
   it('cleans up work directory after processing', async () => {
@@ -226,7 +237,7 @@ describe('importVideo', () => {
       expect.stringContaining('hello world'),
       undefined
     );
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
   });
 
   // Readers can edit the transcript while the cleanup is still running, and a
@@ -238,7 +249,7 @@ describe('importVideo', () => {
 
     await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
 
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
   });
 
   it('gives a new transcript a discussion area above the text', async () => {
@@ -264,10 +275,31 @@ describe('importVideo', () => {
 
     await runImport();
 
-    const [, , finalMd] = mockRelayDocs.updateRelayDoc.mock.calls[0];
+    const finalMd = cleanupWrites[0];
     expect(finalMd).toContain('%%\nLuc: worth a lens?\n\n%%');
     expect(finalMd).toContain('Hello world.');
     expect(finalMd).not.toContain('hello world');
+  });
+
+  // Prevents: `private: true`, added by a private import of the same video
+  // while the cleanup ran, being written over by the cleanup.
+  it('keeps an edit made above the transcript between the check and the write', async () => {
+    let published = '';
+    let reads = 0;
+    mockRelayDocs.upsertRelayDocReturningId.mockImplementation(
+      async (_path: string, content: string) => {
+        published = content;
+        return 'doc-1';
+      }
+    );
+    mockRelayDocs.readRelayDocText.mockImplementation(async () =>
+      ++reads === 1 ? published : published.replace('\n---\n', '\nprivate: true\n---\n')
+    );
+
+    await runImport();
+
+    expect(cleanupWrites[0]).toContain('\nprivate: true\n---\n');
+    expect(cleanupWrites[0]).toContain('Hello world.');
   });
 
   // The transcript has a notes area people write in while the cleanup runs,
@@ -278,7 +310,7 @@ describe('importVideo', () => {
 
     await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
 
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
     const json = mockRelayDocs.createRelayDoc.mock.calls[0][1];
     expect(JSON.parse(json).map((w: { text: string }) => w.text)).toEqual(['hello', 'world']);
   });
@@ -293,7 +325,7 @@ describe('importVideo', () => {
 
     const published = mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1];
     expect(published).toContain('url: "https://www.youtube.com/watch?v=abc123"\nprivate: true\n');
-    const [, , cleaned] = mockRelayDocs.updateRelayDoc.mock.calls[0];
+    const cleaned = cleanupWrites[0];
     expect(cleaned).toContain('\nprivate: true\n');
     expect(cleaned).toContain('Hello world.');
   });
@@ -320,8 +352,7 @@ describe('importVideo', () => {
     const wrote = [
       ...mockRelayDocs.createRelayDoc.mock.calls,
       ...mockRelayDocs.upsertRelayDocReturningId.mock.calls,
-      ...mockRelayDocs.updateRelayDoc.mock.calls,
-    ].map((c) => String(c[c.length - 2]));
+    ].map((c) => String(c[c.length - 2])).concat(cleanupWrites);
     expect(wrote.some((c) => c.includes('processing failed'))).toBe(false);
   });
 });

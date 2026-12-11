@@ -120,7 +120,9 @@ describe("resolveVideoEmbeds", () => {
     });
   });
 
-  it("treats a failed dedupe check as not-found and still imports", async () => {
+  // Prevents: an import that cannot see the library writing a public second
+  // copy of a private video.
+  it("links the video instead of importing it when the library cannot be checked", async () => {
     mockCheck.mockRejectedValue(new Error("relay down"));
     mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/v.md" });
@@ -128,7 +130,12 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("<clip>[[../video_transcripts/v]]</clip>");
+    expect(result.bodies[0]).toBe("<https://www.youtube.com/watch?v=abc123XYZ_1>");
+    expect(result.resolutions[0]).toMatchObject({
+      outcome: "import-failed",
+      error: expect.stringContaining("relay down"),
+    });
+    expect(mockImport).not.toHaveBeenCalled();
   });
 
   it("keeps a video id containing double underscores intact", async () => {

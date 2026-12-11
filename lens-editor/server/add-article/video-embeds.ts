@@ -127,15 +127,18 @@ export async function resolveVideoEmbeds(
     [...videoByUrl.values()].filter((v) => v !== null).map((v) => v!.video_id),
   )];
 
-  // Existing transcripts. A failed check degrades to "none found": importing
-  // an apparent duplicate converges on the same upserted document.
+  // Existing transcripts. A failed check links the videos instead of
+  // importing them: an import that cannot see the library could write a
+  // public second copy of a private video.
   let existing: Record<string, string | null> = {};
+  let lookupError: string | null = null;
   if (videoIds.length > 0) {
     try {
       existing = await checkRelayVideoIds(videoIds, signal);
     } catch (err) {
       signal?.throwIfAborted();
-      log(`video dedup check failed, importing without it: ${err}`);
+      lookupError = `could not look up whether the video is already in the library: ${err instanceof Error ? err.message : err}`;
+      log(`video dedup check failed, linking the videos instead: ${err}`);
     }
   }
 
@@ -157,6 +160,11 @@ export async function resolveVideoEmbeds(
       // don't import a transcript for it.
       if (!topLevelUrls.has(url)) {
         resolutions.push({ url, outcome: "inline-link" });
+        replacementByUrl.set(url, `<${displayUrl(url)}>`);
+        return;
+      }
+      if (lookupError) {
+        resolutions.push({ url, outcome: "import-failed", error: lookupError });
         replacementByUrl.set(url, `<${displayUrl(url)}>`);
         return;
       }

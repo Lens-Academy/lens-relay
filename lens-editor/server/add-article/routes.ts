@@ -503,6 +503,9 @@ export function createAddArticleRoutes(
     if (job.status !== "failed" && job.status !== "cancelled") {
       return c.json({ error: "Only failed or cancelled jobs can be retried" }, 400);
     }
+    // Checked before the job's link-backs are taken, so a refusal keeps them.
+    const running = job.private ? queue.findActive(job.url, normalizeImportKey, (other) => !other.private) : undefined;
+    if (running) return c.json({ error: PUBLIC_IMPORT_RUNNING, id: running.id }, 409);
     const waiting = job.link_back?.length ? queue.takeLinkBacks(job.id) : [];
     const active = queue.findActive(
       job.url,
@@ -511,9 +514,6 @@ export function createAddArticleRoutes(
         ? (other) => waiting.every((link) => link.urls.every((spelling) => sameSourceAsJob(spelling, other)))
         : undefined,
     );
-    if (active && job.private && !active.private) {
-      return c.json({ error: PUBLIC_IMPORT_RUNNING, id: active.id }, 409);
-    }
     if (active) {
       for (const link of waiting) queue.attachLinkBack(active.id, link);
       return c.json({ error: "URL is already queued", id: active.id }, 409);

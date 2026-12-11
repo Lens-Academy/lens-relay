@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import {
   checkRelayArticleUrls,
+  checkRelayVideoFiles,
+  checkRelayVideoIds,
   createRelayAttachment,
   createRelayDoc,
   editRelayDoc,
@@ -130,6 +132,24 @@ describe('checkRelayArticleUrls', () => {
 
     expect(result.found['https://example.com/b']).toBe('/articles/b.md');
     expect(result.stubs['https://example.com/a']?.path).toBe('/articles/a.md');
+  });
+});
+
+describe('checkRelayVideoFiles', () => {
+  it('lists every file that holds a video, and still reads a relay without `all`', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        found: { a: '/video_transcripts/a.md', b: null },
+        all: { a: ['/video_transcripts/a.md', '/video_transcripts/a-copy.md'], b: [] },
+      }),
+    );
+    expect(await checkRelayVideoFiles(['a', 'b'])).toEqual({
+      a: ['/video_transcripts/a.md', '/video_transcripts/a-copy.md'],
+      b: [],
+    });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { found: { a: '/video_transcripts/a.md', b: null } }));
+    expect(await checkRelayVideoIds(['a', 'b'])).toEqual({ a: '/video_transcripts/a.md', b: null });
   });
 });
 

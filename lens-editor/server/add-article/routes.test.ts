@@ -501,15 +501,27 @@ describe("DELETE /api/add-article/:id and POST /:id/retry", () => {
   });
 
   // Prevents: Retry of a private import joining a public one started since,
-  // which writes the transcript without the flag.
-  it("won't retry a private video into a public import that is running", async () => {
+  // which writes the transcript without the flag; and the refusal dropping
+  // the pages waiting on the job.
+  it("won't retry a private video into a public import that is running, and keeps its link-backs", async () => {
     const url = "https://www.youtube.com/watch?v=Nl7-bRFSZBs";
-    mockQueue.get.mockReturnValueOnce({ id: "job1", url, status: "failed", importMode: "article", private: true });
-    mockQueue.findActive.mockReturnValueOnce({ id: "open", url, status: "processing" });
+    const takeLinkBacks = vi.fn(() => []);
+    Object.assign(mockQueue, { takeLinkBacks });
+    mockQueue.get.mockReturnValueOnce({
+      id: "job1", url, status: "failed", importMode: "article", private: true,
+      link_back: [{ doc_id: "d", urls: [url] }],
+    });
+    mockQueue.findActive.mockImplementationOnce(
+      (_url: string, _normalize: unknown, accept: (job: object) => boolean) => {
+        const running = { id: "open", url, status: "processing" };
+        return accept(running) ? running : undefined;
+      },
+    );
     const res = await app.request("/api/add-article/job1/retry", { method: "POST", headers: auth });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ id: "open", error: expect.stringMatching(/not as private/) });
     expect(mockQueue.add).not.toHaveBeenCalled();
+    expect(takeLinkBacks).not.toHaveBeenCalled();
   });
 
   it("refuses to retry a job that is not failed", async () => {

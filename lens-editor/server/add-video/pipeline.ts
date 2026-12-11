@@ -14,7 +14,7 @@ import { runClaude } from "./claude";
 import { verifyCorrection } from "./verify";
 import {
   createRelayDoc,
-  updateRelayDoc,
+  editRelayDocTextById,
   upsertRelayDocReturningId,
   readRelayDocText,
   readRelayDocAtPath,
@@ -355,10 +355,6 @@ export async function importVideo(
           );
         }
       }
-      // Note: this is a check, not a compare-and-swap -- the relay upsert
-      // replaces the whole document, so an edit landing between this read and
-      // the write below is still lost. That window is seconds rather than the
-      // minutes the cleanup itself takes.
       // Unreadable: skip the cleanup rather than write over notes we could
       // not see. The published transcript is complete without it.
       if (current === null) {
@@ -368,18 +364,28 @@ export async function importVideo(
         onStage?.("polish-skipped-doc-unreadable");
         return null;
       }
-      const now = splitImportedDoc(current);
-      if (!now || now.body !== splitImportedDoc(publishedContent)?.body) {
+      const publishedBody = splitImportedDoc(publishedContent)?.body;
+      const untouched = (text: string) => splitImportedDoc(text)?.body === publishedBody;
+      const edited = () => {
         console.warn(
           `[add-video] "${payload.title}"'s transcript was edited while the cleanup ran — keeping the edited document`,
         );
         onStage?.("polish-skipped-doc-edited");
         return null;
-      }
-      const finalMd = withBody(current, cleaned.text)!;
+      };
+      if (!untouched(current)) return edited();
 
       setStage("writing");
-      await updateRelayDoc(mdPath, publishedContent, finalMd, signal);
+      // In place, checked against the document as it is at the write: only
+      // the transcript's span is sent, so an edit made meanwhile above it (a
+      // note, `private: true`) merges instead of being written over.
+      let applied = false;
+      await editRelayDocTextById(publishedDocId, (live) => {
+        if (!untouched(live)) return live;
+        applied = true;
+        return withBody(live, cleaned.text)!;
+      }, signal);
+      if (!applied) return edited();
       // Only past this point do the aligned timings describe what the
       // document actually says.
       return aligned;

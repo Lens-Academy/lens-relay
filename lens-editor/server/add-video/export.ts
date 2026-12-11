@@ -1,6 +1,6 @@
-import { parseFrontmatter, yamlQuote } from "../yaml";
+import { parse as parseYaml } from "yaml";
+import { parseFrontmatter, setFrontmatter, yamlQuote } from "../yaml";
 import { ARTICLE_DISCUSSION_PROMPT } from "../add-article/export";
-import { setFrontmatter } from "../source-sync/iliad/module-file";
 import { VIDEO_STUB } from "../add-article/stub";
 import type { TimestampedWord, FormattedTimestamp } from "./types";
 
@@ -71,36 +71,72 @@ export function generateVideoStubMarkdown(params: {
   });
 }
 
+// A frontmatter block, its fences allowing trailing blanks (parseFrontmatter).
+const FENCED = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/** The platform's rule (content_processor isPrivateVideo): a `private` key,
+ *  in any case, set to anything but `false`. */
+function flagged(fields: object): boolean {
+  return Object.entries(fields).some(([key, value]) => key.toLowerCase() === "private" && value !== false);
+}
+
 /**
- * Whether a video's file is private: `private:` in its frontmatter, set to
- * anything but `false` (an empty value too). The Lens platform shows a private video, and its
- * transcript, only to members of a cohort whose course uses it (lens-platform
- * `content_processor` isPrivateVideo, the same rule). A frontmatter that does
- * not parse counts as private when it has a `private:` line, so an import
- * never takes the flag off by misreading it.
+ * Whether a video's file should be kept private: `private:` in its
+ * frontmatter (any case), set to anything but `false` (an empty value too),
+ * the rule of the Lens platform (content_processor isPrivateVideo). It errs towards
+ * private: a frontmatter that does not parse counts when it has a `private:`
+ * line, so an import never takes the flag off by misreading it. Whether the
+ * platform itself reads the file as private is platformReadsPrivate.
  */
 export function isPrivateVideoMarkdown(markdown: string): boolean {
   const text = markdown.replace(/^\uFEFF/, "");
   const fields = parseFrontmatter(text);
-  if (fields) return "private" in fields && fields.private !== false;
-  const block = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[1];
-  return block !== undefined && /^["']?private["']?[ \t]*:/m.test(block);
+  if (fields) return flagged(fields);
+  const block = FENCED.exec(text)?.[1];
+  return block !== undefined && /^["']?private["']?[ \t]*:/im.test(block);
+}
+
+/**
+ * Whether the Lens platform reads the file as private, by its own rules
+ * (content_processor parseFrontmatter): the file opens with exactly `---`,
+ * nothing is taken out first (no byte order mark, no pending changes), and a
+ * frontmatter whose YAML does not parse, a repeated key included, reads as
+ * none at all, so as public.
+ */
+export function platformReadsPrivate(markdown: string): boolean {
+  const block = /^---\n([\s\S]*?)\n---/.exec(markdown.replace(/\r\n/g, "\n"))?.[1];
+  if (block === undefined) return false;
+  try {
+    const fields: unknown = parseYaml(block);
+    return !!fields && typeof fields === "object" && flagged(fields);
+  } catch {
+    return false;
+  }
 }
 
 /**
  * The file with `private: true` in its frontmatter (setFrontmatter: every
- * `private` key becomes that one line, the rest stays as written). Throws
- * when the result would still not read as private, rather than write a file
- * that only looks marked.
+ * `private` key becomes that one line, the rest stays as written; fences with
+ * trailing blanks become plain `---`). Throws when the platform would still
+ * not read the result as private, rather than write a file that only looks
+ * marked.
  */
 export function withPrivateFlag(markdown: string): string {
-  if (isPrivateVideoMarkdown(markdown)) return markdown;
+  if (platformReadsPrivate(markdown)) return markdown;
   const text = markdown.replace(/^\uFEFF/, "");
-  const head = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text)?.[0] ?? "";
-  const marked = setFrontmatter(head.replace(/\r\n/g, "\n"), { private: "private: true" }) +
+  const head = FENCED.exec(text)?.[0] ?? "";
+  const fences = head
+    .replace(/\r\n/g, "\n")
+    .replace(/^---[ \t]*\n/, "---\n")
+    .replace(/\n---[ \t]*(\n?)$/, "\n---$1");
+  const marked = setFrontmatter(fences, { private: "private: true" }) +
     (head ? "" : "\n") + text.slice(head.length);
-  if (!isPrivateVideoMarkdown(marked)) {
-    throw new Error('Could not mark the video private: its frontmatter could not be changed to say "private: true". Add that line by hand.');
+  if (!platformReadsPrivate(marked)) {
+    throw new Error(
+      'Could not mark the video private: the Lens platform cannot read this file\'s frontmatter ' +
+        "(a repeated key, or a quote inside a quoted value?), so `private: true` would not take effect there. " +
+        "Fix the frontmatter by hand, then import again.",
+    );
   }
   return marked;
 }

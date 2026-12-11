@@ -156,6 +156,47 @@ describe("AddArticlePage status polling", () => {
     expect(screen.getByRole("textbox")).toHaveValue("https://example.com/article");
   });
 
+  // Prevents: the next list of videos going in private because the box stayed
+  // ticked, and a refused Retry looking as if nothing happened.
+  it("unticks Private video once a list goes in, and says why a retry was refused", async () => {
+    const url = "https://www.youtube.com/watch?v=oH-txHzE4jA";
+    const failed = {
+      id: "f",
+      url,
+      title: "f",
+      status: "failed",
+      error: "boom",
+      importMode: "article-and-lens",
+      private: true,
+      created_at: "2026-06-12T08:00:00.000Z",
+      updated_at: "2026-06-12T08:00:00.000Z",
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/retry")) {
+        return { ok: false, status: 409, json: async () => ({ error: "A public import of this video is running" }) };
+      }
+      if (init?.method === "POST") {
+        return { ok: true, json: async () => ({ results: [{ url, status: "queued", id: "a" }] }) };
+      }
+      return { ok: true, json: async () => ({ jobs: [failed] }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AddArticlePage shareToken="test-token" />);
+    await advance(0);
+
+    const box = screen.getByRole("checkbox", { name: /Private video/ });
+    fireEvent.click(box);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Import Sources" }));
+    await advance(0);
+    expect(box).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await advance(0);
+    expect(screen.getByText(/A public import of this video is running/)).toBeInTheDocument();
+  });
+
   // A skipped video can be re-imported, but only after a warning that hand
   // edits are lost; an article (no video) never gets the button.
   it("re-imports a skipped video only after the warning is confirmed", async () => {

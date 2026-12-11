@@ -1,17 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DuplicateDocumentError } from "./duplicate";
 
-const relayMocks = vi.hoisted(() => ({
-  checkRelayArticleUrls: vi.fn(),
-  checkRelayDocsExist: vi.fn(),
-  createRelayDoc: vi.fn(),
-  createRelayAttachment: vi.fn(),
-  checkRelayVideoIds: vi.fn(),
-  readRelayDocAtPath: vi.fn(),
-  editRelayDocText: vi.fn(),
-  relayTranscriptFolder: () => "Lens Edu/video_transcripts",
-  editorOpenUrl: (p: string) => `https://editor.lensacademy.org/open/${encodeURI(p)}`,
-}));
+const relayMocks = vi.hoisted(() => {
+  const mocks = {
+    checkRelayArticleUrls: vi.fn(),
+    checkRelayDocsExist: vi.fn(),
+    createRelayDoc: vi.fn(),
+    createRelayAttachment: vi.fn(),
+    // The first file per video; checkRelayVideoFiles answers from it.
+    checkRelayVideoIds: vi.fn(),
+    checkRelayVideoFiles: vi.fn(),
+    readRelayDocAtPath: vi.fn(),
+    editRelayDocText: vi.fn(),
+    relayTranscriptFolder: () => "Lens Edu/video_transcripts",
+    editorOpenUrl: (p: string) => `https://editor.lensacademy.org/open/${encodeURI(p)}`,
+  };
+  mocks.checkRelayVideoFiles.mockImplementation(async (ids: string[]) => {
+    const found: Record<string, string | null> = await mocks.checkRelayVideoIds(ids);
+    return Object.fromEntries(Object.entries(found).map(([id, path]) => [id, path ? [path] : []]));
+  });
+  return mocks;
+});
 const videoMocks = vi.hoisted(() => ({
   importVideo: vi.fn(),
   fetchYouTubeTranscript: vi.fn(),
@@ -253,9 +262,35 @@ describe("processArticle private videos", () => {
     expect(file).toContain("\nprivate: true\n");
   });
 
-  it("refuses a private import when the library cannot be checked", async () => {
+  // A library can hold two transcripts of one video: either would show it.
+  it("marks every file that holds the video, and names them", async () => {
+    const files: Record<string, string> = {
+      "Lens Edu/video_transcripts/Chess.md": transcript,
+      "Lens Edu/video_transcripts/chess-copy.md": transcript,
+    };
+    relayMocks.checkRelayVideoFiles.mockResolvedValueOnce({
+      "oH-txHzE4jA": ["/video_transcripts/Chess.md", "/video_transcripts/chess-copy.md"],
+    });
+    relayMocks.editRelayDocText.mockImplementation(async (path: string, change: (t: string) => string) => {
+      const before = files[path];
+      files[path] = change(before);
+      return files[path] !== before;
+    });
+
+    const err = await processArticle(job(false, "article-and-lens", true)).catch((e) => e);
+    expect(err).toBeInstanceOf(DuplicateDocumentError);
+    expect(err.message).toMatch(/now marked private, in all 2 files that hold it: .*Chess\.md, .*chess-copy\.md\.$/);
+    for (const text of Object.values(files)) expect(text).toContain("\nprivate: true\n");
+  });
+
+  // Without the lookup any import could write a public second copy of a
+  // private video, under a title that has changed since.
+  it.each([
+    ["a private import", true],
+    ["a public import", false],
+  ])("refuses %s when the library cannot be checked", async (_what, isPrivate) => {
     relayMocks.checkRelayVideoIds.mockRejectedValue(new Error("relay down"));
-    await expect(processArticle(job(false, "article-and-lens", true))).rejects.toThrow(/nothing was imported/);
+    await expect(processArticle(job(false, "article-and-lens", isPrivate))).rejects.toThrow(/nothing was imported.*relay down/);
     expect(videoMocks.importVideo).not.toHaveBeenCalled();
   });
 });

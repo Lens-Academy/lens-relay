@@ -105,7 +105,8 @@ async fn link_back(
     // Checked before the page is read: the editor refuses the pair anyway.
     if arguments.get("private") == Some(&Value::Bool(true)) {
         return Err(
-            "private can't be combined with link_from: import the video on its own".to_string(),
+            "Error: private can't be combined with link_from: import the video on its own"
+                .to_string(),
         );
     }
     let doc_info = server

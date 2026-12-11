@@ -153,6 +153,8 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
       setInvalidResults(invalid);
       // Keep invalid lines in the textarea so the user can fix them
       setInput(invalid.map((r) => r.url).join("\n"));
+      // "Private video" is for the links it was ticked for, not the next list.
+      if (invalid.length === 0) setPrivateVideo(false);
       await fetchStatus();
     } catch (e: unknown) {
       setSubmitError(e instanceof Error ? e.message : String(e));
@@ -174,13 +176,19 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
   }
 
   async function retryJob(id: string) {
+    setSubmitError(null);
     try {
-      await fetch(`/api/add-article/${id}/retry`, {
+      const resp = await fetch(`/api/add-article/${id}/retry`, {
         method: "POST",
         headers: { Authorization: `Bearer ${shareToken}` },
       });
+      const data = (await resp.json().catch(() => ({}))) as { error?: string };
+      // A retry that joined the running import of the same URL is no failure.
+      if (!resp.ok && data.error !== "URL is already queued") {
+        setSubmitError(data.error || `Retry failed: ${resp.status}`);
+      }
     } catch (err) {
-      console.warn("[add-article] retry failed:", err);
+      setSubmitError(err instanceof Error ? err.message : String(err));
     }
     await fetchStatus();
   }

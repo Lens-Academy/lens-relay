@@ -6,6 +6,7 @@ import {
   generateFilenameBase,
   generateVideoStubMarkdown,
   isPrivateVideoMarkdown,
+  platformReadsPrivate,
   withPrivateFlag,
 } from "./export";
 import type { TimestampedWord } from "./types";
@@ -105,6 +106,36 @@ describe("private videos", () => {
     const already = "---\ntitle: x\nprivate: yes\n---\nBody\n";
     expect(withPrivateFlag(already)).toBe(already);
     expect(withPrivateFlag("Body only.\n")).toBe("---\nprivate: true\n---\n\nBody only.\n");
+  });
+
+  // The platform parses the file as it is: no byte order mark stripped, the
+  // first line exactly `---`, unique keys, pending changes left in. Whatever
+  // it cannot read is public there.
+  it.each([
+    ["---\ntitle: x\nprivate: true\n---\nB\n", true],
+    ["---\r\ntitle: x\r\nPrivate: true\r\n---\r\nB\r\n", true],
+    ["---\ntags: [a]\ntags: [b]\nprivate: true\n---\nB\n", false],
+    ["\uFEFF---\nprivate: true\n---\nB\n", false],
+    ["--- \nprivate: true\n---\nB\n", false],
+    ["---\n{--private: true--}\n---\nB\n", false],
+    ['---\ntitle: "Say "No""\nprivate: true\n---\nB\n', false],
+  ])("the platform reads %j as private=%s", (md, expected) => {
+    expect(platformReadsPrivate(md)).toBe(expected);
+  });
+
+  // Prevents: "now marked private" for a file the platform still shows to
+  // everyone, or a second frontmatter stacked on one whose fences have
+  // trailing blanks.
+  it("marks a file the platform could not read as private, or refuses", () => {
+    expect(withPrivateFlag("\uFEFF---\ntitle: x\nprivate: true\n---\nB\n")).toBe("---\ntitle: x\nprivate: true\n---\nB\n");
+    expect(withPrivateFlag("---  \ntitle: x\n--- \nB\n")).toBe("---\ntitle: x\nprivate: true\n---\nB\n");
+    for (const unreadable of [
+      "---\ntags: [a]\ntags: [b]\n---\nB\n",
+      '---\ntitle: "Say "No""\nprivate: false\n---\nB\n',
+      "---\n  title: x\n  url: u\n---\nB\n",
+    ]) {
+      expect(() => withPrivateFlag(unreadable)).toThrow(/platform cannot read this file's frontmatter/);
+    }
   });
 });
 
