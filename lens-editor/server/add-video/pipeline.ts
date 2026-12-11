@@ -7,12 +7,14 @@ import {
   generateMarkdown,
   generateTimestampsJson,
   generateFilenameBase,
+  isPrivateVideoMarkdown,
+  withPrivateFlag,
 } from "./export";
 import { runClaude } from "./claude";
 import { verifyCorrection } from "./verify";
 import {
   createRelayDoc,
-  updateRelayDoc,
+  editRelayDocTextById,
   upsertRelayDocReturningId,
   readRelayDocText,
   readRelayDocAtPath,
@@ -54,6 +56,10 @@ export interface VideoImportOptions {
   /** Fill in the video stub at this relay path: the transcript is written
    *  under the notes people added to the stub, which are kept. */
   stubPath?: string;
+  /** Mark the video private (`private: true` in its frontmatter). A file that
+   *  is private already stays private whatever this says: neither a re-import
+   *  nor filling in a stub ever takes the flag off. */
+  private?: boolean;
 }
 
 /**
@@ -68,6 +74,8 @@ export async function importVideo(
   opts: VideoImportOptions = {},
 ): Promise<{ mdPath: string }> {
   const { createLens = true, signal, onStage, onRelayUrl, replaceExisting, stubPath } = opts;
+  // Becomes true too when the stub or the transcript being replaced is private.
+  let isPrivate = opts.private === true;
   const setStage = (stage: string) => {
     signal?.throwIfAborted();
     onStage?.(stage);
@@ -111,6 +119,7 @@ export async function importVideo(
         channel: payload.channel,
         url: payload.url,
         ...discussion,
+        private: isPrivate,
         body: hasTranscript
           ? body
           : "*This video has no captions on YouTube, so no transcript could be imported.*",
@@ -119,7 +128,9 @@ export async function importVideo(
     // (the transcript) replaced: their frontmatter and %% notes stay.
     const withBody = (current: string, body: string): string | null => {
       const split = splitImportedDoc(current);
-      return split ? `${split.head}\n\n${body.trim()}\n` : null;
+      if (!split) return null;
+      const content = `${split.head}\n\n${body.trim()}\n`;
+      return isPrivate ? withPrivateFlag(content) : content;
     };
     const sidecarJson = (words: TimestampedWord[]) =>
       JSON.stringify(generateTimestampsJson(words), null, 2);
@@ -217,6 +228,7 @@ export async function importVideo(
           `Could not read the existing transcript at ${mdPath}, so nothing was changed. Try again. (${readErr})`,
         );
       }
+      if (existing && isPrivateVideoMarkdown(existing)) isPrivate = true;
       const content =
         (existing && splitImportedDoc(existing)?.hasComments && withBody(existing, final.text)) ||
         transcriptMarkdown(final.text);
@@ -251,11 +263,25 @@ export async function importVideo(
           `The video stub ${mdPath} disappeared while importing. Nothing was written; retry the import.`,
         );
       }
+      if (isPrivateVideoMarkdown(stub)) isPrivate = true;
       const parsed = parsePromotableStub(stub, mdPath, VIDEO_STUB);
       discussion = {
         discussionBlocks: parsed.discussionBlocks || ARTICLE_DISCUSSION_PROMPT,
         tags: parsed.extraTags.length ? parsed.extraTags : undefined,
       };
+    } else {
+      // A file already at this path (the video-id lookup missed it, or
+      // another upload has the same title) is written over: if it is private,
+      // what replaces it is too.
+      let there: string | null;
+      try {
+        there = await readRelayDocAtPath(mdPath, signal);
+      } catch (readErr) {
+        throw new Error(
+          `Could not check whether ${mdPath} is already there, so nothing was written. Try again. (${readErr})`,
+        );
+      }
+      if (there && isPrivateVideoMarkdown(there)) isPrivate = true;
     }
     // A video without captions still gets its document and lens: those are
     // what let it be referenced from course content, and neither depends on
@@ -329,10 +355,6 @@ export async function importVideo(
           );
         }
       }
-      // Note: this is a check, not a compare-and-swap -- the relay upsert
-      // replaces the whole document, so an edit landing between this read and
-      // the write below is still lost. That window is seconds rather than the
-      // minutes the cleanup itself takes.
       // Unreadable: skip the cleanup rather than write over notes we could
       // not see. The published transcript is complete without it.
       if (current === null) {
@@ -342,18 +364,28 @@ export async function importVideo(
         onStage?.("polish-skipped-doc-unreadable");
         return null;
       }
-      const now = splitImportedDoc(current);
-      if (!now || now.body !== splitImportedDoc(publishedContent)?.body) {
+      const publishedBody = splitImportedDoc(publishedContent)?.body;
+      const untouched = (text: string) => splitImportedDoc(text)?.body === publishedBody;
+      const edited = () => {
         console.warn(
           `[add-video] "${payload.title}"'s transcript was edited while the cleanup ran — keeping the edited document`,
         );
         onStage?.("polish-skipped-doc-edited");
         return null;
-      }
-      const finalMd = withBody(current, cleaned.text)!;
+      };
+      if (!untouched(current)) return edited();
 
       setStage("writing");
-      await updateRelayDoc(mdPath, publishedContent, finalMd, signal);
+      // In place, checked against the document as it is at the write: only
+      // the transcript's span is sent, so an edit made meanwhile above it (a
+      // note, `private: true`) merges instead of being written over.
+      let applied = false;
+      await editRelayDocTextById(publishedDocId, (live) => {
+        if (!untouched(live)) return live;
+        applied = true;
+        return withBody(live, cleaned.text)!;
+      }, signal);
+      if (!applied) return edited();
       // Only past this point do the aligned timings describe what the
       // document actually says.
       return aligned;

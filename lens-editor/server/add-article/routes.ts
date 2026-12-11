@@ -38,6 +38,10 @@ const MAX_LINKS_PER_CHECK = 300;
 const MAX_CANCEL_IDS = 200;
 /** How long a page's doc id is trusted: the offer polls, and a rename is rare. */
 const PAGE_ID_TTL_MS = 30_000;
+// A private import does not join a running public one: that job would write
+// the transcript without the flag.
+const PUBLIC_IMPORT_RUNNING =
+  "This video is already being imported, not as private. Import it again with the private option once that job has finished: the video is then marked private.";
 
 function validateUrl(raw: string): string | null {
   let parsed: URL;
@@ -194,6 +198,7 @@ export function createAddArticleRoutes(
         importMode?: unknown;
         createLens?: unknown;
         replaceExisting?: unknown;
+        private?: unknown;
         linkBack?: unknown;
       }>()
       .catch(() => null);
@@ -229,6 +234,16 @@ export function createAddArticleRoutes(
       return c.json({ error: "replaceExisting must be a boolean" }, 400);
     }
     const replaceExisting = body.replaceExisting === true;
+    if (body.private !== undefined && typeof body.private !== "boolean") {
+      return c.json({ error: "private must be a boolean" }, 400);
+    }
+    const isPrivate = body.private === true;
+    // A link-back can swap in a copy that is already in the library at once,
+    // with no job to mark it private. Private videos belong to Lens Edu
+    // courses, whose pages take no link-backs anyway.
+    if (isPrivate && body.linkBack !== undefined) {
+      return c.json({ error: "private can't be combined with a link-back: import the video on its own" }, 400);
+    }
 
     let linkBack: LinkBackTemplate | null = null;
     if (body.linkBack !== undefined) {
@@ -313,6 +328,14 @@ export function createAddArticleRoutes(
         });
         continue;
       }
+      if (isPrivate && !video) {
+        results.push({
+          url: shownUrl,
+          status: "invalid",
+          error: "Only YouTube videos can be private; import this one without the private option",
+        });
+        continue;
+      }
 
       // Dedup within the request AND against active jobs, so utm-tagged /
       // trailing-slash / mirror-host / youtu.be-vs-watch variants of one
@@ -352,6 +375,10 @@ export function createAddArticleRoutes(
         normalizeImportKey,
         link ? (job) => link.urls.every((spelling) => sameSourceAsJob(spelling, job)) : undefined,
       );
+      if (active && isPrivate && !active.private) {
+        results.push({ url: shownUrl, status: "invalid", id: active.id, error: PUBLIC_IMPORT_RUNNING });
+        continue;
+      }
       if (active) {
         if (link) queue.attachLinkBack(active.id, link);
         const row: ImportResultRow = { url: shownUrl, status: "already_queued", id: active.id };
@@ -363,7 +390,9 @@ export function createAddArticleRoutes(
         url,
         importMode,
         undefined,
-        link ? { replaceExisting, linkBack: [link], startedBy: link.doc_id } : { replaceExisting },
+        link
+          ? { replaceExisting, linkBack: [link], startedBy: link.doc_id }
+          : { replaceExisting, ...(isPrivate ? { private: true } : {}) },
       );
       const row: ImportResultRow = { url: shownUrl, status: "queued", id: job.id };
       if (source) source.row = row;
@@ -474,6 +503,9 @@ export function createAddArticleRoutes(
     if (job.status !== "failed" && job.status !== "cancelled") {
       return c.json({ error: "Only failed or cancelled jobs can be retried" }, 400);
     }
+    // Checked before the job's link-backs are taken, so a refusal keeps them.
+    const running = job.private ? queue.findActive(job.url, normalizeImportKey, (other) => !other.private) : undefined;
+    if (running) return c.json({ error: PUBLIC_IMPORT_RUNNING, id: running.id }, 409);
     const waiting = job.link_back?.length ? queue.takeLinkBacks(job.id) : [];
     const active = queue.findActive(
       job.url,
@@ -491,6 +523,7 @@ export function createAddArticleRoutes(
     const startedBy = waiting.some((link) => link.doc_id === job.started_by) ? job.started_by : undefined;
     const retried = queue.add(job.url, job.importMode, job.id, {
       replaceExisting: job.replaceExisting,
+      private: job.private,
       ...(waiting.length > 0 ? { linkBack: waiting } : {}),
       ...(startedBy ? { startedBy } : {}),
     });

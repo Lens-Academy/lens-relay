@@ -217,6 +217,49 @@ export async function resolveRelayDocIdByPath(
   return filemeta_uuid ? `${relayId}-${filemeta_uuid}` : null;
 }
 
+/**
+ * Change the markdown of the file at a full path in place: `change` maps its
+ * text to the new text, and only the span between what the two share at the
+ * start and at the end is rewritten (editRelayDoc), so the rest of the file
+ * keeps its authors and edits made meanwhile merge. Returns whether the file
+ * changed. Throws when no file is there.
+ */
+export async function editRelayDocText(
+  filePath: string,
+  change: (text: string) => string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const docId = await resolveRelayDocIdByPath(filePath, signal);
+  if (!docId) throw new Error(`No file at ${filePath}`);
+  return editRelayDocTextById(docId, change, signal);
+}
+
+/** editRelayDocText for a document whose id is known. */
+export async function editRelayDocTextById(
+  docId: string,
+  change: (text: string) => string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  return editRelayDoc(docId, (doc) => {
+    const text = doc.getText("contents");
+    const before = text.toString();
+    const after = change(before);
+    if (after === before) return false;
+    let start = 0;
+    while (start < before.length && start < after.length && before[start] === after[start]) start++;
+    let end = 0;
+    const most = Math.min(before.length, after.length) - start;
+    while (end < most && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+    // Never split a surrogate pair: half of one does not survive encoding.
+    if (/[\uD800-\uDBFF]/.test(before[start - 1] ?? "")) start--;
+    if (/[\uDC00-\uDFFF]/.test(before[before.length - end] ?? "")) end--;
+    doc.transact(() => {
+      text.delete(start, before.length - start - end);
+      text.insert(start, after.slice(start, after.length - end));
+    });
+  }, signal);
+}
+
 /** The current markdown of the file at a full path, or null when no file is
  *  there. */
 export async function readRelayDocAtPath(
@@ -322,6 +365,19 @@ export async function checkRelayVideoIds(
   videoIds: string[],
   signal?: AbortSignal,
 ): Promise<Record<string, string | null>> {
+  const files = await checkRelayVideoFiles(videoIds, signal);
+  return Object.fromEntries(Object.entries(files).map(([id, paths]) => [id, paths[0] ?? null]));
+}
+
+/**
+ * Every transcript file that holds each video, in path order (a library can
+ * hold two copies of one video). Paths are relative to the top folder, as in
+ * checkRelayVideoIds.
+ */
+export async function checkRelayVideoFiles(
+  videoIds: string[],
+  signal?: AbortSignal,
+): Promise<Record<string, string[]>> {
   if (videoIds.length === 0) return {};
 
   const { url, token } = getRelayConfig();
@@ -351,8 +407,12 @@ export async function checkRelayVideoIds(
 
   const data = JSON.parse(bytesToText(resp.bytes)) as {
     found: Record<string, string | null>;
+    all?: Record<string, string[]>;
   };
-  return data.found;
+  // A relay from before `all` names only the first file.
+  return Object.fromEntries(
+    Object.entries(data.found).map(([id, path]) => [id, data.all?.[id] ?? (path ? [path] : [])]),
+  );
 }
 
 /**

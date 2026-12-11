@@ -44,10 +44,11 @@ import {
   checkRelayDocsExist,
   checkRelayArticleUrls,
   createRelayAttachment,
-  checkRelayVideoIds,
+  checkRelayVideoFiles,
   readRelayDocAtPath,
   relayTranscriptFolder,
   editorOpenUrl,
+  editRelayDocText,
 } from "../add-video/relay-docs";
 import type { VideoInput } from "../add-video/video-url";
 import {
@@ -57,6 +58,7 @@ import {
 import {
   generateFilenameBase as generateVideoFilenameBase,
   generateVideoStubMarkdown,
+  withPrivateFlag,
 } from "../add-video/export";
 import { importVideo } from "../add-video/pipeline";
 import { resolveVideoEmbeds } from "./video-embeds";
@@ -191,24 +193,39 @@ async function processYouTubeVideo(
   signal?: AbortSignal,
 ): Promise<void> {
   // Duplicate check by video id -- the same relay check the bookmarklet
-  // endpoint uses. Degrades gracefully: a failed check must not block import.
+  // endpoint uses -- for every file that holds the video (a library can hold
+  // two). A failed check stops the import: without it a re-import could not
+  // find its document, a private import could not mark it, and any import
+  // could write a public second copy of a private video.
   setStage("checking-duplicates");
-  let existingPath: string | null | undefined;
-  let lookupFailed = false;
+  let existingPaths: string[];
   try {
-    existingPath = (await checkRelayVideoIds([video.video_id], signal))[
-      video.video_id
-    ];
+    existingPaths = (await checkRelayVideoFiles([video.video_id], signal))[video.video_id] ?? [];
   } catch (err) {
     signal?.throwIfAborted();
-    lookupFailed = true;
-    console.warn(`[add-article] video dedup check failed, proceeding: ${err}`);
+    throw new Error(
+      `Could not look up whether this video is already in the library, so nothing was ${job.replaceExisting ? "re-imported" : "imported"}. Try again. (${err instanceof Error ? err.message : err})`,
+    );
   }
+  const existingPath = existingPaths[0];
   const topFolder = relayTranscriptFolder().split("/")[0];
   // A video stub is not a duplicate for a full import: the transcript is
   // filled in under its notes.
   let stubPath: string | undefined;
+  // Said when a duplicate is skipped: the import still marked it private.
+  let marked = "";
   if (existingPath) {
+    // A private import marks the files before anything else, so one that is
+    // skipped, or fails later, still leaves the video private.
+    if (job.private) {
+      let changed = false;
+      for (const path of existingPaths) changed = (await markVideoPrivate(topFolder + path, signal)) || changed;
+      if (changed) {
+        marked = existingPaths.length > 1
+          ? `. It is now marked private, in all ${existingPaths.length} files that hold it: ${existingPaths.map((path) => topFolder + path).join(", ")}.`
+          : ". It is now marked private.";
+      }
+    }
     let content: string | null = null;
     try {
       content = await readRelayDocAtPath(topFolder + existingPath, signal);
@@ -221,7 +238,7 @@ async function processYouTubeVideo(
       job.relay_url = editorOpenUrl(topFolder + existingPath);
       if (behavior.stubOnly) {
         throw new DuplicateDocumentError(
-          `A video stub already exists for this video: ${topFolder}${existingPath}`,
+          `A video stub already exists for this video: ${topFolder}${existingPath}${marked}`,
           topFolder + existingPath,
         );
       }
@@ -231,15 +248,8 @@ async function processYouTubeVideo(
   if (existingPath && !stubPath && !job.replaceExisting) {
     job.relay_url = editorOpenUrl(topFolder + existingPath);
     throw new DuplicateDocumentError(
-      `This video was already imported: ${topFolder}${existingPath}`,
+      `This video was already imported: ${topFolder}${existingPath}${marked}`,
       topFolder + existingPath,
-    );
-  }
-  // A re-import must know which document it replaces: guessing the path from
-  // the title could write a second transcript for the same video.
-  if (job.replaceExisting && lookupFailed) {
-    throw new Error(
-      "Could not look up the existing transcript for this video, so nothing was re-imported. Try again.",
     );
   }
   const replaceExisting = job.replaceExisting && existingPath && !stubPath
@@ -259,7 +269,12 @@ async function processYouTubeVideo(
     signal?.throwIfAborted();
     await createRelayDoc(
       mdPath,
-      generateVideoStubMarkdown({ title: meta.title, channel: meta.channel, url: video.url }),
+      generateVideoStubMarkdown({
+        title: meta.title,
+        channel: meta.channel,
+        url: video.url,
+        private: job.private,
+      }),
       signal,
     );
     job.relay_url = editorOpenUrl(mdPath);
@@ -278,6 +293,7 @@ async function processYouTubeVideo(
     createLens: behavior.createLens,
     replaceExisting,
     stubPath,
+    private: job.private,
     signal,
     onStage: setStage,
     // Surface the link as soon as the path is known -- the placeholder doc
@@ -291,6 +307,25 @@ async function processYouTubeVideo(
   console.log(
     `[add-article] Imported video transcript for ${job.url} ("${payload.title}")`,
   );
+}
+
+/**
+ * Mark a video's file private where it stands: only its frontmatter changes
+ * (editRelayDocText), so its notes keep their authors. Returns whether the
+ * file changed. Throws when it cannot be marked, so a private import never
+ * goes on with the video public.
+ */
+async function markVideoPrivate(path: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const changed = await editRelayDocText(path, withPrivateFlag, signal);
+    if (changed) console.log(`[add-article] Marked ${path} private`);
+    return changed;
+  } catch (err) {
+    signal?.throwIfAborted();
+    throw new Error(
+      `${path} is already in the library but could not be marked private, so nothing was imported. Add "private: true" to its frontmatter, or try again. (${err instanceof Error ? err.message : err})`,
+    );
+  }
 }
 
 function documentTitle(markdown: string): string | undefined {

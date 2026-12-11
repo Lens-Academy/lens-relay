@@ -247,6 +247,19 @@ soft / 20 MiB hard, `overwrite` keeps the file id), `read` returns image attachm
 MCP image blocks, and `POST /doc/attachment` answers 409 on same-path-different-bytes.
 See the attachments section of `docs/server-ops.md`.
 
+**Private videos** (`lens-editor/server/add-video/export.ts`, `add-article/routes.ts`, MCP `import_source`
+`private`): the Add Source page's "Private video" box and `import_source` `private: true` write `private: true`
+into a video's `Lens Edu/video_transcripts/` file (YouTube only; article URLs and link-backs are refused with
+it). A private import marks every file already in the library that holds the video (`/doc/check-video-ids`
+answers `all` of them) before anything else, in place (`editRelayDocText`), so they are private even when the
+import is skipped or fails; nothing (a re-import, a stub fill, a fresh import over a file at the same path, the
+transcript cleanup, which also edits in place) takes the flag off. "Private" is checked by the platform's own
+parse (`platformReadsPrivate`: first line exactly `---`, unique keys, no BOM); a frontmatter the platform cannot
+read makes the import fail rather than report the video private. A video import, or an article's embedded
+video, whose library lookup fails imports nothing. The Lens platform reads the flag and shows the video and its
+transcript only to members of a cohort whose course uses it. The file, `url:` included, is still mirrored to the
+public lens-edu GitHub repos by relay-git-sync.
+
 **Large uploads over MCP** (`crates/relay/src/mcp/upload.rs`, `mcp/tools/upload_link.rs`): the
 `upload_link` tool returns a one-off `POST /mcp/upload/<ticket>` link (10 min, one path, single use) that a
 shell can `curl --data-binary` a whole `.md`/`.html` file to, so large content needs neither the token nor

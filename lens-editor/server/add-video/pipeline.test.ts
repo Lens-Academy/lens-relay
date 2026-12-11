@@ -41,6 +41,8 @@ const runImport = () =>
   });
 
 describe('importVideo', () => {
+  // What the cleanup wrote, in order.
+  let cleanupWrites: string[] = [];
   beforeEach(() => {
     vi.resetAllMocks();
     mockFs.mkdir.mockResolvedValue(undefined);
@@ -60,6 +62,16 @@ describe('importVideo', () => {
       }
     );
     mockRelayDocs.readRelayDocText.mockImplementation(async () => published);
+    // The cleanup's in-place edit, made to the document as it reads back.
+    cleanupWrites = [];
+    mockRelayDocs.editRelayDocTextById.mockImplementation(
+      async (docId: string, change: (text: string) => string) => {
+        const before = await mockRelayDocs.readRelayDocText(docId);
+        const after = change(before);
+        if (after !== before) cleanupWrites.push(after);
+        return after !== before;
+      }
+    );
     mockRelayDocs.relayTranscriptFolder.mockReturnValue(
       'Lens Edu/video_transcripts'
     );
@@ -152,7 +164,7 @@ describe('importVideo', () => {
 
     await runImport();
 
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
     const [, json] = timestampWrites()[0];
     expect(JSON.parse(String(json)).map((w: { text: string }) => w.text)).toEqual(
       ['hello', 'world']
@@ -201,8 +213,7 @@ describe('importVideo', () => {
   it('updates relay doc with final content after processing', async () => {
     await runImport();
 
-    // Should have called updateRelayDoc to replace placeholder
-    expect(mockRelayDocs.updateRelayDoc).toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(1);
   });
 
   it('cleans up work directory after processing', async () => {
@@ -226,7 +237,7 @@ describe('importVideo', () => {
       expect.stringContaining('hello world'),
       undefined
     );
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
   });
 
   // Readers can edit the transcript while the cleanup is still running, and a
@@ -238,7 +249,7 @@ describe('importVideo', () => {
 
     await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
 
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
   });
 
   it('gives a new transcript a discussion area above the text', async () => {
@@ -264,10 +275,31 @@ describe('importVideo', () => {
 
     await runImport();
 
-    const [, , finalMd] = mockRelayDocs.updateRelayDoc.mock.calls[0];
+    const finalMd = cleanupWrites[0];
     expect(finalMd).toContain('%%\nLuc: worth a lens?\n\n%%');
     expect(finalMd).toContain('Hello world.');
     expect(finalMd).not.toContain('hello world');
+  });
+
+  // Prevents: `private: true`, added by a private import of the same video
+  // while the cleanup ran, being written over by the cleanup.
+  it('keeps an edit made above the transcript between the check and the write', async () => {
+    let published = '';
+    let reads = 0;
+    mockRelayDocs.upsertRelayDocReturningId.mockImplementation(
+      async (_path: string, content: string) => {
+        published = content;
+        return 'doc-1';
+      }
+    );
+    mockRelayDocs.readRelayDocText.mockImplementation(async () =>
+      ++reads === 1 ? published : published.replace('\n---\n', '\nprivate: true\n---\n')
+    );
+
+    await runImport();
+
+    expect(cleanupWrites[0]).toContain('\nprivate: true\n---\n');
+    expect(cleanupWrites[0]).toContain('Hello world.');
   });
 
   // The transcript has a notes area people write in while the cleanup runs,
@@ -278,9 +310,35 @@ describe('importVideo', () => {
 
     await expect(runImport()).resolves.toEqual({ mdPath: expect.any(String) });
 
-    expect(mockRelayDocs.updateRelayDoc).not.toHaveBeenCalled();
+    expect(cleanupWrites).toHaveLength(0);
     const json = mockRelayDocs.createRelayDoc.mock.calls[0][1];
     expect(JSON.parse(json).map((w: { text: string }) => w.text)).toEqual(['hello', 'world']);
+  });
+
+  // Prevents: a video licensed to course participants only losing its flag
+  // when the cleanup rewrites the transcript.
+  it('writes a private video private, and keeps it so through the cleanup', async () => {
+    await importVideo('test-job', makePayload(), new Date().toISOString(), {
+      createLens: false,
+      private: true,
+    });
+
+    const published = mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1];
+    expect(published).toContain('url: "https://www.youtube.com/watch?v=abc123"\nprivate: true\n');
+    const cleaned = cleanupWrites[0];
+    expect(cleaned).toContain('\nprivate: true\n');
+    expect(cleaned).toContain('Hello world.');
+  });
+
+  // Prevents: a plain import that missed the existing file (its video-id
+  // lookup failed, or another upload has the same title) writing over a
+  // private one without the flag.
+  it('keeps a private file private when a fresh import writes over it', async () => {
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue('---\ntitle: "Old"\nprivate: true\n---\n\nOld.\n');
+
+    await importVideo('test-job', makePayload(), new Date().toISOString(), { createLens: false });
+
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1]).toContain('\nprivate: true\n');
   });
 
   // Prevents a regression to the old "Transcript processing failed" doc, which
@@ -294,8 +352,7 @@ describe('importVideo', () => {
     const wrote = [
       ...mockRelayDocs.createRelayDoc.mock.calls,
       ...mockRelayDocs.upsertRelayDocReturningId.mock.calls,
-      ...mockRelayDocs.updateRelayDoc.mock.calls,
-    ].map((c) => String(c[c.length - 2]));
+    ].map((c) => String(c[c.length - 2])).concat(cleanupWrites);
     expect(wrote.some((c) => c.includes('processing failed'))).toBe(false);
   });
 });
@@ -464,6 +521,32 @@ describe('importVideo with replaceExisting', () => {
     expect(md).toBe('---\ntitle: "Old"\nfrom: "1:00"\n---\n\n%%\nLuc: keep this\n%%\n\nHello world.\n');
   });
 
+  // Prevents: a re-import making a private video public again by writing a
+  // fresh frontmatter without the flag.
+  it('keeps a private transcript private, with or without notes, and can make one private', async () => {
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue('---\ntitle: "Old"\nprivate: true\n---\n\nOld transcript.\n');
+    await reimport();
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[0][1]).toContain('\nprivate: true\n');
+
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue(
+      '---\ntitle: "Old"\nprivate: true\n---\n\n%%\nkeep\n%%\n\nOld transcript.\n'
+    );
+    await reimport();
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[1][1]).toBe(
+      '---\ntitle: "Old"\nprivate: true\n---\n\n%%\nkeep\n%%\n\nHello world.\n'
+    );
+
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue('---\ntitle: "Old"\n---\n\n%%\nkeep\n%%\n\nOld transcript.\n');
+    await importVideo('test-job', makePayload(), new Date().toISOString(), {
+      createLens: false,
+      replaceExisting: { mdPath: existing },
+      private: true,
+    });
+    expect(mockRelayDocs.upsertRelayDocReturningId.mock.calls[2][1]).toBe(
+      '---\ntitle: "Old"\nprivate: true\n---\n\n%%\nkeep\n%%\n\nHello world.\n'
+    );
+  });
+
   it('uses the human captions as they are, without a cleanup pass', async () => {
     await importVideo(
       'test-job',
@@ -514,6 +597,19 @@ describe('importVideo over a video stub', () => {
     expect(md).toContain('  - "curated"');
     expect(md).not.toContain('video-stub');
     expect(md).not.toContain('Add discussion note here');
+  });
+
+  // Prevents: filling in a private stub writing the transcript public.
+  it('keeps a private stub private when the transcript is filled in', async () => {
+    mockRelayDocs.readRelayDocAtPath.mockResolvedValue(
+      stub.replace('url: "https://www.youtube.com/watch?v=abc123"\n', '$&private: true\n')
+    );
+
+    await importVideo('test-job', makePayload(), new Date().toISOString(), { createLens: false, stubPath });
+
+    for (const [, md] of mockRelayDocs.upsertRelayDocReturningId.mock.calls) {
+      expect(md).toContain('\nprivate: true\n');
+    }
   });
 
   it('writes nothing when the stub gained text outside its notes', async () => {

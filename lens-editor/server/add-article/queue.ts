@@ -178,7 +178,12 @@ export class ArticleJobQueue {
     url: string,
     importMode: ArticleImportMode,
     retryOf?: string,
-    options: { replaceExisting?: boolean; linkBack?: JobLinkBack[]; startedBy?: string } = {},
+    options: {
+      replaceExisting?: boolean;
+      private?: boolean;
+      linkBack?: JobLinkBack[];
+      startedBy?: string;
+    } = {},
   ): ArticleJob {
     evictFinishedJobs(this.jobs, FINISHED_JOB_TTL_MS);
     const id = randomUUID().slice(0, 8);
@@ -194,6 +199,7 @@ export class ArticleJobQueue {
       report_persistence: "pending",
       retry_of: retryOf,
       ...(options.replaceExisting ? { replaceExisting: true } : {}),
+      ...(options.private ? { private: true } : {}),
       ...(options.linkBack?.length ? { link_back: options.linkBack } : {}),
       ...(options.startedBy ? { started_by: options.startedBy } : {}),
       created_at: now,

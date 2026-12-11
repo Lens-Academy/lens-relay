@@ -87,6 +87,11 @@ export interface ArticleJob {
    *  replacing its transcript and timings in place, instead of skipping it as
    *  a duplicate. */
   replaceExisting?: boolean;
+  /** YouTube videos only: write the transcript (or stub) with `private: true`,
+   *  so the Lens platform shows the video and its transcript only to members
+   *  of a cohort whose course uses it. A video already in the library is
+   *  marked private instead of being left as it was. */
+  private?: boolean;
   /** Pages whose links to this source become wikilinks once the job ends. */
   link_back?: JobLinkBack[];
   /** Doc id of the page whose link-back created the job; absent for an import

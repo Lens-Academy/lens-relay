@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import {
   checkRelayArticleUrls,
+  checkRelayVideoFiles,
+  checkRelayVideoIds,
   createRelayAttachment,
   createRelayDoc,
   editRelayDoc,
+  editRelayDocText,
   findRelayAttachmentByHash,
   linkRelaySource,
   listRelayFrontmatters,
@@ -132,6 +135,24 @@ describe('checkRelayArticleUrls', () => {
   });
 });
 
+describe('checkRelayVideoFiles', () => {
+  it('lists every file that holds a video, and still reads a relay without `all`', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        found: { a: '/video_transcripts/a.md', b: null },
+        all: { a: ['/video_transcripts/a.md', '/video_transcripts/a-copy.md'], b: [] },
+      }),
+    );
+    expect(await checkRelayVideoFiles(['a', 'b'])).toEqual({
+      a: ['/video_transcripts/a.md', '/video_transcripts/a-copy.md'],
+      b: [],
+    });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { found: { a: '/video_transcripts/a.md', b: null } }));
+    expect(await checkRelayVideoIds(['a', 'b'])).toEqual({ a: '/video_transcripts/a.md', b: null });
+  });
+});
+
 describe('createRelayAttachment', () => {
   it('POSTs raw bytes and returns the relay reply', async () => {
     mockFetch.mockResolvedValueOnce(
@@ -228,6 +249,35 @@ describe('editRelayDoc', () => {
     // An edit that registers its author but then finds no change must not leave the entry.
     expect(await editRelayDoc('x', () => false)).toBe(false);
     expect(posted).toHaveLength(0);
+  });
+});
+
+describe('editRelayDocText', () => {
+  // Prevents: a one-line frontmatter change rewriting the whole file, which
+  // took every line's authorship and lost edits made meanwhile.
+  it('rewrites only the changed span, found by its path', async () => {
+    const doc = new Y.Doc();
+    doc.getText('contents').insert(0, '---\ntitle: x\n---\n\n%%\nA note 🎓 that is long enough to show if the whole file were sent again.\n%%\n');
+    const posted: Uint8Array[] = [];
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/debug/resolve')) return jsonResponse(200, { filemeta_uuid: 'u' });
+      if (url.endsWith('/auth')) return jsonResponse(200, { baseUrl: 'http://localhost:8090/d/x', token: 't' });
+      if (url.endsWith('/as-update')) {
+        const bytes = Y.encodeStateAsUpdate(doc);
+        return { ok: true, status: 200, statusText: '', headers: new Headers(), arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+      }
+      if (url.endsWith('/update')) { posted.push(new Uint8Array(init!.body as Uint8Array)); return jsonResponse(200, ''); }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    expect(await editRelayDocText('Lens Edu/v.md', (t) => t.replace('---\n\n', 'private: true\n---\n\n'))).toBe(true);
+    Y.applyUpdate(doc, posted[0]);
+    expect(doc.getText('contents').toString()).toBe('---\ntitle: x\nprivate: true\n---\n\n%%\nA note 🎓 that is long enough to show if the whole file were sent again.\n%%\n');
+    // Only the new line was sent, not the file again.
+    expect(posted[0].length).toBeLessThan(60);
+
+    expect(await editRelayDocText('Lens Edu/v.md', (t) => t)).toBe(false);
+    expect(posted).toHaveLength(1);
   });
 });
 

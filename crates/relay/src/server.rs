@@ -6447,7 +6447,11 @@ struct CheckVideoIdsRequest {
 
 #[derive(Serialize)]
 struct CheckVideoIdsResponse {
+    /// The first file (in path order) that holds each video, or null.
     found: std::collections::HashMap<String, Option<String>>,
+    /// Every file that holds each video, in path order: marking a video
+    /// private has to reach each copy.
+    all: std::collections::HashMap<String, Vec<String>>,
 }
 
 async fn handle_check_video_ids(
@@ -6463,19 +6467,19 @@ async fn handle_check_video_ids(
     };
 
     let all_paths = server_state.doc_resolver().all_paths();
-    let matching_paths: Vec<String> = all_paths
+    let mut matching_paths: Vec<String> = all_paths
         .into_iter()
         .filter(|p| p.starts_with(&prefix) && p.ends_with(".md"))
         .collect();
+    matching_paths.sort();
 
-    let mut found: std::collections::HashMap<String, Option<String>> =
-        body.video_ids.iter().map(|id| (id.clone(), None)).collect();
+    let mut all: std::collections::HashMap<String, Vec<String>> = body
+        .video_ids
+        .iter()
+        .map(|id| (id.clone(), Vec::new()))
+        .collect();
 
     for path in &matching_paths {
-        if found.values().all(|v| v.is_some()) {
-            break;
-        }
-
         let doc_id = match server_state.doc_resolver().resolve_path(path) {
             Some(doc_info) => doc_info.doc_id,
             None => continue,
@@ -6492,17 +6496,20 @@ async fn handle_check_video_ids(
 
         let rel_path = format!("/{}", &path[body.folder.len()..].trim_start_matches('/'));
 
-        for (video_id, slot) in found.iter_mut() {
-            if slot.is_none()
-                && (content.contains(&format!("watch?v={}", video_id))
-                    || content.contains(&format!("/shorts/{}", video_id)))
+        for (video_id, paths) in all.iter_mut() {
+            if content.contains(&format!("watch?v={}", video_id))
+                || content.contains(&format!("/shorts/{}", video_id))
             {
-                *slot = Some(rel_path.clone());
+                paths.push(rel_path.clone());
             }
         }
     }
 
-    Ok(Json(CheckVideoIdsResponse { found }))
+    let found = all
+        .iter()
+        .map(|(id, paths)| (id.clone(), paths.first().cloned()))
+        .collect();
+    Ok(Json(CheckVideoIdsResponse { found, all }))
 }
 
 /// Read up to `max_bytes` (rounded down to a UTF-8 char boundary) of a loaded
@@ -9623,6 +9630,60 @@ mod test {
 
         assert_eq!(status, StatusCode::OK);
         assert!(body["found"]["GMTDrG3hYJ0"].is_null());
+        assert_eq!(body["all"]["GMTDrG3hYJ0"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn check_video_ids_lists_every_file_that_holds_the_video() {
+        let server = Server::new_for_test();
+        insert_test_folder_doc(
+            &server,
+            "Lens Edu",
+            &[
+                (
+                    "/video_transcripts/b-copy.md",
+                    "11111111-1111-4111-8111-111111111111",
+                    "markdown",
+                ),
+                (
+                    "/video_transcripts/a-lecture.md",
+                    "22222222-2222-4222-8222-222222222222",
+                    "markdown",
+                ),
+            ],
+        )
+        .await;
+        for id in [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+        ] {
+            insert_test_content_doc(
+                &server,
+                id,
+                "---\nurl: \"https://www.youtube.com/watch?v=5KVDDfAkRgc\"\n---\n",
+            )
+            .await;
+        }
+
+        let (status, body) = post_check_video_ids(
+            &server,
+            json!({
+                "folder": "Lens Edu",
+                "subfolder": "video_transcripts",
+                "video_ids": ["5KVDDfAkRgc"]
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["found"]["5KVDDfAkRgc"], "/video_transcripts/a-lecture.md");
+        assert_eq!(
+            body["all"]["5KVDDfAkRgc"],
+            json!([
+                "/video_transcripts/a-lecture.md",
+                "/video_transcripts/b-copy.md"
+            ])
+        );
     }
 
     async fn post_check_source_urls(
