@@ -2261,6 +2261,8 @@ mod tests {
             ("a -{--x--}-} b", "a --} b", "a  b"),
             // math and code
             ("Range $0.65\\text{--}0.85$ here.", "\\text{--}0.85", "\\text0.85"),
+            // delimiters sharing characters are text, even outside math
+            ("Range \\text{--}0.85 here.", "\\text{--}0.85", "\\text0.85"),
             ("Use `{++x` here.", "`{++x`", "`x`"),
             ("```\n{++ x\n```\n", "{++ x", " x"),
             // removing it would join a deletion and an insertion into one change

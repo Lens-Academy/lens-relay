@@ -118,14 +118,19 @@ fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
                     i += 2;
                     continue;
                 }
-                let close = match bytes[i] {
-                    b'`' => line[i + 1..].find('`'),
-                    b'$' => inline_math_close(line, i),
+                // The span's length from `i`, closer included
+                let span = match bytes[i] {
+                    b'`' => code_span_len(line, i),
+                    b'$' => inline_math_close(line, i).map(|close| close + 2),
+                    b'\\' if matches!(bytes.get(i + 1), Some(b'(' | b'[')) => {
+                        let closer = if bytes[i + 1] == b'(' { "\\)" } else { "\\]" };
+                        line[i + 2..].find(closer).map(|close| close + 4)
+                    }
                     _ => None,
                 };
-                if let (None, Some(close)) = (display_math, close) {
-                    out.push((pos + i, pos + i + 1 + close + 1));
-                    i += close + 2;
+                if let (None, Some(len)) = (display_math, span) {
+                    out.push((pos + i, pos + i + len));
+                    i += len;
                     continue;
                 }
                 i += 1;
@@ -138,6 +143,22 @@ fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
         out.push((start, raw.len()));
     }
     out
+}
+
+/// For a run of backticks at `open` in `line`: the length of the code span
+/// it opens, up to a run of as many backticks.
+fn code_span_len(line: &str, open: usize) -> Option<usize> {
+    let run = line[open..].bytes().take_while(|&b| b == b'`').count();
+    let mut i = open + run;
+    while let Some(next) = line[i..].find('`') {
+        let at = i + next;
+        let len = line[at..].bytes().take_while(|&b| b == b'`').count();
+        if len == run {
+            return Some(at + len - open);
+        }
+        i = at + len;
+    }
+    None
 }
 
 /// For a `$` at `open` in `line`: the offset (from `open + 1`) of the `$`
@@ -158,17 +179,25 @@ fn inline_math_close(line: &str, open: usize) -> Option<usize> {
 
 /// Suggestion delimiters in `raw` that belong to no markup in either parser,
 /// outside code and math: half of a suggestion whose other half is gone.
-/// Broken syntax, not a change anyone proposed.
+/// Broken syntax, not a change anyone proposed. Delimiters that share
+/// characters (`{--}`) are text, not a fragment.
 pub fn stray_delimiters(raw: &str) -> Vec<(usize, usize)> {
     let mut taken = markup_ranges(raw);
     taken.extend(literal_ranges(raw));
-    let mut out: Vec<(usize, usize)> = SUGGESTION_DELIMITERS
+    let mut all: Vec<(usize, usize)> = SUGGESTION_DELIMITERS
         .iter()
         .flat_map(|d| raw.match_indices(d).map(|(i, d)| (i, i + d.len())))
-        .filter(|&(from, to)| !taken.iter().any(|&(a, b)| from < b && to > a))
         .collect();
-    out.sort_unstable();
-    out
+    all.sort_unstable();
+    let overlaps = |i: usize| {
+        let (a, b) = all[i];
+        (i > 0 && all[i - 1].1 > a) || all.get(i + 1).is_some_and(|n| n.0 < b)
+    };
+    (0..all.len())
+        .filter(|&i| !overlaps(i))
+        .map(|i| all[i])
+        .filter(|&(from, to)| !taken.iter().any(|&(a, b)| from < b && to > a))
+        .collect()
 }
 
 /// Every markup construct of `raw` in document order, as its text and
@@ -847,9 +876,7 @@ pub fn merge_edit(
                     }
                     ChangeTag::Insert => {
                         let v = changes[ci].1.as_str();
-                        if changes[ci].2 {
-                            push_fresh(&mut fresh, ins_text.len(), ins_text.len() + v.len());
-                        }
+                        push_fresh(&mut fresh, ins_text.len(), ins_text.len() + v.len());
                         ins_text.push_str(v);
                         ci += 1;
                     }
@@ -1034,17 +1061,16 @@ pub fn merge_edit(
 /// Words diffed per table cell when old and new have the same cell
 /// separators: a tie in the word diff must never match spaces instead of a
 /// `|`, which would glue two cells into one suggestion. When the cells
-/// change (a row, column or cell added or removed), whole lines: one
-/// pending change per run of changed rows, its line breaks inside it, so it
-/// is accepted or rejected whole and never leaves a malformed table.
-///
-/// The third field marks inserted text the AI wrote; inside a whole-line
-/// change, the words it keeps are old text, so they keep their authors.
-fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String, bool)> {
-    let words = |o: &str, n: &str| -> Vec<(ChangeTag, String, bool)> {
+/// change, rows only added or removed are whole lines, line breaks inside
+/// the markup, so each run is accepted or rejected whole. Rows rewritten (a
+/// column or cell added or removed) go by words, so the words they keep stay
+/// outside the markup and keep their authors (a copy inside a pending
+/// insertion would be the AI's once accepted).
+fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String)> {
+    let words = |o: &str, n: &str| -> Vec<(ChangeTag, String)> {
         TextDiff::from_words(o, n)
             .iter_all_changes()
-            .map(|c| (c.tag(), c.value().to_string(), c.tag() == ChangeTag::Insert))
+            .map(|c| (c.tag(), c.value().to_string()))
             .collect()
     };
     let (old_cells, new_cells) = (split_cells(old), split_cells(new));
@@ -1052,7 +1078,7 @@ fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String, bool)> {
         let mut out = Vec::new();
         for (i, (o, n)) in old_cells.into_iter().zip(new_cells).enumerate() {
             if i > 0 {
-                out.push((ChangeTag::Equal, "|".to_string(), false));
+                out.push((ChangeTag::Equal, "|".to_string()));
             }
             out.extend(words(o, n));
         }
@@ -1061,17 +1087,14 @@ fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String, bool)> {
     let mut out = Vec::new();
     let (mut del, mut ins) = (String::new(), String::new());
     let flush = |out: &mut Vec<_>, del: &mut String, ins: &mut String| {
-        let kept = words(del, ins);
-        if !del.is_empty() {
-            out.push((ChangeTag::Delete, std::mem::take(del), false));
+        if !del.is_empty() && !ins.is_empty() {
+            out.extend(words(del, ins));
+        } else if !del.is_empty() {
+            out.push((ChangeTag::Delete, del.clone()));
+        } else if !ins.is_empty() {
+            out.push((ChangeTag::Insert, ins.clone()));
         }
-        for (tag, v, _) in kept {
-            match tag {
-                ChangeTag::Insert => out.push((ChangeTag::Insert, v, true)),
-                ChangeTag::Equal => out.push((ChangeTag::Insert, v, false)),
-                ChangeTag::Delete => {}
-            }
-        }
+        del.clear();
         ins.clear();
     };
     for c in TextDiff::from_lines(old, new).iter_all_changes() {
@@ -1080,7 +1103,7 @@ fn word_changes(old: &str, new: &str) -> Vec<(ChangeTag, String, bool)> {
             ChangeTag::Insert => ins.push_str(c.value()),
             ChangeTag::Equal => {
                 flush(&mut out, &mut del, &mut ins);
-                out.push((ChangeTag::Equal, c.value().to_string(), false));
+                out.push((ChangeTag::Equal, c.value().to_string()));
             }
         }
     }
@@ -1684,47 +1707,51 @@ mod tests {
     #[test]
     fn b_table_structure_changes_stay_pending_changes() {
         let t = "| A | B |\n|---|---|\n| x | y |\n";
-        for (old, new) in [
+        for (old, new, whole_rows) in [
             // row added, removed, added empty
-            ("| x | y |\n", "| x | y |\n| p | q |\n"),
-            ("|---|---|\n| x | y |\n", "|---|---|\n"),
-            ("| x | y |\n", "| x | y |\n|  |  |\n"),
+            ("| x | y |\n", "| x | y |\n| p | q |\n", true),
+            ("|---|---|\n| x | y |\n", "|---|---|\n", true),
+            ("| x | y |\n", "| x | y |\n|  |  |\n", true),
             // column added, removed (in every row)
-            ("| A | B |\n|---|---|\n| x | y |\n", "| A | B | C |\n|---|---|---|\n| x | y | z |\n"),
-            ("| A | B |\n|---|---|\n| x | y |\n", "| A |\n|---|\n| x |\n"),
+            ("| A | B |\n|---|---|\n| x | y |\n", "| A | B | C |\n|---|---|---|\n| x | y | z |\n", false),
+            ("| A | B |\n|---|---|\n| x | y |\n", "| A |\n|---|\n| x |\n", false),
             // one cell added, one removed
-            ("| x | y |", "| x | y | z |"),
-            ("| x | y |", "| x |"),
+            ("| x | y |", "| x | y | z |", false),
+            ("| x | y |", "| x |", false),
         ] {
             let edit = merge_edit(t, old, new, "AI", 1).unwrap();
             let result = apply_merge(t, &edit);
             let spans = parse(&result);
             assert_eq!(accepted_view(&spans), t.replace(old, new), "{}", result);
             assert_eq!(base_view(&spans), t, "{}", result);
-            // One change of whole rows, accepted or rejected whole: it
-            // opens at a line start and holds its line breaks.
-            let changes = spans.iter().filter(|s| matches!(s, Span::Suggestion { .. })).count();
-            assert_eq!(changes, 1, "{}", result);
-            for line in result.lines() {
-                let open = [line.find("{--"), line.find("{++")].into_iter().flatten().min();
-                assert!(open.is_none_or(|i| i == 0 || &line[..i] == "--}"), "{}", result);
+            if whole_rows {
+                // One change, accepted or rejected whole, line break inside
+                let changes: Vec<_> =
+                    spans.iter().filter(|s| matches!(s, Span::Suggestion { .. })).collect();
+                assert_eq!(changes.len(), 1, "{}", result);
+                assert!(result.contains("\n++}") || result.contains("\n--}"), "{}", result);
             }
         }
     }
 
-    // A column added rewrites whole rows, but the words it keeps are the
-    // human's: only the new ones may be minted as the AI's.
+    // A column added rewrites rows, but the words it keeps stay outside the
+    // markup: a copy inside a pending insertion would be the AI's once
+    // accepted, and the AI could then edit the human's words directly.
     #[test]
-    fn b_table_structure_change_keeps_old_words_matchable() {
+    fn b_table_structure_change_leaves_kept_words_alone() {
         let t = "| Alpha | Beta |\n|---|---|\n| Gamma | Delta |\n";
-        let edit = merge_edit(t, t, &t.replace("Beta |", "Beta | Zeta |").replace("---|\n", "---|---|\n").replace("Delta |", "Delta | Omega |"), "AI", 1).unwrap();
-        let ins = edit.replacement.rfind("{++").unwrap();
-        let fresh = |word: &str| {
-            let at = ins + edit.replacement[ins..].find(word).unwrap();
-            edit.unmatchable.iter().any(|&(a, b)| a <= at && at < b)
-        };
-        assert!(fresh("Zeta") && fresh("Omega"), "{}", edit.replacement);
-        assert!(!fresh("Gamma") && !fresh("Delta"), "{}", edit.replacement);
+        let new = t
+            .replace("Beta |", "Beta | Zeta |")
+            .replace("---|\n", "---|---|\n")
+            .replace("Delta |", "Delta | Omega |");
+        let result = apply_merge(t, &merge_edit(t, t, &new, "AI", 1).unwrap());
+        for span in parse(&result) {
+            if let Span::Suggestion { deleted, inserted, .. } = span {
+                for word in ["Alpha", "Beta", "Gamma", "Delta"] {
+                    assert!(!deleted.contains(word) && !inserted.contains(word), "{}", result);
+                }
+            }
+        }
     }
 
     #[test]
@@ -1739,6 +1766,9 @@ mod tests {
         assert_eq!(strays, vec!["++}"]);
         assert_eq!(stray_delimiters(raw)[0].0, raw.find("++}").unwrap());
         // a nested list item is no code; a substitution without `~>` is markup
+        // delimiters sharing characters, \( \) and \[ \] math, double-backtick code
+        let raw = "Range \\[ 0.65\\text{--}0.85 \\] and \\(a ++} b\\), {--} x, ``a++}b`` y\n";
+        assert_eq!(stray_delimiters(raw), vec![]);
         let raw = "- item\n    - sub ++} left\n\nSome {~~a~~} text\n";
         assert_eq!(stray_delimiters(raw), vec![(raw.find("++}").unwrap(), raw.find("++}").unwrap() + 3)]);
     }
