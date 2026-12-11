@@ -257,8 +257,12 @@ transcript cleanup, which also edits in place) takes the flag off. "Private" is 
 parse (`platformReadsPrivate`: first line exactly `---`, unique keys, no BOM); a frontmatter the platform cannot
 read makes the import fail rather than report the video private. A video import, or an article's embedded
 video, whose library lookup fails imports nothing. The Lens platform reads the flag and shows the video and its
-transcript only to members of a cohort whose course uses it. The file, `url:` included, is still mirrored to the
-public lens-edu GitHub repos by relay-git-sync.
+transcript only to members of a cohort whose course uses it. On the way to the public GitHub repos, relay-git-sync
+seals any Markdown file whose frontmatter may read as private, in any folder: it writes the title, channel,
+`private: true` and `sealed: v1`, then the whole file encrypted with `PRIVATE_VIDEO_KEY`, and seals the
+`.timestamps.json` beside it too (our relay-git-sync fork, `private_content.py`); the platform holds the same key and
+opens them when it fetches the repo. Deploy order, key handling and known gaps: "Private videos" in
+`docs/server-ops.md`.
 
 **Large uploads over MCP** (`crates/relay/src/mcp/upload.rs`, `mcp/tools/upload_link.rs`): the
 `upload_link` tool returns a one-off `POST /mcp/upload/<ticket>` link (10 min, one path, single use) that a

@@ -50,8 +50,11 @@
 # new mount takes effect only when this script recreates the container, not
 # on `docker restart`. COMMIT_INTERVAL
 # sets the git commit+push cadence in seconds (default 10 upstream; we run 5
-# for snappier GitHub sync). These override files must be present in $DATA_DIR
-# on the box.
+# for snappier GitHub sync). private_content.py (a new module persistence.py
+# and sync_engine.py import) seals a private video's transcript and timings
+# with PRIVATE_VIDEO_KEY before they reach git (docs/server-ops.md, "Private
+# videos"); it is mounted, and required, once persistence.py imports it. These
+# override files must be present in $DATA_DIR on the box.
 set -euo pipefail
 
 DATA_DIR=/root/relay-git-sync-data
@@ -88,6 +91,20 @@ RELAY_SERVER_API_KEY=$(read_env RELAY_SERVER_API_KEY)
 WEBHOOK_SECRET=$(read_env WEBHOOK_SECRET)
 [[ -n "$RELAY_SERVER_API_KEY" ]] || { echo "ERROR: RELAY_SERVER_API_KEY missing from $ENV_FILE" >&2; exit 1; }
 [[ -n "$WEBHOOK_SECRET" ]] || { echo "ERROR: WEBHOOK_SECRET missing from $ENV_FILE" >&2; exit 1; }
+# Optional: without it a private video's transcript reaches GitHub as its
+# frontmatter only, and the platform cannot show the video to anyone.
+PRIVATE_VIDEO_KEY=$(read_env PRIVATE_VIDEO_KEY)
+
+# Sealing private videos (private_content.py) is on once the persistence.py in
+# $DATA_DIR imports it. Until relay-git-sync's sealing is deployed there it does
+# not, and this script must still start the container as before.
+SEALING=()
+if grep -q '^import private_content' "$DATA_DIR/persistence.py"; then
+  [[ -f "$DATA_DIR/private_content.py" ]] \
+    || { echo "ERROR: persistence.py imports private_content, but $DATA_DIR/private_content.py is missing" >&2; exit 1; }
+  SEALING=(-v "$DATA_DIR/private_content.py:/app/private_content.py")
+  [[ -n "$PRIVATE_VIDEO_KEY" ]] || echo "WARNING: PRIVATE_VIDEO_KEY missing from $ENV_FILE: private videos will sync as frontmatter only" >&2
+fi
 
 # Remove any existing container (running or stopped) before recreating.
 docker rm -f relay-git-sync 2>/dev/null || true
@@ -112,10 +129,12 @@ docker run -d \
   -v "$DATA_DIR/log_redaction.py:/app/log_redaction.py" \
   -v "$DATA_DIR/git_config.py:/app/git_config.py" \
   -v "$DATA_DIR/cli.py:/app/cli.py" \
+  ${SEALING[@]+"${SEALING[@]}"} \
   -e RELAY_GIT_DATA_DIR=/data \
   -e RELAY_SERVER_URL=http://relay-server:8080 \
   -e RELAY_SERVER_API_KEY="$RELAY_SERVER_API_KEY" \
   -e WEBHOOK_SECRET="$WEBHOOK_SECRET" \
+  -e PRIVATE_VIDEO_KEY="$PRIVATE_VIDEO_KEY" \
   -e COMMIT_INTERVAL=5 \
   -e SSH_PRIVATE_KEY="$(cat "$KEY_FILE")" \
   "$IMAGE"
