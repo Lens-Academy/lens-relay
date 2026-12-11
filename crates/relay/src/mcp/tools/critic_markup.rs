@@ -53,7 +53,8 @@ fn markup_ranges(raw: &str) -> Vec<(usize, usize)> {
         [
             r"(?s)\{\+\+.*?\+\+\}",
             r"(?s)\{--.*?--\}",
-            r"(?s)\{~~.*?~>.*?~~\}",
+            // Without `~>` too, as edit_policy::protected_markup_ranges reads it.
+            r"(?s)\{~~.*?~~\}",
             r"(?s)\{>>.*?<<\}",
             r"(?s)\{==.*?==\}",
         ]
@@ -76,24 +77,35 @@ fn markup_ranges(raw: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// Byte ranges of code and math (fences, indented lines, `$$…$$`, inline
-/// backticks and `$…$`), where text like `\text{--}` is content, never
-/// markup. Errs towards literal: an unclosed fence runs to the end.
+/// Byte ranges of code and math (fences, indented code blocks, `$$…$$`,
+/// inline backticks and `$…$`), where text like `\text{--}` is content,
+/// never markup. Errs towards literal: an unclosed fence runs to the end.
 fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut fence: Option<usize> = None;
     let mut display_math: Option<usize> = None;
+    // An indented line is code after a blank line or more code, not when it
+    // continues a list item or paragraph.
+    let mut indented_code_may_start = true;
     let mut pos = 0;
     for line in raw.split_inclusive('\n') {
         let end = pos + line.len();
         let trimmed = line.trim_start();
+        let indented = line.starts_with("    ") || line.starts_with('\t');
+        let mut code = false;
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             match fence.take() {
                 Some(start) => out.push((start, end)),
                 None => fence = Some(pos),
             }
-        } else if fence.is_none() && (line.starts_with("    ") || line.starts_with('\t')) {
+        } else if fence.is_none()
+            && display_math.is_none()
+            && indented
+            && indented_code_may_start
+            && !trimmed.is_empty()
+        {
             out.push((pos, end));
+            code = true;
         } else if fence.is_none() {
             let bytes = line.as_bytes();
             let mut i = 0;
@@ -119,6 +131,7 @@ fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
                 i += 1;
             }
         }
+        indented_code_may_start = code || trimmed.is_empty();
         pos = end;
     }
     if let Some(start) = fence.or(display_math) {
@@ -1100,14 +1113,16 @@ fn splits_table_cells(accepted: &str, from: usize, to: usize, base: &str, new_te
     }
     let line_start = accepted[..from].rfind('\n').map_or(0, |i| i + 1);
     let line_end = accepted[to..].find('\n').map_or(accepted.len(), |i| to + i);
-    // The line right after a table joins it when it has a separator.
+    // Each table line's range runs to the start of the next line: text
+    // inserted there (even on a blank line after the table) joins the table.
     table_lines(accepted)
         .iter()
-        .any(|&(a, b)| a <= line_end && b + 1 >= line_start)
+        .any(|&(a, b)| a <= line_end && b >= line_start)
 }
 
-/// Byte ranges of the lines of GFM tables in `text`: a header row, the
-/// delimiter row under it (`|---|:--:|`), and the rows that follow.
+/// Byte ranges of the lines of GFM tables in `text`, each with its line
+/// break: a header row, the delimiter row under it (`|---|:--:|`), and every
+/// line up to the next blank one. Tables in code don't count.
 fn table_lines(text: &str) -> Vec<(usize, usize)> {
     let is_delimiter_row = |l: &str| {
         let t = l.trim();
@@ -1115,11 +1130,15 @@ fn table_lines(text: &str) -> Vec<(usize, usize)> {
             && !cell_separators(t).is_empty()
             && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
     };
+    let literal = literal_ranges(text);
     let mut lines = Vec::new();
     let mut pos = 0;
     for l in text.split_inclusive('\n') {
         let body = l.trim_end_matches(['\n', '\r']);
-        lines.push((pos, pos + body.len(), body));
+        let in_code = literal
+            .iter()
+            .any(|&(a, b)| a <= pos && b >= pos + body.len() && b > a);
+        lines.push((pos, pos + l.len(), if in_code { "" } else { body }));
         pos += l.len();
     }
     let mut out = Vec::new();
@@ -1129,10 +1148,7 @@ fn table_lines(text: &str) -> Vec<(usize, usize)> {
         if is_delimiter_row(lines[i].2) && !cell_separators(header).is_empty() {
             out.push((lines[i - 1].0, lines[i - 1].1));
             let mut j = i;
-            while j < lines.len()
-                && !lines[j].2.trim().is_empty()
-                && !cell_separators(lines[j].2).is_empty()
-            {
+            while j < lines.len() && !lines[j].2.trim().is_empty() {
                 out.push((lines[j].0, lines[j].1));
                 j += 1;
             }
@@ -1739,6 +1755,16 @@ mod tests {
         let strays: Vec<&str> = stray_delimiters(raw).iter().map(|&(a, b)| &raw[a..b]).collect();
         assert_eq!(strays, vec!["++}"]);
         assert_eq!(stray_delimiters(raw)[0].0, raw.find("++}").unwrap());
+        // a nested list item is no code; a substitution without `~>` is markup
+        let raw = "- item\n    - sub ++} left\n\nSome {~~a~~} text\n";
+        assert_eq!(stray_delimiters(raw), vec![(raw.find("++}").unwrap(), raw.find("++}").unwrap() + 3)]);
+    }
+
+    #[test]
+    fn b_table_in_code_is_no_table() {
+        let raw = "```\n| A | B |\n|---|---|\n| x | y |\n| z | w |\n```\n";
+        let edit = merge_edit(raw, "| x | y |\n| z | w |\n", "| x | y |\n", "AI", 1).unwrap();
+        assert!(!edit.crosses_table_cell);
     }
 
     #[test]
