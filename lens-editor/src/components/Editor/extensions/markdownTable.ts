@@ -11,7 +11,7 @@ import { createWikilinkElement, getWikilinkContext, linksCreate, splitWikilink }
 import { WikilinkExtension } from './wikilinkParser';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { wikilinkEnd } from './wikilinkTable';
-import { isSuggestion, parse as parseCriticMarkup } from '../../../lib/criticmarkup-parser';
+import { parse as parseCriticMarkup } from '../../../lib/criticmarkup-parser';
 import { suggestionModeField } from './suggestionMode';
 
 // CriticMarkup that keeps a table from being drawn as cells, per document
@@ -20,9 +20,7 @@ const tableBlockingMarkup = new WeakMap<Text, Array<{ from: number; to: number }
 function blockingMarkup(state: EditorState): Array<{ from: number; to: number }> {
   let ranges = tableBlockingMarkup.get(state.doc);
   if (!ranges) {
-    ranges = parseCriticMarkup(state.doc.toString()).filter(
-      r => isSuggestion(r) || /[|\n]/.test(state.sliceDoc(r.from, r.to)),
-    );
+    ranges = parseCriticMarkup(state.doc.toString());
     tableBlockingMarkup.set(state.doc, ranges);
   }
   return ranges;
@@ -580,11 +578,11 @@ function buildTableDecorations(state: EditorState): DecorationSet {
       });
       if (cursorInside) return false;
 
-      // The cells write straight into the doc, one cell at a time. So a table
-      // stays Markdown in suggestion mode (cell typing would skip it), and when
-      // it holds a pending change (shown there with its accept/reject
-      // controls; a cell would show raw markup) or markup across a cell
-      // boundary (typing in one cell would cut it in two and leave half).
+      // The cells write straight into the doc, one cell at a time, and show
+      // CriticMarkup as raw text. So a table stays Markdown in suggestion mode
+      // (cell typing would skip it), and while it holds any CriticMarkup:
+      // there it shows with its accept/reject and comment controls, and no
+      // cell edit can cut it in two and leave half behind.
       if (state.field(suggestionModeField, false)) return false;
       const markup = blockingMarkup(state);
       const tableFrom = state.doc.line(tableFromLine).from;

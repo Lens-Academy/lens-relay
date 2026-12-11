@@ -64,13 +64,18 @@ describe('markdownTable - rendering', () => {
       expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
       view.destroy();
     }
-    // A highlight across two cells stays Markdown; a comment in one is fine.
-    const across = `| A | B |\n| - | - |\n| {==1 | 2==} |\n\nAfter`;
-    view = createEditor(across, across.indexOf('After'));
-    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(0);
-    view.destroy();
-    const commented = `| A | B |\n| - | - |\n| 1{>>${meta}note<<} | 2 |\n\nAfter`;
-    view = createEditor(commented, commented.indexOf('After'));
+    // Comments and highlights too: typing over a cell's `<<}` would orphan its `{>>`
+    for (const content of [
+      `| A | B |\n| - | - |\n| {==1 | 2==} |\n\nAfter`,
+      `| A | B |\n| - | - |\n| 1{>>${meta}note<<} | 2 |\n\nAfter`,
+    ]) {
+      view = createEditor(content, content.indexOf('After'));
+      expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
+      view.destroy();
+    }
+    // A table without markup in the same doc is still drawn as a table
+    const mixed = `| A |\n| - |\n| {++${meta}1++} |\n\nText\n\n| C |\n| - |\n| 2 |\n\nAfter`;
+    view = createEditor(mixed, mixed.indexOf('After'));
     expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
   });
 

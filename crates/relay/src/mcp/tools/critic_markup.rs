@@ -55,6 +55,8 @@ fn markup_ranges(raw: &str) -> Vec<(usize, usize)> {
             r"(?s)\{--.*?--\}",
             // Without `~>` too, as edit_policy::protected_markup_ranges reads it.
             r"(?s)\{~~.*?~~\}",
+            // and with it, as the editor reads it (it can run past a `~~}`)
+            r"(?s)\{~~.*?~>.*?~~\}",
             r"(?s)\{>>.*?<<\}",
             r"(?s)\{==.*?==\}",
         ]
