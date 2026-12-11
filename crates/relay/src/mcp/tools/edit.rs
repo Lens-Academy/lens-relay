@@ -203,14 +203,18 @@ pub(crate) async fn execute_checked(
     let raw_ytext_file = blob::is_raw_ytext_file(file_path);
     // Delimiters in old_string can only name a stray fragment to delete
     // (stray_removal_hunks checks that against the document).
-    let stray_removal = !raw_ytext_file && critic_markup::contains_markup(old_string);
+    let stray_removal = !raw_ytext_file
+        && !blob::is_blob_file(file_path)
+        && critic_markup::contains_markup(old_string);
 
     if !raw_ytext_file {
         // Reject if AI included CriticMarkup suggestion syntax in markdown input.
         // Comment delimiters {>> <<} are allowed — AI can read and write comments.
-        if stray_removal && mode == EditMode::Suggest {
+        if !stray_removal {
+            super::critic_markup::reject_if_contains_markup(old_string, "old_string")?;
+        } else if mode == EditMode::Suggest {
             return Err(format!(
-                "Error: old_string contains CriticMarkup syntax. Deleting a stray delimiter always applies directly; retry without mode: 'suggest'. {}",
+                "Error: old_string contains CriticMarkup syntax. {} Such a deletion applies directly, never as a pending change (mode: 'suggest').",
                 STRAY_RULE
             ));
         }

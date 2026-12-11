@@ -76,8 +76,9 @@ fn markup_ranges(raw: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// Byte ranges of code and math (fences, `$$…$$`, inline backticks and
-/// `$…$`), where text like `\text{--}` is content, never markup.
+/// Byte ranges of code and math (fences, indented lines, `$$…$$`, inline
+/// backticks and `$…$`), where text like `\text{--}` is content, never
+/// markup. Errs towards literal: an unclosed fence runs to the end.
 fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut fence: Option<usize> = None;
@@ -91,6 +92,8 @@ fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
                 Some(start) => out.push((start, end)),
                 None => fence = Some(pos),
             }
+        } else if fence.is_none() && (line.starts_with("    ") || line.starts_with('\t')) {
+            out.push((pos, end));
         } else if fence.is_none() {
             let bytes = line.as_bytes();
             let mut i = 0;
@@ -103,12 +106,15 @@ fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
                     i += 2;
                     continue;
                 }
-                if display_math.is_none() && matches!(bytes[i], b'`' | b'$') {
-                    if let Some(close) = line[i + 1..].find(bytes[i] as char) {
-                        out.push((pos + i, pos + i + 1 + close + 1));
-                        i += close + 2;
-                        continue;
-                    }
+                let close = match bytes[i] {
+                    b'`' => line[i + 1..].find('`'),
+                    b'$' => inline_math_close(line, i),
+                    _ => None,
+                };
+                if let (None, Some(close)) = (display_math, close) {
+                    out.push((pos + i, pos + i + 1 + close + 1));
+                    i += close + 2;
+                    continue;
                 }
                 i += 1;
             }
@@ -119,6 +125,22 @@ fn literal_ranges(raw: &str) -> Vec<(usize, usize)> {
         out.push((start, raw.len()));
     }
     out
+}
+
+/// For a `$` at `open` in `line`: the offset (from `open + 1`) of the `$`
+/// closing it as inline math, by Pandoc's rule: the opener is followed by a
+/// non-space, the closer follows a non-space and is not followed by a digit
+/// (so "$5 and $10" is no math).
+fn inline_math_close(line: &str, open: usize) -> Option<usize> {
+    let rest = &line[open + 1..];
+    if rest.starts_with(char::is_whitespace) || rest.is_empty() {
+        return None;
+    }
+    rest.match_indices('$').map(|(i, _)| i).find(|&i| {
+        i > 0
+            && !rest[..i].ends_with(char::is_whitespace)
+            && !rest[i + 1..].starts_with(|c: char| c.is_ascii_digit())
+    })
 }
 
 /// Suggestion delimiters in `raw` that belong to no markup in either parser,
@@ -1067,21 +1089,58 @@ fn cell_separators(text: &str) -> Vec<usize> {
 
 /// Whether a pending change over `accepted[from..to]` (old `base`, new
 /// `new_text`) would open in one table cell and close in another: it holds
-/// a cell separator, or a line break between lines that have them.
+/// a cell separator or a line break, on a line of a table.
 fn splits_table_cells(accepted: &str, from: usize, to: usize, base: &str, new_text: &str) -> bool {
     let sides = [base, new_text];
-    if sides.iter().any(|s| !cell_separators(s).is_empty()) {
-        return true;
-    }
-    if !sides.iter().any(|s| s.contains('\n')) {
+    if !sides
+        .iter()
+        .any(|s| s.contains('\n') || !cell_separators(s).is_empty())
+    {
         return false;
     }
     let line_start = accepted[..from].rfind('\n').map_or(0, |i| i + 1);
     let line_end = accepted[to..].find('\n').map_or(accepted.len(), |i| to + i);
-    accepted[line_start..line_end]
-        .lines()
-        .chain(sides.iter().flat_map(|s| s.lines()))
-        .any(|l| !cell_separators(l).is_empty())
+    // The line right after a table joins it when it has a separator.
+    table_lines(accepted)
+        .iter()
+        .any(|&(a, b)| a <= line_end && b + 1 >= line_start)
+}
+
+/// Byte ranges of the lines of GFM tables in `text`: a header row, the
+/// delimiter row under it (`|---|:--:|`), and the rows that follow.
+fn table_lines(text: &str) -> Vec<(usize, usize)> {
+    let is_delimiter_row = |l: &str| {
+        let t = l.trim();
+        t.contains('-')
+            && !cell_separators(t).is_empty()
+            && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+    };
+    let mut lines = Vec::new();
+    let mut pos = 0;
+    for l in text.split_inclusive('\n') {
+        let body = l.trim_end_matches(['\n', '\r']);
+        lines.push((pos, pos + body.len(), body));
+        pos += l.len();
+    }
+    let mut out = Vec::new();
+    let mut i = 1;
+    while i < lines.len() {
+        let (_, _, header) = lines[i - 1];
+        if is_delimiter_row(lines[i].2) && !cell_separators(header).is_empty() {
+            out.push((lines[i - 1].0, lines[i - 1].1));
+            let mut j = i;
+            while j < lines.len()
+                && !lines[j].2.trim().is_empty()
+                && !cell_separators(lines[j].2).is_empty()
+            {
+                out.push((lines[j].0, lines[j].1));
+                j += 1;
+            }
+            i = j;
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Append a byte range, merging with the previous one when contiguous.
@@ -1667,6 +1726,19 @@ mod tests {
         let raw = "See [[Note|alias]] here.\n";
         let edit = merge_edit(raw, "See [[Note|alias]] here.", "See [[Other|name]] there.", "AI", 1).unwrap();
         assert!(!edit.crosses_table_cell);
+        let raw = "Code: if (a || b) { go(); }\n\nA | B\n";
+        let edit = merge_edit(raw, "if (a || b)", "if (a && b)", "AI", 1).unwrap();
+        assert!(!edit.crosses_table_cell);
+        let edit = merge_edit(raw, "A | B\n", "A | B\n\n| new | table |\n|---|---|\n", "AI", 1).unwrap();
+        assert!(!edit.crosses_table_cell);
+    }
+
+    #[test]
+    fn stray_delimiters_skip_code_and_math_but_not_prices() {
+        let raw = "| Fee | $5 ++} | $10 |\n\n    code ++}\n\nmath $x {-- y$ and `{++`\n";
+        let strays: Vec<&str> = stray_delimiters(raw).iter().map(|&(a, b)| &raw[a..b]).collect();
+        assert_eq!(strays, vec!["++}"]);
+        assert_eq!(stray_delimiters(raw)[0].0, raw.find("++}").unwrap());
     }
 
     #[test]
