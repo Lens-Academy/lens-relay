@@ -20,6 +20,9 @@ import {
 import type { ViewUpdate, DecorationSet } from '@codemirror/view';
 import { criticMarkupKeymap, acceptChangeAtCursor, rejectChangeAtCursor, bulkChangeCount } from './criticmarkup-commands';
 import { parse, parseThreads, isAdjacentEditPair, type CriticMarkupRange } from '../../../lib/criticmarkup-parser';
+import { suggestionModeField, toggleSuggestionMode } from './suggestionMode';
+
+export { suggestionModeField, toggleSuggestionMode };
 
 export interface CriticMarkupCommentBadgeInfo {
   badgeNumber: number;
@@ -95,10 +98,6 @@ const LINE_CLASSES: Partial<Record<CriticMarkupRange['type'], string>> = {
   deletion: 'cm-deletion-line',
 };
 
-/**
- * StateEffect to toggle suggestion mode on/off.
- */
-export const toggleSuggestionMode = StateEffect.define<boolean>();
 
 export const setCommentBadgeMap = StateEffect.define<Map<number, CriticMarkupCommentBadgeInfo> | null>();
 
@@ -188,24 +187,6 @@ class CommentBadgesWidget extends WidgetType {
     return false; // Allow click events
   }
 }
-
-/**
- * StateField that tracks whether suggestion mode is active.
- * When true, edits are wrapped in CriticMarkup instead of being applied directly.
- */
-export const suggestionModeField = StateField.define<boolean>({
-  create() {
-    return false;
-  },
-  update(value, tr) {
-    for (const effect of tr.effects) {
-      if (effect.is(toggleSuggestionMode)) {
-        return effect.value;
-      }
-    }
-    return value;
-  },
-});
 
 /**
  * StateField that holds parsed CriticMarkup ranges from the document.
