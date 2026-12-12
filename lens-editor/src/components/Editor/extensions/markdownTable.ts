@@ -1,7 +1,7 @@
 import { EditorView, Decoration, WidgetType, keymap } from '@codemirror/view';
 import type { DecorationSet, KeyBinding } from '@codemirror/view';
 import { Compartment, Prec, StateField, RangeSetBuilder, Transaction } from '@codemirror/state';
-import type { EditorState, Extension } from '@codemirror/state';
+import type { EditorState, Extension, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { GFM, parser } from '@lezer/markdown';
@@ -11,6 +11,20 @@ import { createWikilinkElement, getWikilinkContext, linksCreate, splitWikilink }
 import { WikilinkExtension } from './wikilinkParser';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { wikilinkEnd } from './wikilinkTable';
+import { parse as parseCriticMarkup } from '../../../lib/criticmarkup-parser';
+import { suggestionModeField } from './suggestionMode';
+
+// CriticMarkup that keeps a table from being drawn as cells, per document
+// (the table view rebuilds on every selection change, not only on edits)
+const tableBlockingMarkup = new WeakMap<Text, Array<{ from: number; to: number }>>();
+function blockingMarkup(state: EditorState): Array<{ from: number; to: number }> {
+  let ranges = tableBlockingMarkup.get(state.doc);
+  if (!ranges) {
+    ranges = parseCriticMarkup(state.doc.toString());
+    tableBlockingMarkup.set(state.doc, ranges);
+  }
+  return ranges;
+}
 
 type Align = 'left' | 'center' | 'right';
 
@@ -564,6 +578,17 @@ function buildTableDecorations(state: EditorState): DecorationSet {
       });
       if (cursorInside) return false;
 
+      // The cells write straight into the doc, one cell at a time, and show
+      // CriticMarkup as raw text. So a table stays Markdown in suggestion mode
+      // (cell typing would skip it), and while it holds any CriticMarkup:
+      // there it shows with its accept/reject and comment controls, and no
+      // cell edit can cut it in two and leave half behind.
+      if (state.field(suggestionModeField, false)) return false;
+      const markup = blockingMarkup(state);
+      const tableFrom = state.doc.line(tableFromLine).from;
+      const tableTo = state.doc.line(tableToLine).to;
+      if (markup.some(r => r.from < tableTo && r.to > tableFrom)) return false;
+
       const headers: CellInfo[] = [];
       const rows: CellInfo[][] = [];
       let aligns: Align[] = [];
@@ -638,7 +663,8 @@ const tableField = StateField.define<DecorationSet>({
     if (
       tr.docChanged || tr.selection || tr.annotation(Transaction.userEvent) !== undefined ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
-      tr.state.field(linkEpochField, false) !== tr.startState.field(linkEpochField, false)
+      tr.state.field(linkEpochField, false) !== tr.startState.field(linkEpochField, false) ||
+      tr.state.field(suggestionModeField, false) !== tr.startState.field(suggestionModeField, false)
     ) {
       return buildTableDecorations(tr.state);
     }
