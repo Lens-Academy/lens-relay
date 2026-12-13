@@ -3,7 +3,8 @@ import type { TreeApi, NodeApi } from 'react-arborist';
 import type { TreeNode } from '../../lib/tree-utils';
 import { useFileTreeContext } from './FileTreeContext';
 import type { TemplateOption } from '../../lib/templates';
-import { CHEVRON_SVG, FOLDER_ICON_SVG, TREE_ROW_HEIGHT, treeItemPadding } from './treeLayout';
+import { CHEVRON_SVG, FOLDER_ICON_SVG, SMALL_FOLDER_ICON_SVG, TREE_ROW_HEIGHT, treeItemPadding } from './treeLayout';
+import { newFileFolder } from './newFileFolder';
 
 const ROW_HEIGHT = TREE_ROW_HEIGHT;
 const MAX_STICKY_DEPTH = 5;
@@ -153,6 +154,26 @@ interface CreateCallbacks {
   onCreateFolder?: (folderPath: string) => void;
   getTemplates?: (folderPath: string) => TemplateOption[];
   onCreateFromTemplate?: (folderPath: string, template: TemplateOption) => void;
+  /** The folder New File on this header's folder goes into, if not the folder itself (newFileFolder). */
+  newFileInto?: (nodeId: string) => TreeNode | null;
+}
+
+/** "New File", or "New File (📁 base)" when it goes into `into` (CreateMenu's item, built by hand). */
+function setNewFileLabel(button: HTMLButtonElement, folderName: string, into: TreeNode | null) {
+  button.replaceChildren('New File');
+  button.style.whiteSpace = 'nowrap';
+  if (!into) {
+    button.removeAttribute('title');
+    return;
+  }
+  button.title = `New file in ${folderName}/${into.name}`;
+  const note = document.createElement('span');
+  note.className = 'lens-create-item-folder';
+  const icon = document.createElement('span');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = SMALL_FOLDER_ICON_SVG;
+  note.append(' (', icon, `${into.name})`);
+  button.appendChild(note);
 }
 
 function createMenuItem(label: string): HTMLButtonElement {
@@ -233,7 +254,11 @@ function createRowElement(
       return;
     }
 
-    const { getTemplates, onCreateFromTemplate } = callbacksRef.current;
+    const { getTemplates, onCreateFromTemplate, newFileInto } = callbacksRef.current;
+    const into = root.dataset.nodeId && newFileInto ? newFileInto(root.dataset.nodeId) : null;
+    setNewFileLabel(newFileButton, nameSpan.textContent ?? '', into);
+    if (into) createMenu.dataset.newFilePath = into.path;
+    else delete createMenu.dataset.newFilePath;
     const templates = onCreateFromTemplate && getTemplates ? getTemplates(path) : [];
     templatesButton.style.display = templates.length > 0 ? 'flex' : 'none';
     templatesButton.setAttribute('aria-expanded', 'false');
@@ -297,7 +322,7 @@ function createRowElement(
   newFileButton.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    const path = createMenu.dataset.nodePath;
+    const path = createMenu.dataset.newFilePath ?? createMenu.dataset.nodePath;
     if (path) callbacksRef.current.onCreateDocument?.(path);
     createMenu.style.display = 'none';
     delete createMenu.dataset.nodePath;
@@ -365,7 +390,16 @@ export function StickyScrollOverlay({ treeApi }: StickyScrollOverlayProps) {
   const rafRef = useRef<number>(0);
   const callbacksRef = useRef<CreateCallbacks>({});
   const openMenuRef = useRef<HTMLDivElement | null>(null);
-  callbacksRef.current = { onCreateDocument, onCreateFolder, getTemplates, onCreateFromTemplate };
+  callbacksRef.current = {
+    onCreateDocument,
+    onCreateFolder,
+    getTemplates,
+    onCreateFromTemplate,
+    newFileInto: (nodeId) => {
+      const node = treeApi?.get(nodeId);
+      return node ? newFileFolder(node.data, node.level) : null;
+    },
+  };
 
   // Build the pre-allocated row pool once on mount
   useEffect(() => {
