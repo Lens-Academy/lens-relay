@@ -1,6 +1,7 @@
 /**
  * After answering (or dismissing) the "who wrote this?" prompt that follows a
- * large paste, the writer carries on typing where the cursor was.
+ * large paste, the writer carries on typing where the cursor was. A dictated
+ * paste (marked in its HTML) is not asked about at all.
  *
  * Runs against the local stack, with its seeded documents:
  *   npm run relay:start                    # terminal 1
@@ -60,5 +61,23 @@ test.describe('Paste author prompt', () => {
     await expect(popover).toHaveCount(0);
     await page.keyboard.type('Typed on.');
     await expect(page.locator('.cm-content')).toContainText(`${marker}Typed on.`);
+  });
+
+  test('a dictated paste is not asked about', async ({ page }) => {
+    await openGettingStarted(page);
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    const marker = `Dictated ${Date.now()} by speech to text. `;
+    // What a dictation tool puts on the clipboard: the plain text, and an HTML
+    // version of it carrying the marker
+    await page.evaluate((text) => navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob([text], { type: 'text/plain' }),
+      'text/html': new Blob([`<span data-lens-author="speech-to-text">${text}</span>`], { type: 'text/html' }),
+    })]), marker);
+    await page.keyboard.press('Control+V');
+    await page.keyboard.type('Typed on.');
+    await expect(page.locator('.cm-content')).toContainText(`${marker}Typed on.`);
+    await expect(page.getByTestId('paste-classification-popover')).toHaveCount(0);
   });
 });

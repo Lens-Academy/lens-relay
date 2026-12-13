@@ -27,9 +27,10 @@ function setup() {
 }
 
 /** Fire a real paste event at the editor and let the microtask run. */
-async function paste(view: EditorView, text: string) {
+async function paste(view: EditorView, text: string, html?: string) {
   const data = new DataTransfer();
   data.setData('text/plain', text);
+  if (html !== undefined) data.setData('text/html', html);
   const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
   view.contentDOM.dispatchEvent(event);
   await Promise.resolve();
@@ -64,5 +65,19 @@ describe('pasteClassification', () => {
     view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(4)]) });
     await paste(view, TEXT);
     expect(handler).toHaveBeenCalledWith(expect.objectContaining({ partial: false }));
+  });
+
+  it('does not ask about dictation, marked in the paste\'s HTML', async () => {
+    const { view, handler } = setup();
+    // As Windows hands a CF_HTML paste to the browser: fragment comments around the span
+    await paste(view, TEXT, `<html><body><!--StartFragment--><span data-lens-author="speech-to-text">${TEXT}</span><!--EndFragment--></body></html>`);
+    expect(handler).not.toHaveBeenCalled();
+    expect(view.state.doc.toString()).toContain(TEXT);
+  });
+
+  it('asks about a paste whose HTML carries no dictation marker', async () => {
+    const { view, handler } = setup();
+    await paste(view, TEXT, `<p data-lens-author="someone-else">${TEXT}</p>`);
+    expect(handler).toHaveBeenCalled();
   });
 });

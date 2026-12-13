@@ -17,6 +17,12 @@
  * (keepAuthorship.ts). It is asked about only for its unmarked parts (unknown
  * author), since copying unmarked text to mark it is a way to mark it: those
  * parts are written under the paste ID, the marked ones keep their authors.
+ *
+ * Dictation that arrives as a paste is the writer's own words. A dictation
+ * tool says so by putting, beside the plain text, an HTML version of it that
+ * carries `data-lens-author="speech-to-text"` (Luc's Mirror does). Such a
+ * paste is not asked about: it is the session's, like typing. Only the marker
+ * is read from the HTML; the plain text is what is inserted, as always.
  */
 import { Facet } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
@@ -30,6 +36,14 @@ import {
 import { normalizeLineBreaks, recallCopied, unmarkedLength } from '../../../lib/carried-authorship';
 
 export const MIN_CLASSIFY_CHARS = 20;
+
+/** Marker a dictation tool puts in the paste's HTML (see the comment above). */
+const SPEECH_TO_TEXT_MARKER = /\bdata-lens-author\s*=\s*["']?speech-to-text\b/i;
+
+/** The paste comes from dictation, so the person pasting wrote it. */
+export function isDictatedPaste(clipboard: DataTransfer | null | undefined): boolean {
+  return SPEECH_TO_TEXT_MARKER.test(clipboard?.getData('text/html') ?? '');
+}
 
 export interface PendingPaste {
   /** Temporary clientID the pasted text was minted under. */
@@ -52,6 +66,7 @@ export function pasteClassification(ydoc: Y.Doc): Extension {
       if (view.state.readOnly) return false;
       const text = event.clipboardData?.getData('text/plain') ?? '';
       if (text.length < MIN_CLASSIFY_CHARS) return false;
+      if (isDictatedPaste(event.clipboardData)) return false;
       // Only a single-cursor paste re-uses the copy as a whole (keepAuthorship
       // finds no match in a paste spread over several cursors), so only then
       // can the remembered authors stand in for the prompt.
