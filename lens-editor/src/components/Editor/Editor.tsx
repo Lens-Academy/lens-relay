@@ -188,6 +188,15 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
   } | null>(null);
   const pastePromptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // After an answer or a dismissal the writer carries on where they were:
+  // the popover's buttons never take the focus on a click (onMouseDown below),
+  // and if they got it anyway (Tab, a touch screen) it goes back to the
+  // editor, whose selection CodeMirror kept.
+  const returnFocusToEditor = () => {
+    const view = viewRef.current;
+    if (view && !view.hasFocus) view.focus();
+  };
+
   const closePastePrompt = (pasteId: number) => {
     resolvePendingClassification(pasteId);
     if (pastePromptTimer.current) clearTimeout(pastePromptTimer.current);
@@ -200,6 +209,7 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
     // so a human answer and ordinary typing land under the same actor key.
     classifyPendingPaste(ydoc, pasteId, origin, displayName);
     closePastePrompt(pasteId);
+    returnFocusToEditor();
   };
 
   const handlePendingPaste = (paste: PendingPaste, view: EditorView) => {
@@ -698,6 +708,8 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
           className="fixed z-50 flex max-w-[calc(100vw-16px)] items-center gap-2 whitespace-nowrap rounded-md border border-gray-200 bg-white px-3 py-1.5 shadow-lg text-sm"
           style={{ left: pastePrompt.x, top: pastePrompt.y }}
           data-testid="paste-classification-popover"
+          // Keep the editor's focus and cursor while a button is clicked
+          onMouseDown={(event) => event.preventDefault()}
         >
           <span className="min-w-0 truncate text-gray-600">
             {pastePrompt.partial ? 'Unmarked parts of the paste — who wrote them?' : 'Pasted text — who wrote it?'}
@@ -728,7 +740,10 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
             type="button"
             className="px-1 text-gray-400 hover:text-gray-600"
             aria-label="Dismiss (leave as unknown)"
-            onClick={() => closePastePrompt(pastePrompt.pasteId)}
+            onClick={() => {
+              closePastePrompt(pastePrompt.pasteId);
+              returnFocusToEditor();
+            }}
           >
             ✕
           </button>
