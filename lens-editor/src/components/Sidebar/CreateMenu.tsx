@@ -1,8 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { TemplateOption } from '../../lib/templates';
+import { SMALL_FOLDER_ICON_SVG } from './treeLayout';
 
 interface CreateMenuProps {
   folderName: string;
+  /** Set when New File goes into a folder inside this one (see newFileFolder): its name, shown on the item. */
+  newFileFolderName?: string;
   onCreateDocument?: () => void;
   onCreateHtmlDocument?: () => void;
   onCreateFolder?: () => void;
@@ -13,6 +16,7 @@ interface CreateMenuProps {
 
 export function CreateMenu({
   folderName,
+  newFileFolderName,
   onCreateDocument,
   onCreateHtmlDocument,
   onCreateFolder,
@@ -75,7 +79,8 @@ export function CreateMenu({
         <div className="lens-popover absolute right-0 top-full mt-1 p-1 min-w-[140px] max-w-[260px] z-50">
           {onCreateDocument && (
             <button
-              className="lens-create-item"
+              className="lens-create-item whitespace-nowrap"
+              title={newFileFolderName ? `New file in ${folderName}/${newFileFolderName}` : undefined}
               onClick={(e) => {
                 e.stopPropagation();
                 onCreateDocument();
@@ -83,6 +88,13 @@ export function CreateMenu({
               }}
             >
               New File
+              {newFileFolderName && (
+                <span className="lens-create-item-folder">
+                  {' ('}
+                  <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: SMALL_FOLDER_ICON_SVG }} />
+                  {newFileFolderName})
+                </span>
+              )}
             </button>
           )}
           {onCreateFromTemplate && templates.length > 0 && (
