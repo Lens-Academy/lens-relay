@@ -188,10 +188,20 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
   } | null>(null);
   const pastePromptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // The popover's width depends on the display name, so keep it on screen by
+  // measuring it rather than assuming a width when positioning
+  const pastePopoverRef = useRef<HTMLDivElement>(null);
+
+  // However the prompt closes (an answer, the dismiss button, the timer), the
+  // writer carries on where they were. The popover's buttons never take the
+  // focus on a click (onMouseDown below); if one got it anyway (Tab, a touch
+  // screen), it goes back to the editor, whose selection CodeMirror kept.
+  // Focus that is elsewhere (a comment box, the search) is left alone.
   const closePastePrompt = (pasteId: number) => {
     resolvePendingClassification(pasteId);
     if (pastePromptTimer.current) clearTimeout(pastePromptTimer.current);
     pastePromptTimer.current = null;
+    if (pastePopoverRef.current?.contains(document.activeElement)) viewRef.current?.focus();
     setPastePrompt((current) => (current?.pasteId === pasteId ? null : current));
   };
 
@@ -640,9 +650,6 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
 
   const pasteOptions = pasteOriginOptions(displayName);
 
-  // The popover's width depends on the display name, so keep it on screen by
-  // measuring it rather than assuming a width when positioning
-  const pastePopoverRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = pastePopoverRef.current;
     if (!el || !pastePrompt) return;
@@ -698,6 +705,8 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
           className="fixed z-50 flex max-w-[calc(100vw-16px)] items-center gap-2 whitespace-nowrap rounded-md border border-gray-200 bg-white px-3 py-1.5 shadow-lg text-sm"
           style={{ left: pastePrompt.x, top: pastePrompt.y }}
           data-testid="paste-classification-popover"
+          // Keep the editor's focus and cursor while a button is clicked
+          onMouseDown={(event) => event.preventDefault()}
         >
           <span className="min-w-0 truncate text-gray-600">
             {pastePrompt.partial ? 'Unmarked parts of the paste — who wrote them?' : 'Pasted text — who wrote it?'}
