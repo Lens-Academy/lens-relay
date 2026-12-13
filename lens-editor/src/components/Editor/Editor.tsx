@@ -188,19 +188,20 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
   } | null>(null);
   const pastePromptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // After an answer or a dismissal the writer carries on where they were:
-  // the popover's buttons never take the focus on a click (onMouseDown below),
-  // and if they got it anyway (Tab, a touch screen) it goes back to the
-  // editor, whose selection CodeMirror kept.
-  const returnFocusToEditor = () => {
-    const view = viewRef.current;
-    if (view && !view.hasFocus) view.focus();
-  };
+  // The popover's width depends on the display name, so keep it on screen by
+  // measuring it rather than assuming a width when positioning
+  const pastePopoverRef = useRef<HTMLDivElement>(null);
 
+  // However the prompt closes (an answer, the dismiss button, the timer), the
+  // writer carries on where they were. The popover's buttons never take the
+  // focus on a click (onMouseDown below); if one got it anyway (Tab, a touch
+  // screen), it goes back to the editor, whose selection CodeMirror kept.
+  // Focus that is elsewhere (a comment box, the search) is left alone.
   const closePastePrompt = (pasteId: number) => {
     resolvePendingClassification(pasteId);
     if (pastePromptTimer.current) clearTimeout(pastePromptTimer.current);
     pastePromptTimer.current = null;
+    if (pastePopoverRef.current?.contains(document.activeElement)) viewRef.current?.focus();
     setPastePrompt((current) => (current?.pasteId === pasteId ? null : current));
   };
 
@@ -209,7 +210,6 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
     // so a human answer and ordinary typing land under the same actor key.
     classifyPendingPaste(ydoc, pasteId, origin, displayName);
     closePastePrompt(pasteId);
-    returnFocusToEditor();
   };
 
   const handlePendingPaste = (paste: PendingPaste, view: EditorView) => {
@@ -650,9 +650,6 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
 
   const pasteOptions = pasteOriginOptions(displayName);
 
-  // The popover's width depends on the display name, so keep it on screen by
-  // measuring it rather than assuming a width when positioning
-  const pastePopoverRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = pastePopoverRef.current;
     if (!el || !pastePrompt) return;
@@ -740,10 +737,7 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
             type="button"
             className="px-1 text-gray-400 hover:text-gray-600"
             aria-label="Dismiss (leave as unknown)"
-            onClick={() => {
-              closePastePrompt(pastePrompt.pasteId);
-              returnFocusToEditor();
-            }}
+            onClick={() => closePastePrompt(pastePrompt.pasteId)}
           >
             ✕
           </button>

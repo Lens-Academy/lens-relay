@@ -80,4 +80,11 @@ describe('pasteClassification', () => {
     await paste(view, TEXT, `<p data-lens-author="someone-else">${TEXT}</p>`);
     expect(handler).toHaveBeenCalled();
   });
+
+  it('asks about copied text that only mentions the dictation marker', async () => {
+    const { view, handler } = setup();
+    // A browser serialises a selection's text without escaping quotes
+    await paste(view, TEXT, `<p>Mirror adds data-lens-author="speech-to-text" to ${TEXT}</p>`);
+    expect(handler).toHaveBeenCalled();
+  });
 });

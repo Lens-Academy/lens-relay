@@ -20,9 +20,10 @@
  *
  * Dictation that arrives as a paste is the writer's own words. A dictation
  * tool says so by putting, beside the plain text, an HTML version of it that
- * carries `data-lens-author="speech-to-text"` (Luc's Mirror does). Such a
- * paste is not asked about: it is the session's, like typing. Only the marker
- * is read from the HTML; the plain text is what is inserted, as always.
+ * carries `data-lens-author="speech-to-text"` on an element (Luc's Mirror is
+ * to do this). Such a paste is not asked about: it is the session's, like
+ * typing. Only the marker is read from the HTML; the plain text is what is
+ * inserted, as always.
  */
 import { Facet } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
@@ -37,12 +38,15 @@ import { normalizeLineBreaks, recallCopied, unmarkedLength } from '../../../lib/
 
 export const MIN_CLASSIFY_CHARS = 20;
 
-/** Marker a dictation tool puts in the paste's HTML (see the comment above). */
-const SPEECH_TO_TEXT_MARKER = /\bdata-lens-author\s*=\s*["']?speech-to-text\b/i;
-
-/** The paste comes from dictation, so the person pasting wrote it. */
+/** The paste comes from dictation, so the person pasting wrote it. Only an
+ * element's attribute counts: copied text that merely mentions the marker
+ * (this comment on GitHub, say) carries it as text and is still asked about. */
 export function isDictatedPaste(clipboard: DataTransfer | null | undefined): boolean {
-  return SPEECH_TO_TEXT_MARKER.test(clipboard?.getData('text/html') ?? '');
+  const html = clipboard?.getData('text/html') ?? '';
+  if (!html.includes('data-lens-author')) return false;
+  return new DOMParser()
+    .parseFromString(html, 'text/html')
+    .querySelector('[data-lens-author="speech-to-text"]') !== null;
 }
 
 export interface PendingPaste {
