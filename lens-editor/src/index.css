@@ -2847,10 +2847,7 @@ html, body {
   .lens-create-item:hover {
     background-color: var(--lens-hover-bg);
   }
-  /* "(📁 base)" after New File on a shared folder that has a base folder */
-  .lens-create-item-folder {
-    color: var(--lens-text-secondary);
-  }
+  /* The folder icon in "New File (📁 base)", on a shared folder that has a base folder */
   .lens-create-item-folder svg {
     display: inline-block;
     width: 14px;

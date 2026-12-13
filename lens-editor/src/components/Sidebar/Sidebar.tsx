@@ -4,6 +4,7 @@ import { SearchInput } from './SearchInput';
 import { SearchPanel } from './SearchPanel';
 import { FileTree } from './FileTree';
 import { FileTreeProvider } from './FileTreeContext';
+import { newFileFolder } from './newFileFolder';
 import type { NodeApi } from 'react-arborist';
 import type { TreeNode } from '../../lib/tree-utils';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -93,6 +94,12 @@ export function Sidebar() {
   const treeData = useMemo(() => {
     return buildTreeFromPaths(metadata);
   }, [metadata]);
+
+  // Lens: New File goes into Lens/base. Decided on the unfiltered tree, so a filter never changes it.
+  const newFileFolderOf = useCallback(
+    (folderPath: string) => newFileFolder(treeData, folderPath),
+    [treeData],
+  );
 
   // Filter tree based on file filter input (used when search panel is NOT active)
   const filteredTree = useMemo(() => {
@@ -450,6 +457,7 @@ export function Sidebar() {
                     onCreateFolder: canWrite ? handleCreateFolder : undefined,
                     getTemplates,
                     onCreateFromTemplate: canWrite ? handleInstantCreate : undefined,
+                    newFileFolderOf,
                     onOpenNewTab: handleOpenNewTab,
                     activeDocId,
                   }}

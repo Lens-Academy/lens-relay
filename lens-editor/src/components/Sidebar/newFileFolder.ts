@@ -4,11 +4,13 @@ import type { TreeNode } from '../../lib/tree-utils';
 export const BASE_FOLDER_NAME = 'base';
 
 /**
- * Where "New File" on a folder puts the file, when not in the folder itself:
- * a shared folder (tree level 0) with a `base` folder directly inside it
- * creates new files in that `base` folder, as in Lens/base.
+ * Where "New File" on the folder at `folderPath` puts the file, when not in
+ * the folder itself: a shared folder (a top-level node of `tree`) with a
+ * `base` folder directly inside it creates new files in that `base` folder,
+ * as in Lens/base. Pass the unfiltered tree, so the file filter never changes
+ * where the button creates.
  */
-export function newFileFolder(node: TreeNode, level: number): TreeNode | null {
-  if (level !== 0 || !node.isFolder) return null;
-  return node.children?.find(child => child.isFolder && child.name === BASE_FOLDER_NAME) ?? null;
+export function newFileFolder(tree: TreeNode[], folderPath: string): TreeNode | null {
+  const shared = tree.find(node => node.isFolder && node.path === folderPath);
+  return shared?.children?.find(child => child.isFolder && child.name === BASE_FOLDER_NAME) ?? null;
 }

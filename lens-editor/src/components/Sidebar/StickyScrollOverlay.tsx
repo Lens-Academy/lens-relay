@@ -4,7 +4,6 @@ import type { TreeNode } from '../../lib/tree-utils';
 import { useFileTreeContext } from './FileTreeContext';
 import type { TemplateOption } from '../../lib/templates';
 import { CHEVRON_SVG, FOLDER_ICON_SVG, SMALL_FOLDER_ICON_SVG, TREE_ROW_HEIGHT, treeItemPadding } from './treeLayout';
-import { newFileFolder } from './newFileFolder';
 
 const ROW_HEIGHT = TREE_ROW_HEIGHT;
 const MAX_STICKY_DEPTH = 5;
@@ -155,7 +154,7 @@ interface CreateCallbacks {
   getTemplates?: (folderPath: string) => TemplateOption[];
   onCreateFromTemplate?: (folderPath: string, template: TemplateOption) => void;
   /** The folder New File on this header's folder goes into, if not the folder itself (newFileFolder). */
-  newFileInto?: (nodeId: string) => TreeNode | null;
+  newFileInto?: (folderPath: string) => TreeNode | null;
 }
 
 /** "New File", or "New File (📁 base)" when it goes into `into` (CreateMenu's item, built by hand). */
@@ -255,7 +254,7 @@ function createRowElement(
     }
 
     const { getTemplates, onCreateFromTemplate, newFileInto } = callbacksRef.current;
-    const into = root.dataset.nodeId && newFileInto ? newFileInto(root.dataset.nodeId) : null;
+    const into = newFileInto?.(path) ?? null;
     setNewFileLabel(newFileButton, nameSpan.textContent ?? '', into);
     if (into) createMenu.dataset.newFilePath = into.path;
     else delete createMenu.dataset.newFilePath;
@@ -383,7 +382,7 @@ function createRowElement(
 // ── React component (thin shell — all scroll work is imperative) ────
 
 export function StickyScrollOverlay({ treeApi }: StickyScrollOverlayProps) {
-  const { onCreateDocument, onCreateFolder, getTemplates, onCreateFromTemplate } = useFileTreeContext();
+  const { onCreateDocument, onCreateFolder, getTemplates, onCreateFromTemplate, newFileFolderOf } = useFileTreeContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<RowHolder[]>([]);
   const prevIdsRef = useRef<string[]>([]);
@@ -395,10 +394,7 @@ export function StickyScrollOverlay({ treeApi }: StickyScrollOverlayProps) {
     onCreateFolder,
     getTemplates,
     onCreateFromTemplate,
-    newFileInto: (nodeId) => {
-      const node = treeApi?.get(nodeId);
-      return node ? newFileFolder(node.data, node.level) : null;
-    },
+    newFileInto: newFileFolderOf,
   };
 
   // Build the pre-allocated row pool once on mount
