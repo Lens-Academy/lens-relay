@@ -515,7 +515,7 @@ export function keptSegments(content: string, coming: string[] = []): string[] {
 /** What the lens says while its recordings are not there yet; null for a block with none to watch. */
 function recordingsComing(block: WeekBlock): string[] | null {
   const note =
-    '%% To play a recording here, import it into Lens Edu as a private video, then replace this Text segment with a "#### Video" segment whose source:: field links to its transcript. The sync keeps every segment that is not a Text segment (Video, Question, ...), under the introduction, in their order. %%';
+    '%% To play a recording here, import it into Lens Edu as a private video, then replace this Text segment with one "#### Video" segment whose source:: field links to its transcript. To play only some sections of the recording, keep it one segment, so it plays in one player: from:: the start of the first section, to:: the end of the last, and skip:: the gaps between them (e.g. skip:: 7:24-16:25, 24:10-44:16). The sync keeps every segment that is not a Text segment (Video, Question, ...), under the introduction, in their order. %%';
   if (block.video) {
     const name = plainTitle(withoutVideoLinks(block.video.title));
     const by = block.video.speakers ? `, by ${fromWeek(block.video.speakers)}` : "";
