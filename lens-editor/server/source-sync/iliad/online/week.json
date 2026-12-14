@@ -1,0 +1,1292 @@
+{
+  "site": "https://intensive-online.pages.dev",
+  "material": "80de3be",
+  "days": [
+    {
+      "code": "MON",
+      "title": "Monday 14 December",
+      "theme": "The problem",
+      "blocks": [
+        {
+          "id": "MON-1",
+          "key": "MON-1",
+          "type": "live",
+          "title": "Kick-off",
+          "minutes": 30,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Welcome, how a day runs, where to ask questions, Friday's research question in one sentence",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "MON-2",
+          "key": "MON-2",
+          "type": "watch",
+          "title": "Alignment intro",
+          "minutes": 45,
+          "intro": null,
+          "questions": "#online-questions, post Alignment",
+          "video": {
+            "title": "AI Alignment Introduction",
+            "speakers": "George Robinson",
+            "minutes": null
+          },
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "MON-3",
+          "key": "MON-3",
+          "type": "group",
+          "title": "Groups meet",
+          "minutes": 30,
+          "intro": "Meet your group in its voice channel. Each person: who you are, what you work on, why you signed up. Then pick one prompt below and discuss it.",
+          "questions": "#online-questions, post Alignment",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Introductions: who you are, what you work on, why you signed up",
+              "link": null,
+              "minutes": 15,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "discuss",
+              "title": "Session 2: Alignment problem decompositions",
+              "link": null,
+              "minutes": 15,
+              "note": "Pick one prompt.",
+              "material": "ai-alignment-intro#session-2-alignment-problem-decompositions",
+              "url": "https://iliad-intensive.org/alignment/ai-alignment-intro/#session-2-alignment-problem-decompositions",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "MON-4",
+          "key": "MON-4",
+          "type": "watch",
+          "title": "Alignment in practice",
+          "minutes": 50,
+          "intro": null,
+          "questions": "#online-questions, post Alignment",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "read",
+              "title": "Pretraining",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "alignment-in-practice#pretraining",
+              "url": "https://iliad-intensive.org/alignment/alignment-in-practice/#pretraining",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "read",
+              "title": "Post-training",
+              "link": null,
+              "minutes": null,
+              "note": "Skim.",
+              "material": "alignment-in-practice#post-training",
+              "url": "https://iliad-intensive.org/alignment/alignment-in-practice/#post-training",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "MON-5",
+          "key": "MON-5",
+          "type": "live",
+          "title": "Questions",
+          "minutes": 15,
+          "intro": null,
+          "questions": "#online-questions, post Alignment",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "MON-6",
+          "key": "MON-6",
+          "type": "watch",
+          "title": "Reinforcement learning",
+          "minutes": 60,
+          "intro": null,
+          "questions": "#online-questions, post Reinforcement learning",
+          "video": {
+            "title": "Reinforcement Learning and Misgeneralization",
+            "speakers": "Fernando Rosas",
+            "minutes": null
+          },
+          "furtherWatching": [
+            {
+              "title": "Representing goals by rewards: formalism, assumptions, and implications",
+              "speakers": "Fernando Rosas",
+              "minutes": 72
+            },
+            {
+              "title": "Foundations and limitations of reinforcement learning",
+              "speakers": "Fernando Rosas",
+              "minutes": 74
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "MON-7",
+          "key": "MON-7",
+          "type": "group",
+          "title": "RL exercises",
+          "minutes": 35,
+          "intro": "Work with your group in your voice channel. Do the steps in order. Solutions are under each exercise: try for a few minutes before you open one. Office hours are open.",
+          "questions": "#online-questions, post Reinforcement learning",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "exercise",
+              "title": "Exercise 1.1",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "reinforcement-learning#prob-bellman-proof",
+              "url": "https://iliad-intensive.org/agency/reinforcement-learning/#prob-bellman-proof",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2.1",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "reinforcement-learning#prob-small-mdp-values",
+              "url": "https://iliad-intensive.org/agency/reinforcement-learning/#prob-small-mdp-values",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2.2",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "reinforcement-learning#prob-small-mdp-optimal",
+              "url": "https://iliad-intensive.org/agency/reinforcement-learning/#prob-small-mdp-optimal",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 1",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "policy-gradients-misgeneralization#ex-shaping-telescope",
+              "url": "https://iliad-intensive.org/agency/policy-gradients-misgeneralization/#ex-shaping-telescope",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "policy-gradients-misgeneralization#ex-shaping-return",
+              "url": "https://iliad-intensive.org/agency/policy-gradients-misgeneralization/#ex-shaping-return",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 3",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "policy-gradients-misgeneralization#ex-shaping-q",
+              "url": "https://iliad-intensive.org/agency/policy-gradients-misgeneralization/#ex-shaping-q",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "MON-8",
+          "key": "MON-8",
+          "type": "live",
+          "title": "End of day",
+          "minutes": 25,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "write",
+              "title": "Daily feedback form",
+              "link": {
+                "text": "Daily feedback form",
+                "url": "https://intensive-online.pages.dev/feedback"
+              },
+              "minutes": 2,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        }
+      ]
+    },
+    {
+      "code": "TUE",
+      "title": "Tuesday 15 December",
+      "theme": "Ideal agents and oversight",
+      "blocks": [
+        {
+          "id": "TUE-1",
+          "key": "TUE-1",
+          "type": "live",
+          "title": "Start",
+          "minutes": 10,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "TUE-2",
+          "key": "TUE-2",
+          "type": "watch",
+          "title": "Solomonoff induction and AIXI",
+          "minutes": 60,
+          "intro": "In November many found this lecture fast. Pause whenever you need to.",
+          "questions": "#online-questions, post Solomonoff induction and AIXI",
+          "video": {
+            "title": "Solomonoff Induction and AIXI",
+            "speakers": "David Quarel",
+            "minutes": null
+          },
+          "furtherWatching": [
+            {
+              "title": "Solomonoff induction and AIXI",
+              "speakers": "Cole Wyeth",
+              "minutes": 67
+            },
+            {
+              "title": "How AIXI helps with AI safety research",
+              "speakers": "Michael Cohen",
+              "minutes": 78
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "TUE-3",
+          "key": "TUE-3",
+          "type": "study",
+          "title": "Solomonoff exercises",
+          "minutes": 45,
+          "intro": null,
+          "questions": "#online-questions, post Solomonoff induction and AIXI",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "exercise",
+              "title": "Exercise 1.2 (Mixture is a predictor) [10]",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "solomonoff-induction#prob-one-step-ex",
+              "url": "https://iliad-intensive.org/agency/solomonoff-induction/#prob-one-step-ex",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 3.1 (Mixture dominance) [05]",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "solomonoff-induction#prob-dominance-ex",
+              "url": "https://iliad-intensive.org/agency/solomonoff-induction/#prob-dominance-ex",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 4.1 (Cumulative prediction bound) [15]",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "solomonoff-induction#prob-bound-ex",
+              "url": "https://iliad-intensive.org/agency/solomonoff-induction/#prob-bound-ex",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "TUE-4",
+          "key": "TUE-4",
+          "type": "group",
+          "title": "Office hours",
+          "minutes": 45,
+          "intro": null,
+          "questions": "#online-questions, post Solomonoff induction and AIXI",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Bring what you got stuck on in the Solomonoff exercises",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "TUE-5",
+          "key": "TUE-5",
+          "type": "study",
+          "title": "Debate",
+          "minutes": 60,
+          "intro": null,
+          "questions": "#online-questions, post Debate and scalable oversight",
+          "video": null,
+          "furtherWatching": [
+            {
+              "title": "Obstacles to scalable oversight, part 1",
+              "speakers": "Geoffrey Irving",
+              "minutes": 84
+            },
+            {
+              "title": "Obstacles to scalable oversight, part 2",
+              "speakers": "Geoffrey Irving",
+              "minutes": 68
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "TUE-6",
+          "key": "TUE-6",
+          "type": "group",
+          "title": "Debate exercises",
+          "minutes": 35,
+          "intro": "These two exercises have no written solutions. Check your answers with the debate fellows in office hours.",
+          "questions": "#online-questions, post Debate and scalable oversight",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "exercise",
+              "title": "Exercise 11.1",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "debate#ex-ex2",
+              "url": "https://iliad-intensive.org/safety/debate/#ex-ex2",
+              "more": [],
+              "noSolution": "No written solution. Check your answer with the fellows in office hours."
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 11.2",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "debate#ex-ex3",
+              "url": "https://iliad-intensive.org/safety/debate/#ex-ex3",
+              "more": [],
+              "noSolution": "No written solution. Check your answer with the fellows in office hours."
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "TUE-7",
+          "key": "TUE-7",
+          "type": "live",
+          "title": "End of day",
+          "minutes": 25,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "write",
+              "title": "Daily feedback form",
+              "link": {
+                "text": "Daily feedback form",
+                "url": "https://intensive-online.pages.dev/feedback"
+              },
+              "minutes": 2,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        }
+      ]
+    },
+    {
+      "code": "WED",
+      "title": "Wednesday 16 December",
+      "theme": "How networks learn",
+      "blocks": [
+        {
+          "id": "WED-1",
+          "key": "WED-1",
+          "type": "live",
+          "title": "Start: why degeneracy matters for safety",
+          "minutes": 10,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "WED-2",
+          "key": "WED-2",
+          "type": "watch",
+          "title": "Singular learning theory",
+          "minutes": 60,
+          "intro": null,
+          "questions": "#online-questions, post Singular learning theory",
+          "video": {
+            "title": "Singular learning theory I",
+            "speakers": "Daniel Murfet",
+            "minutes": null
+          },
+          "furtherWatching": [
+            {
+              "title": "Singular learning theory II",
+              "speakers": "Daniel Murfet",
+              "minutes": 80
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "WED-3",
+          "key": "WED-3",
+          "type": "study",
+          "title": "SLT part 1: what degeneracy is",
+          "minutes": 50,
+          "intro": "The first of the week's two deep topics. Six steps on your own now, four with your group after.",
+          "questions": "#online-questions, post Singular learning theory",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "read",
+              "title": "2.1 A definition of degeneracy",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#21-a-definition-of-degeneracy",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#21-a-definition-of-degeneracy",
+              "more": [
+                {
+                  "text": "Exercise 2.1",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-univariate-degeneracy"
+                },
+                {
+                  "text": "Exercise 2.2",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-cubic-degeneracy"
+                },
+                {
+                  "text": "Exercise 2.3",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-product-degeneracy"
+                },
+                {
+                  "text": "Exercise 2.4",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-sum-degeneracy"
+                }
+              ],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2.1 (Parametrising the space of constants)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-univariate-degeneracy",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-univariate-degeneracy",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2.2 (Degeneracy from raising a parameter to a power)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-cubic-degeneracy",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-cubic-degeneracy",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2.10 (Redundant units in an MLP)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-mlp-degeneracy",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-mlp-degeneracy",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "read",
+              "title": "2.5 Degeneracy and the loss landscape",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#25-degeneracy-and-the-loss-landscape",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#25-degeneracy-and-the-loss-landscape",
+              "more": [
+                {
+                  "text": "Exercise 2.13",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-loss-basic"
+                },
+                {
+                  "text": "Exercise 2.14",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-loss-landscape-degeneracy"
+                },
+                {
+                  "text": "Exercise 2.15",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-fim-hessian"
+                },
+                {
+                  "text": "Exercise 2.16",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-loss-degeneracy-examples"
+                }
+              ],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 2.14 (Some examples of loss landscape degeneracy)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-loss-landscape-degeneracy",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-loss-landscape-degeneracy",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "WED-4",
+          "key": "WED-4",
+          "type": "group",
+          "title": "SLT part 2: the local learning coefficient",
+          "minutes": 55,
+          "intro": null,
+          "questions": "#online-questions, post Singular learning theory",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "read",
+              "title": "3.1 The local learning coefficient via volume scaling asymptotics",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#31-the-local-learning-coefficient-via-volume-scaling-asymptotics",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#31-the-local-learning-coefficient-via-volume-scaling-asymptotics",
+              "more": [
+                {
+                  "text": "Exercise 3.1",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-llc-regular-case"
+                },
+                {
+                  "text": "Exercise 3.2",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-quad-valley-scaling"
+                },
+                {
+                  "text": "Definition 3.1",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#def-llc"
+                },
+                {
+                  "text": "Exercise 3.3",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-solving-for-lambda"
+                },
+                {
+                  "text": "Exercise 3.4",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-calculating-llc"
+                },
+                {
+                  "text": "Exercise 3.5",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-lambda-upper-bound"
+                },
+                {
+                  "text": "Exercise 3.6",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-llc-hessian-rank"
+                },
+                {
+                  "text": "Exercise 3.7",
+                  "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-cubic-parameterisation"
+                }
+              ],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 3.1 (Volume scaling in the regular case)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-llc-regular-case",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-llc-regular-case",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 3.2 (Quadratic Valley Volume Scaling)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-quad-valley-scaling",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-quad-valley-scaling",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 3.4 (Calculating the LLC)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "singular-learning-theory#ex-calculating-llc",
+              "url": "https://iliad-intensive.org/learning/singular-learning-theory/#ex-calculating-llc",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "WED-5",
+          "key": "WED-5",
+          "type": "study",
+          "title": "Training dynamics",
+          "minutes": 60,
+          "intro": null,
+          "questions": "#online-questions, post Training dynamics",
+          "video": null,
+          "furtherWatching": [
+            {
+              "title": "Feature learning in deep linear networks",
+              "speakers": "Daniel Kunin",
+              "minutes": 83
+            },
+            {
+              "title": "Learning dynamics in deep networks",
+              "speakers": "Andrew Saxe",
+              "minutes": 68
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "WED-6",
+          "key": "WED-6",
+          "type": "group",
+          "title": "Office hours: training dynamics and SLT",
+          "minutes": 35,
+          "intro": null,
+          "questions": "#online-questions, post Training dynamics",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Bring what you got stuck on today",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "WED-7",
+          "key": "WED-7",
+          "type": "live",
+          "title": "End of day",
+          "minutes": 25,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "write",
+              "title": "Daily feedback form",
+              "link": {
+                "text": "Daily feedback form",
+                "url": "https://intensive-online.pages.dev/feedback"
+              },
+              "minutes": 2,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        }
+      ]
+    },
+    {
+      "code": "THU",
+      "title": "Thursday 17 December",
+      "theme": "What is inside",
+      "blocks": [
+        {
+          "id": "THU-1",
+          "key": "THU-1",
+          "type": "live",
+          "title": "Start: why belief states matter for safety",
+          "minutes": 10,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "THU-2",
+          "key": "THU-2",
+          "type": "watch",
+          "title": "Computational mechanics",
+          "minutes": 60,
+          "intro": null,
+          "questions": "#online-questions, post Computational mechanics",
+          "video": {
+            "title": "Computational Mechanics",
+            "speakers": "Xavier Poncini",
+            "minutes": null
+          },
+          "furtherWatching": [
+            {
+              "title": "Computational mechanics I",
+              "speakers": "Paul Riechers",
+              "minutes": 76
+            },
+            {
+              "title": "Computational mechanics II",
+              "speakers": "Paul Riechers, Adam Shai",
+              "minutes": 71
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "THU-3",
+          "key": "THU-3",
+          "type": "study",
+          "title": "Part 1: predicting the future",
+          "minutes": 50,
+          "intro": "The second deep topic. These exercises are long: read each one fully before you start, and use the solution to check each part before moving on.",
+          "questions": "#online-questions, post Computational mechanics",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "exercise",
+              "title": "Exercise 3.1 (From statistics to partitions)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "computational-mechanics#ex-p2-1",
+              "url": "https://iliad-intensive.org/interpretability/computational-mechanics/#ex-p2-1",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 3.2 (Causal states are minimal sufficient statistics)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "computational-mechanics#ex-p2-2",
+              "url": "https://iliad-intensive.org/interpretability/computational-mechanics/#ex-p2-2",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "THU-4",
+          "key": "THU-4",
+          "type": "group",
+          "title": "Part 2: representing the past",
+          "minutes": 55,
+          "intro": null,
+          "questions": "#online-questions, post Computational mechanics",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "exercise",
+              "title": "Exercise 4.1 (Translating between HMM diagrams and matrices)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "computational-mechanics#ex-p3-1",
+              "url": "https://iliad-intensive.org/interpretability/computational-mechanics/#ex-p3-1",
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "exercise",
+              "title": "Exercise 4.2 (Belief states and a lossy next-token readout)",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": "computational-mechanics#ex-p3-2",
+              "url": "https://iliad-intensive.org/interpretability/computational-mechanics/#ex-p3-2",
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": [
+            {
+              "kind": "exercise",
+              "title": "Colab: belief states (exercises)",
+              "link": {
+                "text": "Colab: belief states (exercises)",
+                "url": "https://colab.research.google.com/github/iliad-team/iliad-intensive-C.3/blob/main/python-exercises/colab/part2_belief_states_exercises_colab.ipynb"
+              },
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ]
+        },
+        {
+          "id": "THU-5",
+          "key": "THU-5",
+          "type": "study",
+          "title": "Steganography",
+          "minutes": 35,
+          "intro": null,
+          "questions": "#online-questions, post Steganography",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "THU-6",
+          "key": "THU-6",
+          "type": "study",
+          "title": "Catch-up",
+          "minutes": 40,
+          "intro": "Finish anything from Tuesday to Thursday. Every fellow of the week holds open office hours.",
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "THU-7",
+          "key": "THU-7",
+          "type": "live",
+          "title": "What fellows work on",
+          "minutes": 45,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Four or five fellows, 5 minutes each, then rooms by area",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            },
+            {
+              "kind": "write",
+              "title": "Daily feedback form",
+              "link": {
+                "text": "Daily feedback form",
+                "url": "https://intensive-online.pages.dev/feedback"
+              },
+              "minutes": 2,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        }
+      ]
+    },
+    {
+      "code": "FRI",
+      "title": "Friday 18 December",
+      "theme": "Verification, and your question",
+      "blocks": [
+        {
+          "id": "FRI-1",
+          "key": "FRI-1",
+          "type": "live",
+          "title": "Start: why verification is a safety problem",
+          "minutes": 10,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "FRI-2",
+          "key": "FRI-2",
+          "type": "watch",
+          "title": "ZKP for compute governance",
+          "minutes": 80,
+          "intro": null,
+          "questions": "#online-questions, post ZKP and verification",
+          "video": {
+            "title": "ZKP for Compute Governance",
+            "speakers": "Pierre Peigné, David Zeidler",
+            "minutes": null
+          },
+          "furtherWatching": [
+            {
+              "title": "Verifying ML computations",
+              "speakers": "Shafi Goldwasser, Greg Gluch",
+              "minutes": 72
+            }
+          ],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Post questions in the topic's thread while you watch.",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "FRI-3",
+          "key": "FRI-3",
+          "type": "live",
+          "title": "Questions",
+          "minutes": 20,
+          "intro": null,
+          "questions": "#online-questions, post ZKP and verification",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "FRI-4",
+          "key": "FRI-4",
+          "type": "study",
+          "title": "Three questions on the lecture",
+          "minutes": 25,
+          "intro": null,
+          "questions": "#online-questions, post ZKP and verification",
+          "video": null,
+          "furtherWatching": [],
+          "steps": [],
+          "extra": []
+        },
+        {
+          "id": "FRI-5",
+          "key": "FRI-5",
+          "type": "group",
+          "title": "Pitch a research question",
+          "minutes": 45,
+          "intro": "Each person pitches a candidate research question in two minutes. The group reacts.",
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "discuss",
+              "title": "Two minutes each, then the group reacts",
+              "link": null,
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "FRI-6",
+          "key": "FRI-6",
+          "type": "study",
+          "title": "AI safety ecosystem",
+          "minutes": 40,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "read",
+              "title": "Lens, AI Safety ecosystem, Level 1, 5.1 to 5.5",
+              "link": null,
+              "minutes": 37,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "FRI-7",
+          "key": "FRI-7",
+          "type": "study",
+          "title": "Write your research question",
+          "minutes": 45,
+          "intro": "Write down one research question you would realistically work on. Say why it matters for safety and what you would do in the first week. About 150 words.",
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "write",
+              "title": "Research question form",
+              "link": {
+                "text": "Research question form",
+                "url": "https://intensive-online.pages.dev/question"
+              },
+              "minutes": null,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        },
+        {
+          "id": "FRI-8",
+          "key": "FRI-8",
+          "type": "live",
+          "title": "Closing call",
+          "minutes": 35,
+          "intro": null,
+          "questions": null,
+          "video": null,
+          "furtherWatching": [],
+          "steps": [
+            {
+              "kind": "write",
+              "title": "End-of-week form",
+              "link": {
+                "text": "End-of-week form",
+                "url": "https://intensive-online.pages.dev/feedback/week"
+              },
+              "minutes": 10,
+              "note": null,
+              "material": null,
+              "url": null,
+              "more": [],
+              "noSolution": null
+            }
+          ],
+          "extra": []
+        }
+      ]
+    }
+  ]
+}

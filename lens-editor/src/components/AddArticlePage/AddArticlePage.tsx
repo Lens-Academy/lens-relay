@@ -22,6 +22,8 @@ interface ArticleJob {
   video?: unknown;
   /** The job re-imports a video over its existing transcript. */
   replaceExisting?: boolean;
+  /** The video is written (or marked) private: course participants only. */
+  private?: boolean;
   /** Queued jobs: 1 = next to start. */
   queue_position?: number;
   /** Set when the article was written without a completed review. */
@@ -66,6 +68,7 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
   const [importMode, setImportMode] =
     useState<ArticleImportMode>("article-and-lens");
   const [showModeInfo, setShowModeInfo] = useState(false);
+  const [privateVideo, setPrivateVideo] = useState(false);
   // The skipped video job whose "Re-import" warning is open.
   const [confirmReimport, setConfirmReimport] = useState<string | null>(null);
   const fetchInFlight = useRef(false);
@@ -131,7 +134,11 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${shareToken}`,
         },
-        body: JSON.stringify({ urls, importMode }),
+        body: JSON.stringify({
+          urls,
+          importMode,
+          ...(privateVideo ? { private: true } : {}),
+        }),
       });
       const data = (await resp.json().catch(() => ({}))) as {
         results?: SubmitResult[];
@@ -146,6 +153,8 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
       setInvalidResults(invalid);
       // Keep invalid lines in the textarea so the user can fix them
       setInput(invalid.map((r) => r.url).join("\n"));
+      // "Private video" is for the links it was ticked for, not the next list.
+      if (invalid.length === 0) setPrivateVideo(false);
       await fetchStatus();
     } catch (e: unknown) {
       setSubmitError(e instanceof Error ? e.message : String(e));
@@ -167,13 +176,19 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
   }
 
   async function retryJob(id: string) {
+    setSubmitError(null);
     try {
-      await fetch(`/api/add-article/${id}/retry`, {
+      const resp = await fetch(`/api/add-article/${id}/retry`, {
         method: "POST",
         headers: { Authorization: `Bearer ${shareToken}` },
       });
+      const data = (await resp.json().catch(() => ({}))) as { error?: string };
+      // A retry that joined the running import of the same URL is no failure.
+      if (!resp.ok && data.error !== "URL is already queued") {
+        setSubmitError(data.error || `Retry failed: ${resp.status}`);
+      }
     } catch (err) {
-      console.warn("[add-article] retry failed:", err);
+      setSubmitError(err instanceof Error ? err.message : String(err));
     }
     await fetchStatus();
   }
@@ -191,6 +206,7 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
           urls: [job.url],
           importMode: job.importMode,
           replaceExisting: true,
+          ...(job.private ? { private: true } : {}),
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as {
@@ -398,6 +414,44 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
           </div>
         </div>
 
+        <label
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-start",
+            margin: "0 0 18px",
+            fontSize: 14,
+            cursor: "pointer",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={privateVideo}
+            onChange={(e) => setPrivateVideo(e.target.checked)}
+            aria-describedby="private-video-help"
+            style={{ marginTop: 5, flexShrink: 0 }}
+          />
+          <span>
+            <span style={{ color: "#c9cee2", fontWeight: 600 }}>
+              Private video
+            </span>
+            <span
+              id="private-video-help"
+              style={{
+                display: "block",
+                color: "#9aa4c7",
+                fontSize: 12,
+                lineHeight: 1.45,
+              }}
+            >
+              For videos licensed to course participants only. On the Lens
+              platform, the video and its transcript are shown only to
+              signed-in members of a cohort whose course uses them. YouTube
+              links only; a video already in the library is marked private.
+            </span>
+          </span>
+        </label>
+
         <button
           onClick={submit}
           disabled={submitting || input.trim() === ""}
@@ -442,8 +496,16 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
             }}
           >
             {invalidResults.length} URL
-            {invalidResults.length > 1 ? "s were" : " was"} not valid and{" "}
-            {invalidResults.length > 1 ? "were" : "was"} left in the box above.
+            {invalidResults.length > 1 ? "s were" : " was"} not imported and{" "}
+            {invalidResults.length > 1 ? "were" : "was"} left in the box above:
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {invalidResults.map((r, i) => (
+                <li key={i} style={{ overflowWrap: "anywhere" }}>
+                  {r.url}
+                  {r.error ? `: ${r.error}` : ""}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -482,6 +544,18 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
                     style={{ display: "block", color: "#f0ad4e", fontWeight: 400, textTransform: "none" }}
                   >
                     unreviewed: needs a Claude check
+                  </span>
+                )}
+                {job.private && (
+                  <span
+                    style={{
+                      display: "block",
+                      color: "#c3a6ff",
+                      fontWeight: 400,
+                      textTransform: "none",
+                    }}
+                  >
+                    private
                   </span>
                 )}
                 {job.status === "processing" && job.stage && (
@@ -558,6 +632,7 @@ export function AddArticlePage({ shareToken }: { shareToken: string }) {
                     {job.status === "skipped" ? (
                       <>
                         Already in the library
+                        {job.private ? ", private" : ""}
                         {job.relay_url && (
                           <>
                             {" — "}

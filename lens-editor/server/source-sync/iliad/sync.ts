@@ -149,7 +149,7 @@ function waiting(commit: string, hold: Date | "approval", losses: string[], warn
  * are permanent (the converter then puts a link in the lens, and the run
  * warns); any other failure, a failed download among them, fails the run.
  */
-function figureHost(snapshot: Snapshot, files: CourseFiles, warnings: string[]): (sitePath: string) => Promise<string> {
+export function figureHost(snapshot: Snapshot, files: CourseFiles, warnings: string[]): (sitePath: string) => Promise<string> {
   const hosted = new Map<string, Promise<string>>();
   const host = async (sitePath: string): Promise<string> => {
     const image = await toHostableImage(await snapshot.asset(sitePath), sitePath);

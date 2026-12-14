@@ -6447,7 +6447,11 @@ struct CheckVideoIdsRequest {
 
 #[derive(Serialize)]
 struct CheckVideoIdsResponse {
+    /// The first file (in path order) that holds each video, or null.
     found: std::collections::HashMap<String, Option<String>>,
+    /// Every file that holds each video, in path order: marking a video
+    /// private has to reach each copy.
+    all: std::collections::HashMap<String, Vec<String>>,
 }
 
 async fn handle_check_video_ids(
@@ -6463,19 +6467,19 @@ async fn handle_check_video_ids(
     };
 
     let all_paths = server_state.doc_resolver().all_paths();
-    let matching_paths: Vec<String> = all_paths
+    let mut matching_paths: Vec<String> = all_paths
         .into_iter()
         .filter(|p| p.starts_with(&prefix) && p.ends_with(".md"))
         .collect();
+    matching_paths.sort();
 
-    let mut found: std::collections::HashMap<String, Option<String>> =
-        body.video_ids.iter().map(|id| (id.clone(), None)).collect();
+    let mut all: std::collections::HashMap<String, Vec<String>> = body
+        .video_ids
+        .iter()
+        .map(|id| (id.clone(), Vec::new()))
+        .collect();
 
     for path in &matching_paths {
-        if found.values().all(|v| v.is_some()) {
-            break;
-        }
-
         let doc_id = match server_state.doc_resolver().resolve_path(path) {
             Some(doc_info) => doc_info.doc_id,
             None => continue,
@@ -6492,17 +6496,20 @@ async fn handle_check_video_ids(
 
         let rel_path = format!("/{}", &path[body.folder.len()..].trim_start_matches('/'));
 
-        for (video_id, slot) in found.iter_mut() {
-            if slot.is_none()
-                && (content.contains(&format!("watch?v={}", video_id))
-                    || content.contains(&format!("/shorts/{}", video_id)))
+        for (video_id, paths) in all.iter_mut() {
+            if content.contains(&format!("watch?v={}", video_id))
+                || content.contains(&format!("/shorts/{}", video_id))
             {
-                *slot = Some(rel_path.clone());
+                paths.push(rel_path.clone());
             }
         }
     }
 
-    Ok(Json(CheckVideoIdsResponse { found }))
+    let found = all
+        .iter()
+        .map(|(id, paths)| (id.clone(), paths.first().cloned()))
+        .collect();
+    Ok(Json(CheckVideoIdsResponse { found, all }))
 }
 
 /// Read up to `max_bytes` (rounded down to a UTF-8 char boundary) of a loaded
@@ -9623,6 +9630,60 @@ mod test {
 
         assert_eq!(status, StatusCode::OK);
         assert!(body["found"]["GMTDrG3hYJ0"].is_null());
+        assert_eq!(body["all"]["GMTDrG3hYJ0"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn check_video_ids_lists_every_file_that_holds_the_video() {
+        let server = Server::new_for_test();
+        insert_test_folder_doc(
+            &server,
+            "Lens Edu",
+            &[
+                (
+                    "/video_transcripts/b-copy.md",
+                    "11111111-1111-4111-8111-111111111111",
+                    "markdown",
+                ),
+                (
+                    "/video_transcripts/a-lecture.md",
+                    "22222222-2222-4222-8222-222222222222",
+                    "markdown",
+                ),
+            ],
+        )
+        .await;
+        for id in [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+        ] {
+            insert_test_content_doc(
+                &server,
+                id,
+                "---\nurl: \"https://www.youtube.com/watch?v=5KVDDfAkRgc\"\n---\n",
+            )
+            .await;
+        }
+
+        let (status, body) = post_check_video_ids(
+            &server,
+            json!({
+                "folder": "Lens Edu",
+                "subfolder": "video_transcripts",
+                "video_ids": ["5KVDDfAkRgc"]
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["found"]["5KVDDfAkRgc"], "/video_transcripts/a-lecture.md");
+        assert_eq!(
+            body["all"]["5KVDDfAkRgc"],
+            json!([
+                "/video_transcripts/a-lecture.md",
+                "/video_transcripts/b-copy.md"
+            ])
+        );
     }
 
     async fn post_check_source_urls(
@@ -12133,6 +12194,129 @@ mod test {
         assert_eq!(
             test_backlinks(&server, &folder_doc_id, PAGE_UUID),
             vec![X_UUID]
+        );
+    }
+
+    // Prevents: an image renamed or deleted in the editor leaving the pages
+    // that embed it with a broken embed. `![[pic.png]]` was not a link, so
+    // the delete guard did not see it and the worker's rename rewrite
+    // skipped it. A bare name is in attachments/, and a leading ../ is
+    // dropped, as the course site reads embeds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn image_embeds_guard_the_delete_and_follow_a_rename() {
+        const FOLDER_UUID: &str = "f0f0f0f0-0000-4000-8000-000000000009";
+        const PIC_UUID: &str = "a0a0a0a0-0000-4000-8000-000000000009";
+        const LENS_UUID: &str = "a0a0a0a0-0000-4000-8000-000000000019";
+
+        let server = attachment_test_server("Lens").await;
+        let folder_doc_id = insert_test_folder_doc_with_uuid(
+            &server,
+            FOLDER_UUID,
+            "Notes",
+            &[
+                ("/attachments/pic.png", PIC_UUID, "image"),
+                ("/Lenses/L.md", LENS_UUID, "markdown"),
+            ],
+        )
+        .await;
+        insert_test_content_doc(
+            &server,
+            LENS_UUID,
+            "![[pic.png|A pic]]\n| ![[../attachments/pic.png\\|In a table]] |",
+        )
+        .await;
+        server.doc_resolver().rebuild(server.docs());
+        let indexer = server.link_indexer().clone().expect("link indexer");
+        indexer.seed_filemeta_cache(server.docs());
+        indexer.plan_reindex(server.docs());
+        tokio::time::timeout(Duration::from_secs(20), server.spawn_backlink_reindex())
+            .await
+            .expect("the reindex should finish")
+            .unwrap();
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        match server.trash_path("Notes/attachments/pic.png", false).await {
+            Err(trash::TrashError::InboundLinks { referencing, .. }) => {
+                assert_eq!(referencing.len(), 1);
+                assert_eq!(referencing[0].path, "Notes/Lenses/L.md");
+            }
+            other => panic!(
+                "expected the delete to be refused, got {:?}",
+                other.map(|_| ())
+            ),
+        }
+
+        // The test server runs no link indexer worker of its own.
+        let (_wake, mut rx) = tokio::sync::mpsc::channel::<String>(8);
+        let worker = {
+            let (indexer, docs, resolver) = (
+                indexer.clone(),
+                server.docs().clone(),
+                server.doc_resolver().clone(),
+            );
+            tokio::spawn(async move { indexer.run_worker(&mut rx, docs, resolver).await })
+        };
+        server
+            .move_path(
+                "Notes/attachments/pic.png",
+                "/attachments/renamed.png",
+                None,
+            )
+            .await
+            .expect("move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // An embed is read from the folder's root, wherever the page is: a
+        // page move leaves it as it is.
+        server
+            .move_path("Notes/Lenses/L.md", "/Lenses/sub/L2.md", None)
+            .await
+            .expect("page move");
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // Moved to another directory and renamed: swapping only the file
+        // name would point the embeds at attachments/fig.png, another file.
+        // They are left as they are.
+        server
+            .move_path("Notes/attachments/renamed.png", "/figures/fig.png", None)
+            .await
+            .expect("image move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+        worker.abort();
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
         );
     }
 

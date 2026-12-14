@@ -110,6 +110,93 @@ describe("AddArticlePage status polling", () => {
     });
   });
 
+  // Prevents: a video licensed to course participants only being imported
+  // public because the box did not reach the server, and a refused URL
+  // (an article ticked private) being left without its reason.
+  it("sends private only when Private video is ticked, and says why a URL was refused", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [
+              { url: "https://www.youtube.com/watch?v=oH-txHzE4jA", status: "queued", id: "a" },
+              {
+                url: "https://example.com/article",
+                status: "invalid",
+                error: "Only YouTube videos can be private",
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ jobs: [] }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AddArticlePage shareToken="test-token" />);
+    await advance(0);
+
+    const box = screen.getByRole("checkbox", { name: /Private video/ });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "https://www.youtube.com/watch?v=oH-txHzE4jA\nhttps://example.com/article" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import Sources" }));
+    await advance(0);
+
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      urls: ["https://www.youtube.com/watch?v=oH-txHzE4jA", "https://example.com/article"],
+      importMode: "article-and-lens",
+      private: true,
+    });
+    expect(screen.getByText(/https:\/\/example.com\/article: Only YouTube videos can be private/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("https://example.com/article");
+  });
+
+  // Prevents: the next list of videos going in private because the box stayed
+  // ticked, and a refused Retry looking as if nothing happened.
+  it("unticks Private video once a list goes in, and says why a retry was refused", async () => {
+    const url = "https://www.youtube.com/watch?v=oH-txHzE4jA";
+    const failed = {
+      id: "f",
+      url,
+      title: "f",
+      status: "failed",
+      error: "boom",
+      importMode: "article-and-lens",
+      private: true,
+      created_at: "2026-06-12T08:00:00.000Z",
+      updated_at: "2026-06-12T08:00:00.000Z",
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/retry")) {
+        return { ok: false, status: 409, json: async () => ({ error: "A public import of this video is running" }) };
+      }
+      if (init?.method === "POST") {
+        return { ok: true, json: async () => ({ results: [{ url, status: "queued", id: "a" }] }) };
+      }
+      return { ok: true, json: async () => ({ jobs: [failed] }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AddArticlePage shareToken="test-token" />);
+    await advance(0);
+
+    const box = screen.getByRole("checkbox", { name: /Private video/ });
+    fireEvent.click(box);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Import Sources" }));
+    await advance(0);
+    expect(box).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await advance(0);
+    expect(screen.getByText(/A public import of this video is running/)).toBeInTheDocument();
+  });
+
   // A skipped video can be re-imported, but only after a warning that hand
   // edits are lost; an article (no video) never gets the button.
   it("re-imports a skipped video only after the warning is confirmed", async () => {

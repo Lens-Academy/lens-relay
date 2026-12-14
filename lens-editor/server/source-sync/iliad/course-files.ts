@@ -585,7 +585,6 @@ function arrangeChoices(draft: Draft, cards: PlacedCard[], reread: boolean, grou
     const markdown = lens.input.planned.atoms.flatMap((atom) => atom.parts.flatMap((part) => (part.kind === "text" ? [part.markdown] : []))).join("\n\n");
     // A card list becomes a group only whole: else it stays in the lens, and asks there what it asked.
     const proposals = [
-      ...cards.flatMap(({ pick, readings, holder }) => (pick !== undefined && holder?.lens === lens ? [{ pick, takes: (reading: Reading) => readings.includes(reading.path), all: new Set(readings).size }] : [])),
       ...(changed ? choicesIn(markdown) : []).map(({ pick, options }) => {
         const spellings = new Set(options.flatMap(sameWork));
         return { pick, takes: (reading: Reading) => reading.url !== null && sameWork(reading.url).some((spelling) => spellings.has(spelling)), all: 0 };

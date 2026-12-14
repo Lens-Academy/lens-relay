@@ -118,8 +118,13 @@ for folder_id, files in d.items():
 
 Binary files live as blobs at `files/<relay-id>-<uuid>/<sha256>` with a
 `filemeta_v0` entry (`type: image`, `hash`, `mimetype`) in the folder doc;
-relay-git-sync commits them into the synced repo, and the platform renders
-them from the repo's raw URL (`![alt](https://raw.githubusercontent.com/…/attachments/<file>)`).
+relay-git-sync commits them into the synced repo. Documents embed them as
+`![[attachments/<file>|alt]]`; the platform renders that from lens-edu-staging's
+raw URL (content_processor/src/image-embeds.ts in lens-platform), so production
+content uses staging's files too: never delete a staging attachment.
+Production validation still checks each embed against lens-edu-production's
+own files (`image-not-found`), so promote the image with the file that embeds
+it; the Promote page's course and module filters leave images out.
 
 **Writers.** The article importer (PDF figures, image rehosting for HTML imports) and the MCP
 `import_attachment` tool all go through lens-editor, which uploads with the
@@ -153,13 +158,6 @@ the lookup because the path, not the bytes, is the intent.
 **Overwrite and the CDN.** New paths are public as soon as git-sync pushes
 (~10-30 s). raw.githubusercontent.com caches for `max-age=300`, so an
 overwritten file can keep serving the old bytes for up to 5 minutes.
-
-**Public URL.** `ATTACHMENT_PUBLIC_URLS` (`Folder=https://base;…`) maps a
-relay folder to its raw base URL for both the relay (MCP reply; the relay
-container reads it from `/root/auth.env`) and the editor (importer output;
-compose passes it from `.env`). Unset, `Lens Edu` maps to the staging repo.
-Production-promoted content therefore still references staging URLs; never
-delete a staging attachment that production content uses.
 
 **Logging.** Uploads are logged by both containers (`[attachments] …` in
 lens-editor, `import_attachment` spans in the relay) and appear on the
@@ -345,6 +343,7 @@ two days after the deploy.
 | `/root/relay-git-sync-data/git_connectors.toml` | Maps shared folders to GitHub repos |
 | `/root/relay-git-sync-data/webhook_handler.py` | Patched webhook handler (mounted volume) |
 | `/root/relay-git-sync-data/persistence.py` | Patched persistence.py for SSH config support |
+| `/root/relay-git-sync-data/private_content.py` | Seals private video transcripts before they reach git (see "Private videos" below) |
 | `/root/relay-git-sync-data/*.py` (others) | Further relay-git-sync overrides; the authoritative list of what is mounted into `/app` is `scripts/start-git-sync.sh` |
 | `/root/relay-git-sync-data/ssh/config` | SSH config with host aliases for multiple deploy keys |
 | `/root/relay-git-sync-data/ssh/git_sync_key` | SSH key for lens-relay repo |
@@ -363,6 +362,42 @@ two days after the deploy.
 
 - **Sync interval:** Changes committed every ~10 seconds
 - **Webhook endpoint:** https://relay.lensacademy.org/git-sync/webhooks
+
+### Private videos
+
+A Markdown file whose frontmatter says `private: true` (a video transcript licensed to course participants only)
+never reaches the public GitHub repos in the clear, in any folder. relay-git-sync (`private_content.py`, from our
+fork Lens-Academy/relay-git-sync) writes its title, channel, `private: true` and `sealed: v1`, then the whole file
+encrypted (AES-256-GCM) with `PRIVATE_VIDEO_KEY`; the `<name>.timestamps.json` beside it, which holds the same
+words, goes sealed too. It errs towards sealing: a file is written in the clear only when the platform will
+certainly read it as public (one plain `private: false`, no pending changes or comments in the frontmatter, YAML
+that parses), and timings only beside such a transcript. The Relay keeps the originals, and the Lens platform opens
+the sealed files with the same key when it fetches the content repo (lens-platform `core/content/sealed.py`, and
+`content_processor/src/engine/sealed.ts` for the engine). A file the key cannot open is a private video no one is
+shown.
+
+- **The key** is 32 random bytes, base64: `python3 -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"`.
+  It goes in `/root/lens-relay/.env` as `PRIVATE_VIDEO_KEY` (read by `scripts/start-git-sync.sh`) and in the
+  platform's Railway variables for staging and production. Keep it only there: anyone with it can read the
+  sealed transcripts in the public repos.
+- **Order:** (1) merge the platform change to staging: that publishes the content processor that reads sealed files
+  (content CI uses the newest on its next run; an older one fails on them), and set the key on staging. (2) Promote
+  it to production, with the key set there. (3) Then relay-git-sync: copy `private_content.py` and the changed
+  `persistence.py` and `sync_engine.py` into `/root/relay-git-sync-data/`, add the key to `.env`, and run
+  `bash scripts/start-git-sync.sh`. Without the key relay-git-sync writes the frontmatter only, and the platform
+  then shows those videos to no one.
+- **Already private when it starts:** relay-git-sync seals those from its copy on disk when it first opens each
+  repo, and the next commit takes them. A link or transcript already pushed stays in the repo's history, and a
+  video marked private later was public until then.
+- **Changing the key:** give every platform the new one together; relay-git-sync re-exports each private file once
+  (its next folder sync finds it differs). A machine whose content-engine store survives restarts
+  (`CONTENT_ENGINE_STORE_DIR`) keeps what it built with the old key until that store is deleted; Railway starts
+  each deploy with an empty one.
+- **Known gaps:** an export that lands between the commit's seal step and `git add` can leave the timings of a video
+  just made private in the clear at the branch head until its next change (those bytes were public already). The
+  editor's file-status panel shows a private transcript as not yet published (it compares the Relay's blob with
+  the sealed one), and git history shows sealed diffs. Without the key, relay-git-sync re-fetches private files on
+  every folder sync.
 
 ### Git Connector Config
 
@@ -677,6 +712,115 @@ source.
 **Try it on a copy.** `cd lens-editor && npx tsx scripts/iliad-sync.ts
 --content <checkout of lens-edu-relay>` reads the live site and reports what
 it would do; `--apply` changes the copy. It cannot write to a relay.
+
+## Iliad Intensive Online
+
+The online week of 14 to 18 Dec 2026 is a course of its own, built by
+`lens-editor/server/source-sync/iliad/online/` (start at `build.ts`) from two
+sources: Leonard Bereska's plan of the week (https://intensive-online.pages.dev),
+copied into `week.json`, and the text of iliad-intensive.org, read and
+converted as the Iliad course sync above reads it. It is off until
+`ILIAD_ONLINE_COURSE` names the course file.
+
+**What it makes.** In the course file's Relay folder:
+
+- `courses/in-development/iliad-intensive-online.md`: a `# Module:` per day.
+- `modules/Iliad Online/Iliad Online 1 - Monday.md` (to 5): a `# Lens:` per
+  block of the day, in the day's order.
+- `Lenses/Iliad Online/1 Monday/Iliad Online MON-7 - RL exercises.md`: one
+  lens per block. It says what the block is (a live call, a lecture to
+  watch, group or solo work) and how long it takes, where questions go, then
+  each step; a step that names a section or an exercise of iliad-intensive.org
+  shows it, as Leonard's site does: an exercise with its hints and solution
+  (not the text after it on the page), a section with the text between its
+  exercises but not the exercises, nor a definition the site lists with them
+  ("More from this section" links to those).
+
+A lens is keyed on its block's lasting key (`upstream_key: iliad-online#MON-7`,
+`key` in `week.json`), and keeps its id whatever the block becomes. Leonard's
+ids count the blocks of a day, so adding a block renumbers the ones after it:
+the copy script gives each block the key of the same block in the checked-in
+`week.json`. The same block is one with evidence: the same title (on another
+day only when no other block has it, since "Questions" or "End of day"
+recur), the same recording, the same sections, or, for a block of the same
+kind on the same day, a title much like it; failing that, only a block renamed
+in its place (the one left between the same two neighbours). A block may
+change kind (a lecture whose recording is late becomes study time). Anything less certain gets a new key, so a lens is
+never handed to another block. The script prints every block that is new,
+left the week, or keeps the lens of a block with another id or title: review
+those lines with the diff. Days are named by their code (MON is Monday), so their files never
+move. Nothing is ever moved or trashed: a lens whose block leaves the week is
+taken out of its module, and the log says which file to trash. A lens keeps
+the `upstream_commit` of the run that last changed it, so a new commit of the
+site rewrites only the lenses whose text changed.
+
+**Turn it on.** Set in `/root/lens-relay/.env`
+
+```
+ILIAD_ONLINE_COURSE="Lens Edu/courses/in-development/iliad-intensive-online.md"
+```
+
+and recreate the container. The sync refuses to run when the course file is
+gone but its modules are not (it was moved or trashed): it would otherwise make
+a second course with the same slug. Set `ILIAD_ONLINE_COURSE` to the new path,
+or restore the file. A run ends after one request to the site and
+one file read when the course file records the site's commit (`upstream_commit`),
+the week's version (`week`) and the rules' version (`sync_rules`,
+`ONLINE_RULES` in `build.ts`). Its log lines start with `[iliad-online]`.
+
+**When Leonard changes the week.** Run `cd lens-editor && npx tsx
+scripts/iliad-online-week.ts`, review the diff of
+`server/source-sync/iliad/online/week.json`, and deploy it: the next run
+brings the course to it. `--out <file>` writes a preview elsewhere (keys still
+come from the checked-in copy, so the preview can be copied over it). The
+script stops if it finds no previous copy, unless `--first` says it is the
+first. Leonard's day pages also list optional items outside the blocks (a
+social room, an optional reading, Thursday's Stego Game); the copy leaves
+them out. The script copies only what learners see: titles,
+lengths, the block's text, its steps and the sections they name. Who hosts
+a call, the notes on what is still to be decided, the state of each
+recording and every link to a recording stay on Leonard's site.
+
+**Videos.** The lectures are for course participants only, and Lens Edu is
+mirrored to a public repository, so no video address is ever written by the
+sync, and `week.json` cannot hold one (a test checks it). That covers video
+sites, meeting recordings (Zoom) and file stores (Google Drive, Dropbox,
+OneDrive, SharePoint, Box), with or without the `https://`. A lecture's lens
+says the recording is coming, in a Text segment of its own, until someone adds
+it: import the video as a private video (the Add Source page's "Private
+video", or `import_source` with `private: true`), then replace that segment
+with a `#### Video` segment whose `source::` links to the transcript (with
+`from::`/`to::` if it is a cut). The sync writes only Text segments, so every
+run keeps every other segment of a lens (Video, Question, Chat), whole and in
+their order, under its introduction: a lecture in parts with a question
+between them, or a part that plays on from the one before (no `source::`).
+One added somewhere else moves there at the next run that changes something.
+
+The lenses' `synced_from` link (shown to editors) goes to iliad-intensive.org,
+not to Leonard's block pages, which list the recordings with their links.
+The lenses do link to the forms on Leonard's site (daily feedback, research
+question), because learners fill them in there. That site's schedule lists
+each block's recording links without a sign-in, so the public files are two
+clicks from the recordings until Leonard takes them off or gates them.
+
+**What people may change.** Frontmatter fields the sync does not write
+(`tldr`, `summary_for_tutor`, `tags`, and `authors` or `source_url` on a lens
+the sync has none for) stay. In a module or the course file, lines under the
+sync's own entries (`optional:: true`, a note) stay under them, and every
+block the sync did not write (a `# Meeting:`, an extra `# Lens:`, also one
+that lists a lens of the sync's under a title of its own) stays after the
+entry it followed. A segment that is not a Text segment is kept whole, up
+to the next heading: its fields, a field that runs on to more lines, `%%`
+notes. Everything else in a lens is rewritten, Text segments a person added
+too. Pending suggestions stay unless a run rewrites the
+part they are in (the log says which file); one that breaks the frontmatter
+(a suggested new field) does not stop a run, but a file whose frontmatter is
+not valid YAML stops it, with the file's name. A file someone
+saves while a run works is left as it is, and the course file keeps its old
+commit, so the next run plans again from what was saved.
+
+**Try it on a copy.** `cd lens-editor && npx tsx scripts/iliad-online.ts
+--content <checkout of lens-edu-relay> [--apply]`. It cannot write to a relay.
 
 ## Atlas course sync
 

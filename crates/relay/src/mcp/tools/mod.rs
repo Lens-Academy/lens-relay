@@ -21,6 +21,7 @@ pub mod html_check;
 pub mod html_comments;
 pub mod import_attachment;
 pub mod import_source;
+pub mod meeting_doc_preview;
 pub mod move_doc;
 pub mod read;
 pub mod search;
@@ -43,7 +44,7 @@ use y_sweet_core::share_token::McpAccess;
 /// Tools that mutate the knowledge base. Read-only MCP keys are refused these
 /// by name in [`dispatch_tool`], so every new write tool must be listed here.
 /// `import_article` is the hidden alias of `import_source`.
-pub const WRITE_TOOLS: [&str; 11] = [
+pub const WRITE_TOOLS: [&str; 12] = [
     "edit",
     "upload_link",
     "comments",
@@ -55,6 +56,8 @@ pub const WRITE_TOOLS: [&str; 11] = [
     "import_status",
     "import_cancel",
     "import_attachment",
+    // Writes no file, but creates a Google Doc: Admin/Edit only, as in the editor.
+    "meeting_doc_preview",
 ];
 
 /// Return tool definitions for MCP tools/list response.
@@ -279,7 +282,7 @@ pub fn tool_definitions(writable: bool, can_delete: bool) -> Vec<Value> {
     if writable {
         tools.push(json!({
             "name": "import_source",
-            "description": "Import a source that needs processing — a webpage/article URL, a PDF, or a YouTube video — into the knowledge base via the importer. Choose whether to create only a stub (the file with its %% discussion area, no text), a full article, or a full article plus lens. YouTube video URLs import the video's transcript (with word timestamps) instead of an article, and a video stub holds just its title, channel and link; video jobs take several minutes. A full import writes the stub first (import_status gives its relay_url while the job runs), so notes can be added at once, and then fills the text in under the %% notes, keeping them; importing over an existing stub does the same. Text written outside %% blocks of a stub stops the import instead of being overwritten. A video that is already imported is skipped with a link to its transcript; pass replace_existing:true to re-import it in place instead (same path and document; replaces the text and timings, so hand edits to the transcript text are lost, while %% notes above it are kept; videos only). Jobs go into one import queue that runs a few at a time (each import spawns a Claude review): a batch of dozens takes hours, and the reply gives each job's queue_position and eta_minutes plus a queue summary. Queued jobs never time out or fail for waiting, so submit the whole batch once and do not resubmit; poll import_status every few minutes until each is done/failed/skipped, and use import_cancel to take jobs out. A job that is done with review_status \"unreviewed\" was imported without a completed Claude review (the content filter blocked it, or the review gave no verdict); its article carries `review-status: \"unreviewed: needs a Claude check\"` in the frontmatter. Prefer this over hand-writing article files. To also replace a page's links to these sources with wikilinks, pass link_from: a source already in the library is linked at once, and the others when their import finishes, so you don't need to wait, poll or edit the page. Rows then report linked, suggested (a link a person wrote becomes a pending change) or queued. For a plain image file use import_attachment instead (synchronous).",
+            "description": "Import a source that needs processing — a webpage/article URL, a PDF, or a YouTube video — into the knowledge base via the importer. Choose whether to create only a stub (the file with its %% discussion area, no text), a full article, or a full article plus lens. YouTube video URLs import the video's transcript (with word timestamps) instead of an article, and a video stub holds just its title, channel and link; video jobs take several minutes. A full import writes the stub first (import_status gives its relay_url while the job runs), so notes can be added at once, and then fills the text in under the %% notes, keeping them; importing over an existing stub does the same. Text written outside %% blocks of a stub stops the import instead of being overwritten. A video that is already imported is skipped with a link to its transcript; pass replace_existing:true to re-import it in place instead (same path and document; replaces the text and timings, so hand edits to the transcript text are lost, while %% notes above it are kept; videos only). Pass private:true for a video licensed to course participants only (YouTube videos only; an article URL in the same call is refused): its transcript file gets `private: true`, and the Lens platform then shows the video and its transcript only to signed-in members of a cohort whose course uses it. A video already in the library is marked private first (every file that holds it), then skipped, filled in (a stub) or re-imported (replace_existing) as usual. Jobs go into one import queue that runs a few at a time (each import spawns a Claude review): a batch of dozens takes hours, and the reply gives each job's queue_position and eta_minutes plus a queue summary. Queued jobs never time out or fail for waiting, so submit the whole batch once and do not resubmit; poll import_status every few minutes until each is done/failed/skipped, and use import_cancel to take jobs out. A job that is done with review_status \"unreviewed\" was imported without a completed Claude review (the content filter blocked it, or the review gave no verdict); its article carries `review-status: \"unreviewed: needs a Claude check\"` in the frontmatter. Prefer this over hand-writing article files. To also replace a page's links to these sources with wikilinks, pass link_from: a source already in the library is linked at once, and the others when their import finishes, so you don't need to wait, poll or edit the page. Rows then report linked, suggested (a link a person wrote becomes a pending change) or queued. For a plain image file use import_attachment instead (synchronous).",
             "inputSchema": {
                 "type": "object",
                 "required": ["urls", "import_mode", "session_id"],
@@ -298,6 +301,10 @@ pub fn tool_definitions(writable: bool, can_delete: bool) -> Vec<Value> {
                     "replace_existing": {
                         "type": "boolean",
                         "description": "YouTube videos only: re-import a video that is already in the library, replacing its transcript text and timings in place (hand edits to the transcript are lost; %% notes above it are kept). Default false: a duplicate is skipped."
+                    },
+                    "private": {
+                        "type": "boolean",
+                        "description": "YouTube videos only: the video is licensed to course participants only. Writes `private: true` in its transcript's frontmatter (a video already in the library is marked private), so the Lens platform shows the video and its transcript only to signed-in members of a cohort whose course uses it. Article URLs are refused with it; can't be combined with link_from. Default false."
                     },
                     "link_from": {
                         "type": "string",
@@ -357,7 +364,7 @@ pub fn tool_definitions(writable: bool, can_delete: bool) -> Vec<Value> {
         }));
         tools.push(json!({
             "name": "import_attachment",
-            "description": "Host an image in the knowledge base (synchronous; returns when the file is stored). Give exactly one of `url` (a public http(s) image URL, fetched server-side — bytes never pass through you) or `content_base64` (base64 of a local image; for files you have on disk, build the request with jq/curl as described in the create tool so the bytes do not become tokens). Allowed types: png, jpeg, gif, webp and svg, sniffed from the bytes; everything else is rejected. SVG is sanitized on upload (scripts, event handlers, foreignObject and references outside the file are removed). Soft limit 5 MiB (warning), hard limit 20 MiB. Files live only under <folder>/attachments/: pass `file_path` for an exact name, or `stem` (kebab-case) and the server names it <stem>-<sha256 first 8>.<ext>; with neither, the stem is derived from the URL. Identical bytes already in the folder are not re-uploaded (created:false, deduplicated_from). Create-only unless overwrite:true, which keeps the file id and replaces the bytes (the public URL may serve the old bytes for up to 5 minutes). Returns JSON with path, public_url, sha256, bytes, mimetype, created, overwritten, deduplicated_from, note. Embed with standard markdown `![alt](public_url)` (the platform renders only absolute URLs, not ![[…]] embeds): upload first, then edit the document and keep the alt text. Replacing an existing hotlink in human-written text lands as a pending change. To replace an image, use overwrite:true only for the same figure; otherwise pick a new stem. Use import_source for anything that needs processing (articles, PDFs, videos); use read to look at a hosted image.",
+            "description": "Host an image in the knowledge base (synchronous; returns when the file is stored). Give exactly one of `url` (a public http(s) image URL, fetched server-side — bytes never pass through you) or `content_base64` (base64 of a local image; for files you have on disk, build the request with jq/curl as described in the create tool so the bytes do not become tokens). Allowed types: png, jpeg, gif, webp and svg, sniffed from the bytes; everything else is rejected. SVG is sanitized on upload (scripts, event handlers, foreignObject and references outside the file are removed). Soft limit 5 MiB (warning), hard limit 20 MiB. Files live only under <folder>/attachments/: pass `file_path` for an exact name, or `stem` (kebab-case) and the server names it <stem>-<sha256 first 8>.<ext>; with neither, the stem is derived from the URL. Identical bytes already in the folder are not re-uploaded (created:false, deduplicated_from). Create-only unless overwrite:true, which keeps the file id and replaces the bytes (the course site may show the old bytes for up to 5 minutes). Returns JSON with path, embed, sha256, bytes, mimetype, created, overwritten, deduplicated_from, note. Put `embed` in the document, with the alt text after a bar (`![[attachments/x.png|alt text]]`; in a table row escape the bar, `\\|`): upload first, then edit the document and keep the alt text. Replacing an existing hotlink in human-written text lands as a pending change. To replace an image, use overwrite:true only for the same figure; otherwise pick a new stem. Use import_source for anything that needs processing (articles, PDFs, videos); use read to look at a hosted image.",
             "inputSchema": {
                 "type": "object",
                 "required": ["session_id"],
@@ -396,7 +403,7 @@ pub fn tool_definitions(writable: bool, can_delete: bool) -> Vec<Value> {
         }));
         tools.push(json!({
             "name": "edit",
-            "description": "Edit a document by replacing old_string with new_string. Read and match the clean document text, never CriticMarkup syntax. For markdown the server decides how the edit lands: it is applied directly when it only adds text or changes text the AI itself wrote, and it becomes a pending change (shown to the user for review) when it would replace or delete human-written or unattributed text, or touches existing pending changes or comments. Either way just edit — the result tells you which happened ('Made the changes' vs 'Made pending changes'); relay that briefly and do not apologize for or explain the mechanism unless asked. For Markdown in Lens Edu the result ends with a short validator check of the file (approved text after a direct change, drafts after a pending change); fix the errors it lists, and treat 'Check skipped' and 'Not checked' as not checked yet. Course checks may follow, after a blank line: likely writing problems in the paragraphs you changed, and earlier findings on the file. When Markdown gains links to articles or videos, the result can end with an External links note listing them; offer to import them with import_source and link_from. Direct changes are logged for seven days and visible to the user on the editor's Recent changes page. Pass mode: 'suggest' only when the user explicitly wants a proposal to review before it lands. You may call edit repeatedly, including over the same range; pending changes are merged and superseded automatically. For JSON and HTML: exact text replacement applied directly (no pending changes; mode 'suggest' is refused for HTML). HTML comments live beside the page (see the comments tool), so edits never break them; the result warns when an edit removes text an open comment quotes, and ends with a page check listing problems the edit introduced for the editor preview. You must read the document first.",
+            "description": "Edit a document by replacing old_string with new_string. Read and match the clean document text, never CriticMarkup syntax, except to delete a stray delimiter (like `++}`) left from a broken suggestion. For markdown the server decides how the edit lands: it is applied directly when it only adds text or changes text the AI itself wrote, and it becomes a pending change (shown to the user for review) when it would replace or delete human-written or unattributed text, or touches existing pending changes or comments. Either way just edit — the result tells you which happened ('Made the changes' vs 'Made pending changes'); relay that briefly and do not apologize for or explain the mechanism unless asked. For Markdown in Lens Edu the result ends with a short validator check of the file (approved text after a direct change, drafts after a pending change); fix the errors it lists, and treat 'Check skipped' and 'Not checked' as not checked yet. Course checks may follow, after a blank line: likely writing problems in the paragraphs you changed, and earlier findings on the file. When Markdown gains links to articles or videos, the result can end with an External links note listing them; offer to import them with import_source and link_from. Direct changes are logged for seven days and visible to the user on the editor's Recent changes page. Pass mode: 'suggest' only when the user explicitly wants a proposal to review before it lands. You may call edit repeatedly, including over the same range; pending changes are merged and superseded automatically. For JSON and HTML: exact text replacement applied directly (no pending changes; mode 'suggest' is refused for HTML). HTML comments live beside the page (see the comments tool), so edits never break them; the result warns when an edit removes text an open comment quotes, and ends with a page check listing problems the edit introduced for the editor preview. You must read the document first.",
             "inputSchema": {
                 "type": "object",
                 "required": ["file_path", "old_string", "new_string", "session_id"],
@@ -546,6 +553,25 @@ pub fn tool_definitions(writable: bool, can_delete: bool) -> Vec<Value> {
 
     if writable && can_delete {
         tools.push(json!({
+            "name": "meeting_doc_preview",
+            "description": "Render a meeting doc (a Markdown file under 'Lens Edu/meetings/') into a new Google Doc with the platform's meeting doc renderer, the same as the editor's \"Create Google Doc\" button, and return the document's link. The relay sends the file's current text, frontmatter and pending suggestions (CriticMarkup) included, so edits made a moment ago are in it. Each call creates a new, throwaway Google Doc: edits there never come back to the relay. Rendering takes up to about a minute. If the platform cannot render the file, the error lists its messages (fix the file and call again); a 429 means too many documents were created just now. Requires an Admin or Edit token.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["file_path", "session_id"],
+                "additionalProperties": false,
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "The meeting doc, including the shared folder (e.g. 'Lens Edu/meetings/Context Accelerator/Meeting 1.md')."
+                    },
+                    "session_id": {
+                        "type": "string",
+                        "description": "Session ID returned by create_session. Required."
+                    }
+                }
+            }
+        }));
+        tools.push(json!({
             "name": "delete",
             "description": "Move a file or folder to the trash: it lands under <shared folder>/_trash/ with its relative path preserved (Lens Edu/articles/x.md -> Lens Edu/_trash/articles/x.md; a folder keeps its whole subtree) and gets a trashed_at stamp. Trashed entries are purged for good after the retention period (10 days by default). To restore, move it out of _trash with the move tool. Refused while any document outside the deleted subtree still links into it: the error lists those documents; fix or remove the references first, or pass force: true to trash anyway (nothing else is touched, links stay as they are and validate_content keeps reporting them). If the trash already holds that path (same name deleted twice within the retention period) the new entry gets a -2, -3, ... suffix before the extension (a folder keeps its subtree together under Dir-2/); the returned paths are the real ones. Deleting _trash itself, a shared-folder root, or something already in the trash is an error. Requires an Admin or Edit token (Suggest tokens cannot delete). Never simulate a delete with move or edit.",
             "inputSchema": {
@@ -642,6 +668,11 @@ pub async fn dispatch_tool(
         name == "comments" && arguments.get("action").and_then(|v| v.as_str()) == Some("list");
     if !access.writable && WRITE_TOOLS.contains(&name) && !comment_listing {
         return tool_error("Access denied: read-only access. Cannot use write tools.");
+    }
+    // `meeting_doc_preview` creates a Google Doc: Admin/Edit only, as the
+    // editor's button (edit links).
+    if name == "meeting_doc_preview" && !access.can_delete() {
+        return tool_error("Access denied: meeting_doc_preview requires an Admin or Edit token.");
     }
     // `delete` is Admin/Edit only: a Suggest token can write (its edits become
     // suggestions) but must not move files to the trash.
@@ -789,6 +820,12 @@ pub async fn dispatch_tool(
         },
         "import_attachment" => {
             match import_attachment::execute(server, session_id, access, arguments).await {
+                Ok(text) => tool_success(&text),
+                Err(msg) => tool_error(&msg),
+            }
+        }
+        "meeting_doc_preview" => {
+            match meeting_doc_preview::execute(server, access, arguments).await {
                 Ok(text) => tool_success(&text),
                 Err(msg) => tool_error(&msg),
             }
@@ -1007,7 +1044,9 @@ mod integration_tests {
         for name in ["edit", "create", "move", "import_source"] {
             assert!(suggest.iter().any(|t| t["name"] == name), "{name}");
         }
-        assert_eq!(suggest.len() + 1, tools.len());
+        // ... and minus meeting_doc_preview, Admin/Edit only too.
+        assert!(!suggest.iter().any(|t| t["name"] == "meeting_doc_preview"));
+        assert_eq!(suggest.len() + 2, tools.len());
     }
 
     // Prevents: `import_article` becoming "Unknown tool" for agents whose

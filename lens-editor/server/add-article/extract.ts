@@ -9,6 +9,7 @@ import { findAdapter, adapterContext, type AdapterExtract } from "./adapters";
 import { normalizeArticleDom, isIntraWord, CELL_BREAK_ATTR, CELL_PIPE_ATTR } from "./normalize-dom";
 import { escapeTagOpeners } from "./escape";
 import { convertSidenotes } from "./sidenotes";
+import { defuddleDocument, unmaskSectionWrapperIds } from "./section-ids";
 import { arxivAbsUrl } from "./adapters/arxiv";
 import { LITERAL_DOLLAR_ATTR } from "./adapters/util";
 import { SOURCE_IMAGE_SCHEME } from "./arxiv-latex";
@@ -690,7 +691,11 @@ export async function extractArticle(
       via: "defuddle" | "readability";
     }[] = [];
     try {
-      const res = await Defuddle(html, url, { markdown: false });
+      // Defuddle reads a section wrapper's id as clutter when its heading's
+      // slug contains a pattern like `next-` (see section-ids.ts).
+      const doc = defuddleDocument(html, url);
+      unmaskSectionWrapperIds(doc);
+      const res = await Defuddle(doc, url, { markdown: false });
       if (res.content && res.content.trim()) {
         candidates.push({
           bodyHtml: res.content,

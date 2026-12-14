@@ -524,6 +524,22 @@ pub(crate) async fn mock_platform_with(
     MockPlatform { url, requests }
 }
 
+/// A stand-in for lens-platform's `POST /api/content/meeting-doc-preview`,
+/// answering `replies` in order (the last one repeats).
+pub(crate) async fn mock_meeting_doc_platform(replies: Vec<MockReply>) -> MockPlatform {
+    let requests = Arc::default();
+    let app = axum::Router::new().route(
+        "/api/content/meeting-doc-preview",
+        scripted(replies, &requests),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    MockPlatform { url, requests }
+}
+
 /// A route of the mock platform: it records each request in `requests`, then
 /// answers `replies` in order (the last one repeats).
 fn scripted(

@@ -248,6 +248,7 @@ mod tests {
             "import_cancel",
             "import_source",
             "import_status",
+            "meeting_doc_preview",
             "validate_content",
             "move",
             "read",

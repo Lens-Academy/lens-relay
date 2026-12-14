@@ -20,6 +20,23 @@ describe("validateArticleDraft", () => {
     );
   });
 
+  // Prevents: every import with an image failing as image-not-found, because
+  // the platform was not told the uploaded image exists.
+  it("names the relay's images as attachments/ files", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      valid: true, issues: [], truncated: false, counts: { errors: 0, warnings: 0 },
+    })));
+    await validateArticleDraft("articles/a.md", "![[attachments/a-img1.jpg]]", {
+      platformUrl: "https://platform.test", secret: "secret", fetchImpl,
+      attachments: new Set(["attachments/a-img1.jpg"]),
+    });
+    expect(JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+      path: "articles/a.md",
+      content: "![[attachments/a-img1.jpg]]",
+      files: { "attachments/a-img1.jpg": "" },
+    });
+  });
+
   it("sends the files the draft references along with it", async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       valid: true, issues: [], truncated: false, counts: { errors: 0, warnings: 0 },
@@ -27,9 +44,11 @@ describe("validateArticleDraft", () => {
     const files = { "video_transcripts/v.md": "transcript" };
     await validateArticleDraft("articles/a.md", "draft", {
       platformUrl: "https://p", secret: "s", fetchImpl, files,
+      attachments: ["attachments/a-img1.jpg"],
     });
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
-      path: "articles/a.md", content: "draft", files,
+    expect(JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+      path: "articles/a.md", content: "draft",
+      files: { "attachments/a-img1.jpg": "", ...files },
     });
   });
 

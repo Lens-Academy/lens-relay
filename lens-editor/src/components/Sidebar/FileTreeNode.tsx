@@ -30,6 +30,8 @@ export function FileTreeNode({
   const depth = node.level;
   const isSharedFolderRoot = isFolder && depth === 0;
   const ctx = useFileTreeContext();
+  // Lens: New File goes into Lens/base
+  const newFileInto = isSharedFolderRoot ? ctx.newFileFolderOf?.(node.data.path) ?? null : null;
   const dragTargetPath = useDragTarget();
   const isDropTarget = isFolder && dragTargetPath === node.data.path;
 
@@ -208,7 +210,8 @@ export function FileTreeNode({
         {isFolder && (ctx.onCreateDocument || ctx.onCreateHtmlDocument || ctx.onCreateFolder) && (
           <CreateMenu
             folderName={node.data.name}
-            onCreateDocument={ctx.onCreateDocument ? () => ctx.onCreateDocument!(node.data.path) : undefined}
+            newFileFolderName={newFileInto?.name}
+            onCreateDocument={ctx.onCreateDocument ? () => ctx.onCreateDocument!(newFileInto?.path ?? node.data.path) : undefined}
             onCreateHtmlDocument={ctx.onCreateHtmlDocument ? () => ctx.onCreateHtmlDocument!(node.data.path) : undefined}
             onCreateFolder={ctx.onCreateFolder ? () => ctx.onCreateFolder!(node.data.path) : undefined}
             getTemplates={ctx.getTemplates ? () => ctx.getTemplates!(node.data.path) : undefined}
