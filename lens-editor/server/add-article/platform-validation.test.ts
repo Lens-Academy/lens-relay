@@ -37,6 +37,21 @@ describe("validateArticleDraft", () => {
     });
   });
 
+  it("sends the files the draft references along with it", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      valid: true, issues: [], truncated: false, counts: { errors: 0, warnings: 0 },
+    })));
+    const files = { "video_transcripts/v.md": "transcript" };
+    await validateArticleDraft("articles/a.md", "draft", {
+      platformUrl: "https://p", secret: "s", fetchImpl, files,
+      attachments: ["attachments/a-img1.jpg"],
+    });
+    expect(JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+      path: "articles/a.md", content: "draft",
+      files: { "attachments/a-img1.jpg": "", ...files },
+    });
+  });
+
   it("fails closed on malformed responses and invalid drafts", async () => {
     await expect(validateArticleDraft("articles/a.md", "x", {
       platformUrl: "https://p", secret: "s", fetchImpl: vi.fn(async () => new Response("{}")),

@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clipTranscriptPaths,
+  readTranscriptFiles,
   resolveVideoEmbeds,
   transcriptWikilinkTarget,
 } from "./video-embeds";
-import { checkRelayVideoIds } from "../add-video/relay-docs";
+import { checkRelayVideoIds, readRelayDocAtPath } from "../add-video/relay-docs";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
 
 vi.mock("../add-video/relay-docs", () => ({
   checkRelayVideoIds: vi.fn(),
+  readRelayDocAtPath: vi.fn(),
+  relayArticleFolder: () => "Lens Edu/articles",
   relayTranscriptFolder: () => "Lens Edu/video_transcripts",
 }));
 vi.mock("../add-video/fetch-transcript", () => ({
@@ -34,6 +38,48 @@ describe("transcriptWikilinkTarget", () => {
     expect(
       transcriptWikilinkTarget("Lens Edu/video_transcripts/some-video.md"),
     ).toBe("../video_transcripts/some-video");
+  });
+});
+
+// Prevents: validation seeing the draft without the transcripts its <clip>
+// tags reference, failing every video import as video-import-not-found.
+describe("readTranscriptFiles", () => {
+  it("reads each linked transcript once, keyed by its content path", async () => {
+    const mockRead = vi.mocked(readRelayDocAtPath);
+    mockRead.mockImplementation(async (p) => {
+      if (p.endsWith("down.md")) throw new Error("relay 502");
+      return p.endsWith("gone.md") ? null : `text of ${p}`;
+    });
+    const log = vi.fn();
+    const files = await readTranscriptFiles([
+      { url: "a", outcome: "imported", transcriptPath: "Lens Edu/video_transcripts/new.md" },
+      { url: "b", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/new.md" },
+      { url: "c", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/gone.md" },
+      { url: "d", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/down.md" },
+      { url: "e", outcome: "external-link" },
+    ], undefined, log);
+    expect(files).toEqual({
+      "video_transcripts/new.md": "text of Lens Edu/video_transcripts/new.md",
+    });
+    // A transcript that cannot be read is logged; validation then names it.
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(mockRead).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("clipTranscriptPaths", () => {
+  it("lists each clip's transcript by content path", () => {
+    const md = [
+      "<clip>[[../video_transcripts/a]]</clip>",
+      '<clip from="1:30" to="4:10">[[../video_transcripts/b.md|B]]</clip>',
+      "<clip>[[../video_transcripts/a]]</clip>",
+      "[[../video_transcripts/not-a-clip]]",
+      "<clip>[[../../../etc/passwd]]</clip>",
+    ].join("\n\n");
+    expect(clipTranscriptPaths(md, "articles/x.md")).toEqual([
+      "video_transcripts/a.md",
+      "video_transcripts/b.md",
+    ]);
   });
 });
 

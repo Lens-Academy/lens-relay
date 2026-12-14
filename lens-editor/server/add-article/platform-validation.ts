@@ -61,12 +61,16 @@ export async function validateArticleDraft(
     /** Content paths (`attachments/x.png`) of images in the relay, so the
      *  draft's `![[attachments/x.png]]` embeds resolve. */
     attachments?: Iterable<string>;
+    /** Other files the draft references (its `<clip>` transcripts), by
+     *  content path. */
+    files?: Record<string, string>;
   } = {},
 ): Promise<ArticleValidationResult> {
-  const attachments = [...(options.attachments ?? [])];
-  const files = attachments.length
-    ? { files: Object.fromEntries(attachments.map((p) => [p, ""])) }
-    : {};
+  const allFiles = {
+    ...Object.fromEntries([...(options.attachments ?? [])].map((p) => [p, ""])),
+    ...options.files,
+  };
+  const files = Object.keys(allFiles).length ? { files: allFiles } : {};
   const platformUrl = options.platformUrl ?? process.env.LENS_PLATFORM_URL;
   const secret = options.secret ?? process.env.ADHOC_VALIDATION_SECRET;
   if (!platformUrl || !secret) {
