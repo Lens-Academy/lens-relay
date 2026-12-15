@@ -566,6 +566,32 @@ We had good structure for launch but nothing for running the course week to week
 | Level 1 | The Level 1 modules and exercises |
 `,
       },
+      // A long page with commented tables far apart, to check that tables and
+      // their comments stay put while they scroll in and out of view.
+      {
+        path: '/Long Table Comments.md',
+        id: 'c0000098-0000-4000-8000-000000000098',
+        type: 'markdown',
+        version: 0,
+        content: (() => {
+          const filler = (from, n) => Array.from({ length: n }, (_, i) =>
+            `Paragraph ${from + i}. The weekly meeting covers sessions, levels and facilitators; this line is here so the page is long enough to scroll.`).join('\n\n');
+          const c = (who, body) => `{>>{"author":"${who}","timestamp":${T.old}}@@${body}<<}`;
+          const table = (name, n) => `| Area | Owner | Notes |\n|---|---|---|\n` + Array.from({ length: n }, (_, i) =>
+            i % 3 === 0
+              ? `| ${name} ${i + 1} | {==Slava==}${c('Alice', `Is Slava right for ${name} ${i + 1}?`)} | Weekly check-in |`
+              : i % 3 === 1
+                ? `| ${name} ${i + 1} | Elias | Covers level ${i}${c('Bob', `Which level exactly, row ${i + 1}?`)} |`
+                : `| ${name} ${i + 1} | Turner | No comments here |`).join('\n');
+          const list = (name, n) => Array.from({ length: n }, (_, i) =>
+            i % 3 === 0
+              ? `- ${name} ${i + 1}: {==Slava==}${c('Alice', `Is Slava right for ${name} ${i + 1}?`)}, weekly check-in`
+              : i % 3 === 1
+                ? `- ${name} ${i + 1}: Elias, covers level ${i}${c('Bob', `Which level exactly, item ${i + 1}?`)}`
+                : `- ${name} ${i + 1}: Turner, no comments here`).join('\n');
+          return `# Long table comments\n\n${filler(1, 40)}\n\n## First table\n\n${table('First', 9)}\n\n${filler(41, 50)}\n\nA {==sentence with a comment==}${c('Alice', 'Outside any table.')} between the tables.\n\n${filler(91, 30)}\n\n## Second table\n\n${table('Second', 12)}\n\n${filler(121, 50)}\n\n## Third table\n\n${table('Third', 6)}\n\n${filler(171, 30)}\n\n## Same comments in a list\n\n${list('Listed', 12)}\n\n${filler(201, 30)}\n`;
+        })(),
+      },
       // An HTML page taller than a phone screen, with a full-screen intro and a
       // sticky header, to try the preview's Phone mode (height and scrolling).
       {
