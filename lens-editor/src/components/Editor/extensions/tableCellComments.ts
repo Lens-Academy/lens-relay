@@ -117,10 +117,14 @@ export function renderCellWithComments(
       // The cell's own ends are trimmed, as a cell without comments is
       const source = i === 0 ? seg.raw.trimStart() : i === segments.length - 1 ? seg.raw.trimEnd() : seg.raw;
       renderInline(span, source);
+      span.dataset.seg = String(i);
       el.appendChild(span);
     } else if (seg.commentFrom != null) {
       const badge = badgeFor(info, seg.commentFrom, !!seg.onHighlight);
-      if (badge) el.appendChild(badge);
+      if (badge) {
+        badge.dataset.seg = String(i);
+        el.appendChild(badge);
+      }
     }
   });
 }
@@ -131,6 +135,24 @@ export function renderCellWithComments(
  * comment numbers stay, not editable.
  */
 export function renderCellForEditing(el: HTMLElement, segments: CellSegment[], info: CellCommentInfo): void {
+  // Drawn by renderCellWithComments with the same pieces: change only the
+  // pieces that show other than their Markdown (bold, a link), so the nodes a
+  // click that focused the cell landed on stay, and the browser places the
+  // caret or selects the word there
+  const children = [...el.childNodes];
+  const expected = segments.map((seg, i) => (seg.kind === 'text' || seg.commentFrom != null ? String(i) : null)).filter((k) => k != null);
+  const same = children.length === expected.length
+    && children.every((c, n) => c instanceof HTMLElement && c.dataset.seg === expected[n]);
+  if (same) {
+    children.forEach((child) => {
+      const span = child as HTMLElement;
+      const seg = segments[Number(span.dataset.seg)];
+      if (seg.kind !== 'text') return;
+      const plain = [...span.childNodes].every((n) => n.nodeType === Node.TEXT_NODE);
+      if (!plain || span.textContent !== seg.raw) span.textContent = seg.raw;
+    });
+    return;
+  }
   el.replaceChildren();
   segments.forEach((seg, i) => {
     if (seg.kind === 'text') {
@@ -180,7 +202,16 @@ export function editedTexts(el: HTMLElement, segments: CellSegment[]): Map<numbe
  */
 export function editedMarkdown(el: HTMLElement, segments: CellSegment[], escape: (s: string) => string): string {
   const texts = editedTexts(el, segments);
+  // A highlight whose text was all deleted goes, its delimiters too; its
+  // comment stays, as a comment on a point
+  const dropped = new Set<number>();
+  segments.forEach((seg, i) => {
+    if (seg.kind !== 'text' || !seg.highlight || seg.raw === '' || (texts.get(i) ?? '') !== '') return;
+    if (segments[i - 1]?.kind === 'markup' && segments[i - 1].commentFrom == null) dropped.add(i - 1);
+    if (segments[i + 1]?.kind === 'markup' && segments[i + 1].commentFrom == null) dropped.add(i + 1);
+  });
   return segments.map((seg, i) => {
+    if (dropped.has(i)) return '';
     if (seg.kind !== 'text') return seg.raw;
     const now = texts.get(i) ?? '';
     return now === seg.raw ? seg.raw : escape(now);
@@ -222,4 +253,24 @@ export function markdownOffset(
   const typed = before.toString();
   const shown = piece.textContent ?? '';
   return starts[i] + (shown === seg.raw ? typed.length : escape(typed).length);
+}
+
+/**
+ * Put the caret at an offset in the cell's Markdown, in a cell drawn by
+ * renderCellForEditing: in the text piece that holds it (the last one that
+ * starts at or before it).
+ */
+export function placeCaret(el: HTMLElement, segments: CellSegment[], offset: number): void {
+  let at = 0;
+  let target: { span: HTMLElement; at: number } | null = null;
+  segments.forEach((seg, i) => {
+    const span = el.querySelector<HTMLElement>(`[data-seg="${i}"]`);
+    if (seg.kind === 'text' && span && at <= offset) target = { span, at: Math.min(offset - at, seg.raw.length) };
+    at += seg.raw.length;
+  });
+  const sel = window.getSelection();
+  const found = target as { span: HTMLElement; at: number } | null;
+  if (!found || !sel) return;
+  const node = found.span.firstChild ?? found.span;
+  sel.collapse(node, node === found.span ? 0 : found.at);
 }

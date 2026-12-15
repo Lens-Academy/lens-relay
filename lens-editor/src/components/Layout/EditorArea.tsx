@@ -199,13 +199,42 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
   // An opened card stands by its text, so the text comes up a quarter of the
   // way down the page when it is off screen or low on it (Notion scrolls to
   // it); the card and its reply bar would otherwise be out of sight
+  // A thread opened by a click on its text is scrolled to only once the click
+  // is over: scrolling between the two clicks of a double-click would put other
+  // text (or another table's cell) under the pointer for the second one
+  const openedFromTextRef = useRef(false);
   const scrollToThread = useCallback((key: string | null) => {
     if (key == null || !editorView) return;
-    const pos = Math.min(Number(key), editorView.state.doc.length);
-    const page = editorView.scrollDOM.getBoundingClientRect();
-    const at = editorView.coordsAtPos(pos);
-    if (at && at.top >= page.top && at.bottom <= page.top + page.height * 0.6) return;
-    editorView.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: page.height / 4 }) });
+    const scroll = () => {
+      const pos = Math.min(Number(key), editorView.state.doc.length);
+      const page = editorView.scrollDOM.getBoundingClientRect();
+      // A comment in a drawn table's cell is where its number is: the editor
+      // places every position inside the table at the table's edge
+      const marker = editorView.dom.querySelector(`.cm-md-table [data-comment-from="${key}"]`);
+      const at = marker ? marker.getBoundingClientRect() : editorView.coordsAtPos(pos);
+      if (at && at.top >= page.top && at.bottom <= page.top + page.height * 0.6) return;
+      if (marker) {
+        const target = editorView.scrollDOM.scrollTop + marker.getBoundingClientRect().top - page.top - page.height / 4;
+        editorView.scrollDOM.scrollTo({ top: Math.max(0, target) });
+        return;
+      }
+      editorView.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: page.height / 4 }) });
+    };
+    if (!openedFromTextRef.current) return scroll();
+    openedFromTextRef.current = false;
+    // Past a double-click's second click, and after any drag that follows
+    let pressed = false;
+    const down = () => { pressed = true; };
+    const up = () => { pressed = false; };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('mouseup', up, true);
+    const later = () => {
+      if (pressed) { window.setTimeout(later, 150); return; }
+      window.removeEventListener('mousedown', down, true);
+      window.removeEventListener('mouseup', up, true);
+      scroll();
+    };
+    window.setTimeout(later, 500);
   }, [editorView]);
   // The editor draws the open thread's text and badge open itself (criticmarkup.ts
   // focusedCommentField), so a collaborator's edit or caret can't redraw it closed
@@ -439,7 +468,12 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
     manager.expand('comment-margin');
     // A click in commented text opens its thread (it also places the cursor);
     // the badge toggles it
-    if (opts?.fromText) commentsLayerRef.current?.focusThread(String(absFrom));
+    if (opts?.fromText) {
+      openedFromTextRef.current = true;
+      commentsLayerRef.current?.focusThread(String(absFrom));
+      // Already open: nothing to scroll to
+      openedFromTextRef.current = false;
+    }
     else commentsLayerRef.current?.toggleFocus(String(absFrom));
   }, [manager.expand, isMobile, openDrawer]);
 

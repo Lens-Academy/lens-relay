@@ -15,7 +15,7 @@ import { parse as parseCriticMarkup, type CriticMarkupRange } from '../../../lib
 import { suggestionModeField } from './suggestionMode';
 import { commentBadges, commentClickCallback, focusedCommentField, setCommentBadgeMap, setFocusedComment } from './criticmarkup';
 import {
-  cellSegments, editedMarkdown, hasCellMarkup, markdownOffset, renderCellForEditing, renderCellWithComments,
+  cellSegments, editedMarkdown, hasCellMarkup, markdownOffset, placeCaret, renderCellForEditing, renderCellWithComments,
   type CellCommentInfo, type CellSegment,
 } from './tableCellComments';
 
@@ -54,13 +54,15 @@ interface TableWidgetData {
   commentKey: string;
 }
 
-// `|` and `\` are syntactically meaningful inside a GFM table cell. Escape
-// them with a backslash when writing user input to the doc; reverse the
-// escape when displaying. Without this, typing or pasting `|` would split
-// the row into a new column on the next reparse. A wikilink is left as it is:
-// our table parser keeps the `|` of [[note|alias]] in the cell, and the platform
-// reads that form but not Obsidian's [[note\|alias]] (which GitHub needs, and
-// which the editor and the relay's link index read too).
+// A cell is edited as its Markdown, so what it holds is written back as it is,
+// except a `|` that is not escaped yet: escaped with a backslash, since it
+// would split the row into a new column on the next reparse. Escapes already
+// there (`\|`, `\\`, `\*`) are kept, so writing a cell's text again never
+// adds backslashes. A trailing backslash is doubled, so it cannot escape the
+// cell's closing `|`. A wikilink is left as it is: our table parser keeps the
+// `|` of [[note|alias]] in the cell, and the platform reads that form but not
+// Obsidian's [[note\|alias]] (which GitHub needs, and which the editor and
+// the relay's link index read too).
 function escapeForCell(s: string): string {
   let out = '';
   for (let i = 0; i < s.length; i++) {
@@ -68,8 +70,11 @@ function escapeForCell(s: string): string {
     if (linkEnd > -1) {
       out += s.slice(i, linkEnd);
       i = linkEnd - 1;
+    } else if (s[i] === '\\') {
+      out += i + 1 < s.length ? s[i] + s[i + 1] : '\\\\';
+      i++;
     } else {
-      out += s[i] === '\\' || s[i] === '|' ? '\\' + s[i] : s[i];
+      out += s[i] === '|' ? '\\|' : s[i];
     }
   }
   return out;
@@ -239,6 +244,7 @@ function cellSelectionRange(view: EditorView, el: HTMLElement): { from: number; 
     before.setEnd(node, offset);
     return before.toString().length;
   };
+  const backward = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset && !range.collapsed;
   const cellFrom = parseInt(el.dataset.cellFrom);
   const cellTo = parseInt(el.dataset.cellTo ?? el.dataset.cellFrom);
   const segments = editedSegments.get(el);
@@ -248,7 +254,6 @@ function cellSelectionRange(view: EditorView, el: HTMLElement): { from: number; 
     if (start == null || end == null) return null;
     const from = Math.min(cellTo, cellFrom + start);
     const to = Math.min(cellTo, cellFrom + end);
-    const backward = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset && !range.collapsed;
     return { from, to, head: backward ? from : to };
   }
   const text = el.textContent ?? '';
@@ -257,8 +262,18 @@ function cellSelectionRange(view: EditorView, el: HTMLElement): { from: number; 
   const toDoc = (n: number) => Math.min(cellTo, cellFrom + (same ? n : escapeForCell(text.slice(0, n)).length));
   const from = toDoc(offsetOf(range.startContainer, range.startOffset));
   const to = toDoc(offsetOf(range.endContainer, range.endOffset));
-  const backward = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset && !range.collapsed;
   return { from, to, head: backward ? from : to };
+}
+
+function caretAtPoint(x: number, y: number): { node: Node; offset: number } | null {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  const position = doc.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = doc.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
 }
 
 function rememberCellSelection(view: EditorView, el: HTMLElement): void {
@@ -382,7 +397,7 @@ class TableWidget extends WidgetType {
         el.dataset.cellFrom = String(cell.from);
         el.dataset.cellTo = String(cell.to);
         if (document.activeElement !== el && !editedSegments.has(el)) updateCellDisplay(el, cell.content, this.data.comments);
-      else cellCommentInfo.set(el, this.data.comments);
+        else cellCommentInfo.set(el, this.data.comments);
       });
     });
 
@@ -461,11 +476,32 @@ class TableWidget extends WidgetType {
       const absFrom = parseInt(target?.dataset.commentFrom ?? '', 10);
       pressedComment = target && !isNaN(absFrom) ? absFrom : null;
     });
-    el.addEventListener('mouseup', () => {
+    el.addEventListener('mouseup', e => {
       const absFrom = pressedComment;
       pressedComment = null;
-      if (absFrom == null || !window.getSelection()?.isCollapsed) return;
+      const sel = window.getSelection();
+      // A cell with comments is drawn again for editing as it takes focus, and
+      // the browser then may not place the caret, as the node clicked is gone:
+      // place it at the point clicked
+      if (sel && document.activeElement === el && !(sel.rangeCount && el.contains(sel.anchorNode))) {
+        const at = caretAtPoint(e.clientX, e.clientY);
+        if (at && el.contains(at.node)) sel.collapse(at.node, at.offset);
+      }
+      if (absFrom == null || !sel?.isCollapsed || !sel.rangeCount) return;
+      // Opening the thread updates the editor, which puts the page's caret
+      // back where the editor's own cursor is (outside the table): keep it in
+      // the cell, where the click put it
+      const caret = sel.getRangeAt(0).cloneRange();
+      const keepCaret = () => {
+        const now = window.getSelection();
+        if (document.activeElement !== el || !now || !el.contains(caret.startContainer)) return;
+        if (now.rangeCount && el.contains(now.anchorNode)) return;
+        now.removeAllRanges();
+        now.addRange(caret);
+      };
       view.state.facet(commentClickCallback).forEach((cb) => cb(absFrom, { fromText: true }));
+      keepCaret();
+      requestAnimationFrame(() => { keepCaret(); requestAnimationFrame(keepCaret); });
     });
 
     // Editing remains plain Markdown so the inline delimiters survive round trips
@@ -480,7 +516,10 @@ class TableWidget extends WidgetType {
         renderCellForEditing(el, segments, info);
       } else {
         editedSegments.delete(el);
-        el.textContent = source;
+        // Left as it is when it already shows its Markdown, so the browser
+        // keeps the caret or the word selected where the click landed
+        const plain = [...el.childNodes].every((n) => n.nodeType === Node.TEXT_NODE);
+        if (!plain || el.textContent !== source) el.textContent = source;
       }
     });
     el.addEventListener('blur', () => {
@@ -539,7 +578,14 @@ class TableWidget extends WidgetType {
           view.dispatch({ changes: { from: from + start, to: to - end, insert: next.slice(start, next.length - end) } });
         }
         el.dataset.cellTo = String(from + next.length);
-        editedSegments.set(el, cellSegments(next, from) ?? segments);
+        const nextSegments = cellSegments(next, from) ?? segments;
+        editedSegments.set(el, nextSegments);
+        const info = cellCommentInfo.get(el);
+        if (nextSegments.length !== segments.length && info) {
+          // Markup went (an emptied highlight): draw the pieces again
+          renderCellForEditing(el, nextSegments, info);
+          placeCaret(el, nextSegments, start);
+        }
         rememberCellSelection(view, el);
         return;
       }
@@ -592,6 +638,13 @@ class TableWidget extends WidgetType {
           else sel.collapse(node, offset);
           rememberCellSelection(view, el);
         }
+      } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && editedSegments.has(el)) {
+        // Nor do the arrows leave a cell with comments at its ends
+        e.stopPropagation();
+        const range = cellSelectionRange(view, el);
+        const from = parseInt(el.dataset.cellFrom!);
+        const to = parseInt(el.dataset.cellTo!);
+        if (range && range.from === range.to && (e.key === 'ArrowLeft' ? range.from <= from : range.to >= to)) e.preventDefault();
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
         // Add comment (Editor.tsx): on what is selected in this cell
         e.preventDefault();
@@ -753,13 +806,13 @@ function tableLineRange(state: EditorState, node: SyntaxNode) {
 /** The comment numbers and open thread a table's cells draw with */
 function tableComments(
   state: EditorState,
-  markup: CriticMarkupRange[],
+  badges: () => ReturnType<typeof commentBadges>,
   inTable: CriticMarkupRange[],
 ): { comments: CellCommentInfo; commentKey: string } {
   if (!inTable.some(r => r.type === 'comment')) {
     return { comments: { badges: new Map(), translate: (pos) => pos, focused: null }, commentKey: '' };
   }
-  const { commentBadgeMap, translateOffset } = commentBadges(state, markup);
+  const { commentBadgeMap, translateOffset } = badges();
   const focused = state.field(focusedCommentField, false) ?? null;
   const key = inTable
     .filter(r => r.type === 'comment')
@@ -772,6 +825,9 @@ function buildTableDecorations(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { selection } = state;
   const widgets: Array<{ from: number; to: number; deco: Decoration }> = [];
+  // The page's comment numbers, worked out once, for the first table that has comments
+  let pageBadges: ReturnType<typeof commentBadges> | null = null;
+  const badges = () => (pageBadges ??= commentBadges(state, blockingMarkup(state)));
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -840,7 +896,7 @@ function buildTableDecorations(state: EditorState): DecorationSet {
         deco: Decoration.replace({
           widget: new TableWidget({
             headers, rows, nodeFrom: node.from, nodeTo: node.to, linkEpoch: state.field(linkEpochField, false) ?? 0,
-            ...tableComments(state, markup, inTable),
+            ...tableComments(state, badges, inTable),
           }),
           block: true,
         }),

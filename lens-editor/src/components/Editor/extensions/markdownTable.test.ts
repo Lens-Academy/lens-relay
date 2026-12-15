@@ -5,7 +5,7 @@ import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown';
 import { cursorLineUp } from '@codemirror/commands';
 import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { livePreview, toggleSourceMode, wikilinkMetadataChanged } from './livePreview';
-import { markdownTableCompartment, markdownTableExtension, tableEscapeKeymap } from './markdownTable';
+import { markdownTableCompartment, markdownTableExtension, tableCommentRange, tableEscapeKeymap } from './markdownTable';
 import { lensMarkdownExtensions } from './wikilinkTable';
 import { suggestionModeField, toggleSuggestionMode } from './suggestionMode';
 
@@ -477,17 +477,32 @@ describe('markdownTable - cell editing', () => {
     expect(tds.length).toBe(2);
   });
 
-  it('typing \\ in a cell escapes it as \\\\ in the doc (round-trip preserves backslashes)', () => {
+  it('a cell is written back as its Markdown: a typed \\ stays as typed, a trailing one is doubled', () => {
     const content = '| A |\n| - |\n| x |\n\nend';
     view = createEditor(content, content.indexOf('end'));
 
     const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
-    td.textContent = 'a\\b';
+    td.textContent = 'a\\*b\\';
     td.dispatchEvent(new Event('input', { bubbles: true }));
 
-    // The single \ should be doubled in the markdown source so it doesn't
-    // get interpreted as an escape-character on the next reparse.
-    expect(view.state.doc.toString()).toBe('| A |\n| - |\n| a\\\\b |\n\nend');
+    // \* stays an escape; the last \ is doubled so it cannot escape the closing |
+    expect(view.state.doc.toString()).toBe('| A |\n| - |\n| a\\*b\\\\ |\n\nend');
+  });
+
+  it('editing a cell that holds \\| and \\\\ adds no backslashes', () => {
+    const content = '| A |\n| - |\n| a \\| b \\\\ c |\n\nend';
+    view = createEditor(content, content.indexOf('end'));
+
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    // The cell shows its Markdown while edited
+    expect(td.textContent).toBe('a \\| b \\\\ c');
+    td.textContent = 'a \\| b \\\\ cx';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    td.textContent = 'a \\| b \\\\ cxy';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(view.state.doc.toString()).toBe('| A |\n| - |\n| a \\| b \\\\ cxy |\n\nend');
   });
 
   it('escaped pipes in source are displayed as plain | in the cell', () => {
@@ -878,6 +893,56 @@ describe('markdownTable - comments in cells', () => {
     td.dispatchEvent(new Event('input', { bubbles: true }));
     expect(view.state.doc.toString()).toContain(`| 2\\|3{>>${meta}pin<<} |`);
     expect(view.contentDOM.querySelectorAll('.cm-md-table tbody td')).toHaveLength(2);
+  });
+
+  it('deleting all of a highlight\'s text drops its delimiters and keeps its comment as a point', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    td.querySelector<HTMLElement>('[data-seg="2"]')!.textContent = '';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| one {>>${meta}which?<<} two |`);
+    // The cell is drawn again for its new pieces, and typing goes on
+    const pieces = td.querySelectorAll<HTMLElement>('[data-seg]');
+    expect([...pieces].map((p) => p.textContent)).toEqual(['one ', '1', ' two']);
+    pieces[2].textContent = ' two!';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| one {>>${meta}which?<<} two! |`);
+  });
+
+  it('a range comment from a commented cell goes on the text selected there, even after the cell lost focus', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    // Select "eta" in the highlight, as the browser would
+    const text = td.querySelector<HTMLElement>('[data-seg="2"]')!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 1);
+    range.setEnd(text, 4);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    td.dispatchEvent(new Event('mouseup', { bubbles: true }));
+    const from = commented.indexOf('beta') + 1;
+    expect(tableCommentRange(view)).toMatchObject({ from, to: from + 3 });
+    // The add-comment button takes the focus: the selection is remembered
+    td.blur();
+    expect(tableCommentRange(view)).toMatchObject({ from, to: from + 3 });
+  });
+
+  it('places a selection in a plain cell holding \\| at the right place in the doc', () => {
+    const content = '| A |\n| - |\n| a \\| bc |\n\nAfter';
+    view = createEditor(content, content.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    const text = td.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 5);
+    range.setEnd(text, 7);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    td.dispatchEvent(new Event('mouseup', { bubbles: true }));
+    const from = content.indexOf('bc');
+    expect(tableCommentRange(view)).toMatchObject({ from, to: from + 2 });
   });
 
   it('shows a table with a suggestion in a cell as Markdown, even beside comments', () => {
