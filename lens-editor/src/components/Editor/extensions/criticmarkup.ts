@@ -364,12 +364,12 @@ interface CommentBadge {
  * ({==text==}{>>…<<}) are in onHighlight (by each comment's from): their
  * number goes just after the highlight, not in the margin.
  */
-function commentBadges(state: EditorState, ranges: readonly CriticMarkupRange[]) {
+export function commentBadges(state: EditorState, ranges: readonly CriticMarkupRange[]) {
   const threads = parseThreads([...ranges]);
   const commentBadgeMap = new Map<number, CommentBadge>();
   // Translator from local CM positions to absolute Y.Text offsets
   const translateOffset = state.facet(commentOffsetTranslator);
-  const suppliedBadgeMap = state.field(commentBadgeMapField);
+  const suppliedBadgeMap = state.field(commentBadgeMapField, false) ?? null;
   if (suppliedBadgeMap) {
     for (const range of ranges) {
       if (range.type !== 'comment') continue;

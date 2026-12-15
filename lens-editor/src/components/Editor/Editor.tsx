@@ -38,7 +38,7 @@ import { remoteReplaceCaret } from './extensions/remoteReplaceCaret';
 import { readAloud } from './extensions/readAloud';
 import { VideoCutDock } from './VideoCutDock';
 import { countSelections, formatSelectionCount, type SelectionCount } from '../../lib/selection-count';
-import { markdownTableCompartment, markdownTableExtension } from './extensions/markdownTable';
+import { keepTableCommentRange, markdownTableCompartment, markdownTableExtension, tableCommentRange } from './extensions/markdownTable';
 import { emphasisPersistPlugin } from './extensions/emphasisPersist';
 import { headingFlashPlugin } from './extensions/headingFlash';
 import type { WikilinkContext } from './extensions/livePreview';
@@ -290,11 +290,20 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
       // Get CriticMarkup items at click position (accept/reject)
       const markupItems = getContextMenuItems(view, clickPos, e.target);
 
+      // A table cell is drawn as a widget, where clickPos is the table's edge
+      const inCell = e.target instanceof Element && e.target.closest('.cm-md-table [data-cell-from]');
+      const cellRange = inCell ? tableCommentRange(view, e.target) : null;
       // Always add "Add Comment" item
       const addCommentItem: ContextMenuItem = {
         label: 'Add Comment',
         shortcut: 'Ctrl+Shift+M',
         action: () => {
+          // In a table cell, the comment goes in that cell (markdownTable.ts)
+          if (cellRange) {
+            keepTableCommentRange(view, cellRange);
+            onRequestAddCommentRef.current?.();
+            return;
+          }
           // Right-clicked in a selection: the comment is on that text
           const sel = view.state.selection.main;
           if (sel.empty || clickPos < sel.from || clickPos > sel.to) {

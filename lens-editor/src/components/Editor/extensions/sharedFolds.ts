@@ -26,6 +26,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemir
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { codeFolding, foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language';
 import * as Y from 'yjs';
+import { visibleLineRanges } from './visibleLines';
 
 export const FOLDS_MAP = 'folds_v0';
 
@@ -453,7 +454,7 @@ function buildArrows(view: EditorView): DecorationSet {
   const { state } = view;
   const lines = state.field(foldLinesField);
   const shared = stores.get(view)?.canWrite ?? false;
-  for (const { from, to } of view.visibleRanges) {
+  for (const { from, to } of visibleLineRanges(view)) {
     let pos = from;
     while (pos <= to) {
       const line = state.doc.lineAt(pos);
