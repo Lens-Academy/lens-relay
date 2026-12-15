@@ -539,6 +539,33 @@ See [[../Course Notes]] for course material and [[../Syllabus]] for the schedule
 | [[Course Notes]] | plain |
 `,
       },
+      // A heading with several comments right above a table, to try comments
+      // on a heading (which keeps its size) and inside table cells.
+      {
+        path: '/Table Comments.md',
+        id: 'c0000097-0000-4000-8000-000000000097',
+        type: 'markdown',
+        version: 0,
+        content: `# Table comments
+
+We had good structure for launch but nothing for running the course week to week.
+
+## Areas and proposed DRIs {>>{"author":"Alice","timestamp":${T.old}}@@Should this be one table or two?<<}{>>{"author":"Bob","timestamp":${T.old2}}@@One is fine.<<} {>>{"author":"Alice","timestamp":${T.old2}}@@And who owns the last row?<<}
+| Area | Proposed DRI | Manages |
+|---|---|---|
+| 1. Sessions | Slava | Olga, Alex R |
+| 2. Level 1 | Slava | Alex R |
+| 3. Levels 2 and 3 | Elias | Steven, Luc |
+| 4. Facilitators | Turner | Olga, the 13 beta facilitators |
+
+## What each area covers
+
+| Area | Covers |
+|---|---|
+| Sessions | Cases, meeting docs, facilitator notes |
+| Level 1 | The Level 1 modules and exercises |
+`,
+      },
       // An HTML page taller than a phone screen, with a full-screen intro and a
       // sticky header, to try the preview's Phone mode (height and scrolling).
       {

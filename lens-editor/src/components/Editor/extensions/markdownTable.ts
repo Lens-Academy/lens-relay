@@ -1,4 +1,4 @@
-import { EditorView, Decoration, WidgetType, keymap } from '@codemirror/view';
+import { EditorView, Decoration, WidgetType, keymap, runScopeHandlers } from '@codemirror/view';
 import type { DecorationSet, KeyBinding } from '@codemirror/view';
 import { Compartment, Prec, StateField, RangeSetBuilder, Transaction } from '@codemirror/state';
 import type { EditorState, Extension, Text } from '@codemirror/state';
@@ -197,6 +197,96 @@ function updateCellDisplay(el: HTMLElement, markdown: string): void {
   renderInlineCell(el, source);
 }
 
+// ---------------------------------------------------------------------------
+// Comments on a cell
+// ---------------------------------------------------------------------------
+// A cell is edited in its own contenteditable, so the editor's selection is not
+// where the person is. What they selected in a cell, or where the caret was, is
+// kept per view for the comment they may add next (the Add comment button takes
+// the focus from the cell before it asks), until they move the editor's own
+// selection.
+const cellSelections = new WeakMap<EditorView, { from: number; to: number; head: number }>();
+
+/** The document range of the selection in a cell being edited, if it is in `el` */
+function cellSelectionRange(view: EditorView, el: HTMLElement): { from: number; to: number; head: number } | null {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || el.dataset.cellFrom == null) return null;
+  const range = sel.getRangeAt(0);
+  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+  const offsetOf = (node: Node, offset: number) => {
+    const before = document.createRange();
+    before.selectNodeContents(el);
+    before.setEnd(node, offset);
+    return before.toString().length;
+  };
+  const text = el.textContent ?? '';
+  const cellFrom = parseInt(el.dataset.cellFrom);
+  const cellTo = parseInt(el.dataset.cellTo ?? el.dataset.cellFrom);
+  // The cell shows its Markdown while edited; typed text is written escaped
+  const same = view.state.sliceDoc(cellFrom, cellTo) === text;
+  const toDoc = (n: number) => Math.min(cellTo, cellFrom + (same ? n : escapeForCell(text.slice(0, n)).length));
+  const from = toDoc(offsetOf(range.startContainer, range.startOffset));
+  const to = toDoc(offsetOf(range.endContainer, range.endOffset));
+  const backward = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset && !range.collapsed;
+  return { from, to, head: backward ? from : to };
+}
+
+function rememberCellSelection(view: EditorView, el: HTMLElement): void {
+  if (document.activeElement !== el) return;
+  const range = cellSelectionRange(view, el);
+  if (range) cellSelections.set(view, range);
+}
+
+/**
+ * Where a comment added now goes when the person is in a table cell: the
+ * cell `target` is in (a right-click: its selection when it is the cell being
+ * edited, else the cell's end), the cell being edited, or the one they last
+ * were in. Null when the editor's own selection is theirs (commentTarget).
+ */
+export function tableCommentRange(
+  view: EditorView,
+  target?: EventTarget | null,
+): { from: number; to: number; head: number } | null {
+  const clicked = target instanceof Element ? target.closest<HTMLElement>('.cm-md-table [data-cell-from]') : null;
+  const active = document.activeElement instanceof HTMLElement
+    && document.activeElement.matches('.cm-md-table [data-cell-from]')
+    && view.dom.contains(document.activeElement)
+    ? document.activeElement
+    : null;
+  const cell = clicked && view.dom.contains(clicked) ? clicked : active;
+  if (cell) {
+    const range = cell === active ? cellSelectionRange(view, cell) : null;
+    if (range) return range;
+    const end = parseInt(cell.dataset.cellTo ?? cell.dataset.cellFrom!);
+    return { from: end, to: end, head: end };
+  }
+  return cellSelections.get(view) ?? null;
+}
+
+/** Keeps `range` as where the next comment goes (a right-click's Add Comment) */
+export function keepTableCommentRange(view: EditorView, range: { from: number; to: number; head: number }): void {
+  cellSelections.set(view, range);
+}
+
+// The remembered cell selection follows edits, and is dropped when the
+// editor's own selection moves or the table is drawn as Markdown
+const cellSelectionTracker = EditorView.updateListener.of((update) => {
+  const kept = cellSelections.get(update.view);
+  if (!kept) return;
+  // Not while a cell has the focus: its caret is the person's then
+  const inCell = document.activeElement?.closest('.cm-md-table') != null;
+  if (!inCell && (update.selectionSet || (update.focusChanged && update.view.hasFocus))) {
+    cellSelections.delete(update.view);
+  } else if (update.docChanged) {
+    const { changes } = update;
+    cellSelections.set(update.view, {
+      from: changes.mapPos(kept.from, -1),
+      to: changes.mapPos(kept.to, 1),
+      head: changes.mapPos(kept.head, kept.head === kept.from ? -1 : 1),
+    });
+  }
+});
+
 function parseAlignments(delimText: string): Align[] {
   const parts = delimText.split('|');
   return parts.slice(1, parts.length - 1).map(cell => {
@@ -336,6 +426,10 @@ class TableWidget extends WidgetType {
     el.addEventListener('blur', () => {
       updateCellDisplay(el, el.textContent ?? '');
     });
+    // Where a comment added from here goes (tableCommentRange)
+    for (const type of ['focus', 'keyup', 'mouseup', 'input']) {
+      el.addEventListener(type, () => rememberCellSelection(view, el));
+    }
 
     // Plain-text paste only; newlines collapse to spaces so the paste
     // doesn't split the markdown row across multiple lines. Pipes and
@@ -374,6 +468,7 @@ class TableWidget extends WidgetType {
       // Optimistically update cellTo so the next input event uses the right range.
       // updateDOM() will overwrite this with the authoritative value after the transaction.
       el.dataset.cellTo = String(from + docContent.length);
+      rememberCellSelection(view, el);
     });
 
     // Keyboard navigation
@@ -400,6 +495,12 @@ class TableWidget extends WidgetType {
         e.preventDefault();
         e.stopPropagation();
         this.navigateColumn(el, colIdx, 1, view);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+        // Add comment (Editor.tsx): on what is selected in this cell
+        e.preventDefault();
+        e.stopPropagation();
+        rememberCellSelection(view, el);
+        runScopeHandlers(view, e, 'editor');
       } else {
         // Prevent CM6 keymaps (e.g. bold, italic shortcuts) from firing while editing a cell
         e.stopPropagation();
@@ -827,5 +928,5 @@ const tableTheme = EditorView.theme({
 });
 
 export function markdownTableExtension(): Extension {
-  return [userInteractedField, linkEpochField, tableField, Prec.highest(keymap.of(tableEscapeKeymap)), tableTheme];
+  return [userInteractedField, linkEpochField, tableField, Prec.highest(keymap.of(tableEscapeKeymap)), tableTheme, cellSelectionTracker];
 }

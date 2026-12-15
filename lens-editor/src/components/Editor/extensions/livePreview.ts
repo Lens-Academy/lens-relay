@@ -47,6 +47,7 @@ import { noteEmbeds } from './noteEmbed';
 import { imageEmbedPath, isImageEmbedTarget } from '../../../../shared/embeds';
 import { parseCalloutHeader, CalloutIconWidget } from './callouts';
 import { syntaxReveal } from './syntaxReveal';
+import { visibleLineRanges } from './visibleLines';
 
 const USE_LOCAL_RELAY = import.meta.env.VITE_LOCAL_RELAY === 'true';
 const USE_LOCAL_R2 = USE_LOCAL_RELAY && import.meta.env.VITE_LOCAL_R2 === 'true';
@@ -634,7 +635,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       const hasProse = (n: number) => hasText(n) && !/^ {0,3}#{1,6}(\s|$)/.test(doc.line(n).text);
 
       // Iterate syntax tree within visible ranges only (performance)
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         // Scan prose text for hashtag tokens. Include one character before the
         // visible range so a clipped viewport cannot manufacture a boundary.
         const scanFrom = Math.max(0, from - 1);
@@ -1149,7 +1150,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       // Blank lines are the space between paragraphs, 16px rather than a full
       // row (index.css), except inside code and frontmatter, and the cursor's
       // new line (pendingLine)
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         for (let pos = from; pos <= to; ) {
           const line = doc.lineAt(pos);
           pos = line.to + 1;
@@ -1178,7 +1179,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
 
       const removeDeco = new Set<number>();
 
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         for (let pos = from; pos <= to; ) {
           const line = doc.lineAt(pos);
           pos = line.to + 1;
@@ -1417,7 +1418,7 @@ const sourceHeadingPlugin = ViewPlugin.fromClass(
       const builder = new RangeSetBuilder<Decoration>();
       const decorations: Array<{ from: number; to: number; deco: Decoration }> = [];
 
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         syntaxTree(view.state).iterate({
           from,
           to,

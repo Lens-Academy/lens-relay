@@ -48,10 +48,29 @@ describe('commentTarget', () => {
     expect(target('Run `npm run dev` to try', 'run dev` to')).toMatch(/^point/);
   });
 
-  it('is a point for several lines, code blocks, tables, frontmatter and other markup', () => {
+  it('is the selected text in one table cell, and a point across cells', () => {
+    const table = '| A | B |\n| - | - |\n| one thing | two |';
+    expect(target(table, 'one thing')).toBe('one thing');
+    expect(target(table, 'thing')).toBe('thing');
+    expect(target(table, '| one thing ')).toBe('one thing');
+    expect(target(table, 'thing | two')).toMatch(/^point/);
+    expect(target(table, 'A | B')).toMatch(/^point/);
+  });
+
+  it('keeps a point in a table inside a cell', () => {
+    const table = '| A | B |\n| - | - |\n| one | two |';
+    const at = (pos: number) => target(table, '', pos);
+    const row = table.indexOf('| one');
+    expect(at(row)).toBe(`point ${row + 1}`); // before the row's first |
+    expect(at(table.length)).toBe(`point ${table.length - 1}`); // after its last
+    expect(at(table.indexOf('one') + 2)).toBe(`point ${table.indexOf('one') + 2}`);
+    // On the |---| line: the header row's end, inside its last cell
+    expect(at(table.indexOf('| -') + 2)).toBe(`point ${table.indexOf('\n') - 1}`);
+  });
+
+  it('is a point for several lines, code blocks, frontmatter and other markup', () => {
     expect(target('One line\nTwo lines', 'line\nTwo')).toMatch(/^point/);
     expect(target('```\nconst a = 1;\n```', 'const a')).toMatch(/^point/);
-    expect(target('| A | B |\n| - | - |\n| one | two |', 'one')).toMatch(/^point/);
     expect(target('---\ntitle: Notes\n---\n\nBody', 'Notes')).toMatch(/^point/);
     expect(target('Keep {++this++} text', 'Keep {++this')).toMatch(/^point/);
   });

@@ -44,6 +44,7 @@ import { CommentsLayer, type CommentsLayerHandle } from '../Comments/CommentsLay
 import { CommentReadAloudContext } from '../Comments/commentReadAloud';
 import { pinInsertKey, useThreadsFromYText } from '../Comments/criticmarkupAdapter';
 import { commentTarget } from '../Comments/commentTarget';
+import { tableCommentRange } from '../Editor/extensions/markdownTable';
 import type { ThreadView } from '../Comments/types';
 import { useScrollSource } from '../Comments/useScrollSource';
 import { DebugYMapPanel } from '../DebugYMapPanel';
@@ -380,7 +381,8 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
   // A new comment's place, pinned when its form opens: the selected text,
   // which the comment highlights, or the cursor (Comments/commentTarget.ts)
   const pinCommentTarget = useCallback((view: EditorView) => {
-    const target = commentTarget(view.state);
+    // In a table cell being edited, the editor's selection is elsewhere (markdownTable.ts)
+    const target = commentTarget(view.state, tableCommentRange(view) ?? undefined);
     return pinInsertKey(yText, String(target.to), target.from < target.to ? target.from : undefined);
   }, [yText]);
   const handleRequestAddComment = useCallback(() => {
