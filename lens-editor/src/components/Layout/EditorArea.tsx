@@ -166,6 +166,10 @@ export function EditorArea({ currentDocId }: { currentDocId: string }) {
   }, [editorView]);
 
   const resolveAnchorYByOffset = useCallback((offset: number) => {
+    // A comment in a drawn table's cell: its marker, since the editor places
+    // every position inside the table at the table's edge
+    const inTable = editorView?.dom.querySelector(`.cm-md-table [data-comment-from="${offset}"]`);
+    if (inTable) return inTable.getBoundingClientRect().top;
     if (editorView) {
       const cm = resolveAnchorYFromView(editorView, offset);
       if (cm != null) return cm;

@@ -1968,6 +1968,12 @@
     margin-top: 2px;
   }
 }
+/* In a drawn table's cell (markdownTable.ts), a comment on a point keeps its
+   badge in the cell's text, where the comment is */
+.lens-page-area .cm-md-table .cm-comment-badges:not(.is-on-highlight) {
+  position: static;
+  margin-top: 0;
+}
 
 /* Focused state is toggled by CommentsLayer via [data-comment-focused] on the
    marker element (both edit-mode badges and read-mode anchors). Per-form

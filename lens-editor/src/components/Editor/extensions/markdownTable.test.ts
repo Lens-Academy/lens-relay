@@ -64,10 +64,10 @@ describe('markdownTable - rendering', () => {
       expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
       view.destroy();
     }
-    // Comments and highlights too: typing over a cell's `<<}` would orphan its `{>>`
+    // A highlight across cells, and a comment outside a cell, too
     for (const content of [
       `| A | B |\n| - | - |\n| {==1 | 2==} |\n\nAfter`,
-      `| A | B |\n| - | - |\n| 1{>>${meta}note<<} | 2 |\n\nAfter`,
+      `| A | B |\n| - | - |\n{>>${meta}note<<}| 1 | 2 |\n\nAfter`,
     ]) {
       view = createEditor(content, content.indexOf('After'));
       expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
@@ -832,3 +832,57 @@ function createEditorWithLinks(
   });
   return new EditorView({ state, parent: document.body });
 }
+
+describe('markdownTable - comments in cells', () => {
+  const meta = '{"author":"Luc","timestamp":1}@@';
+  const commented = `| A | B |\n| - | - |\n| one {==beta==}{>>${meta}which?<<} two | 2{>>${meta}pin<<} |\n\nAfter`;
+
+  it('draws a table whose cells hold comments, with the highlight and each comment\'s number', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const tds = view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-table td');
+    expect(tds).toHaveLength(2);
+    expect(tds[0].querySelector('.cm-highlight.cm-comment-target')?.textContent).toBe('beta');
+    expect(tds[0].textContent).toBe('one beta1 two');
+    expect(tds[0].querySelector('.cm-comment-badge')?.dataset.commentFrom).toBe(String(commented.indexOf('{>>')));
+    expect(tds[1].textContent).toBe('22');
+    expect(tds[1].querySelector('.cm-comment-badges:not(.is-on-highlight) .cm-comment-badge')?.textContent).toBe('2');
+  });
+
+  it('edits a commented cell around its markup: the comments stay', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    // Its text, piece by piece, and the comment's number, not editable
+    const pieces = td.querySelectorAll<HTMLElement>('[data-seg]');
+    expect([...pieces].map((p) => p.textContent)).toEqual(['one ', 'beta', '', '1', ' two']);
+    // Type at the end and in the highlight, as the browser would
+    pieces[4].textContent = ' two three';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    pieces[1].textContent = 'betas';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toBe(
+      `| A | B |\n| - | - |\n| one {==betas==}{>>${meta}which?<<} two three | 2{>>${meta}pin<<} |\n\nAfter`,
+    );
+    // Deleting the comment's number in the cell does not delete the comment
+    td.querySelector('.cm-comment-badges')!.remove();
+    pieces[0].textContent = 'One ';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| One {==betas==}{>>${meta}which?<<} two three |`);
+  });
+
+  it('escapes | typed in a commented cell, as in any cell', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-table td')[1];
+    td.focus();
+    td.querySelector<HTMLElement>('[data-seg="0"]')!.textContent = '2|3';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| 2\\|3{>>${meta}pin<<} |`);
+    expect(view.contentDOM.querySelectorAll('.cm-md-table tbody td')).toHaveLength(2);
+  });
+
+  it('shows a table with a suggestion in a cell as Markdown, even beside comments', () => {
+    const content = `| A |\n| - |\n| {++${meta}x++} 1{>>${meta}c<<} |\n\nAfter`;
+    view = createEditor(content, content.indexOf('After'));
+    expect(view.contentDOM.querySelectorAll('.cm-md-table')).toHaveLength(0);
+  });
+});
