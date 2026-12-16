@@ -97,6 +97,17 @@ describe('alignWords', () => {
     expect(alignWords(original, cleaned.split(' ')).map((w) => w.start)).toEqual(starts);
   });
 
+  it('never starts a word before the one ahead of it, even where caption lines overlap', () => {
+    // YouTube's own times step back where two caption lines overlap.
+    const original: TimestampedWord[] = [
+      { text: 'the', start: 429.9 },
+      { text: 'origins', start: 428.52 },
+      { text: 'of', start: 430.2 },
+    ];
+    const result = alignWords(original, ['The', 'origins', 'of']);
+    expect(result.map((w) => w.start)).toEqual([429.9, 429.9, 430.2]);
+  });
+
   it('spreads words added before the first or after the last caption within the captions', () => {
     const original: TimestampedWord[] = [
       { text: 'hello', start: 3.0 },
@@ -304,7 +315,7 @@ describe('alignWords on long transcripts', () => {
     // word for word here since both sides are the same length.
     const captions = Array.from({ length: 8_000 }, (_, i) => ({
       text: i < 1_000 || i >= 7_000 ? `same${i}` : `caption${i}`,
-      start: i * 0.3 + (i % 7) * 0.05,
+      start: i * 0.3 + (i % 7) * 0.03,
     }));
     const cleaned = captions.map((w, i) => (i < 1_000 || i >= 7_000 ? w.text : `cleaned${i}`));
 

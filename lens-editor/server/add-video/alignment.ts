@@ -165,7 +165,9 @@ function anchors(
  * set" → "dataset") or split ("gonna" → "going to") starts at its first
  * caption's exact time, and a long unmatched stretch keeps the captions' pace.
  * Words with no caption between their neighbours are spread evenly between
- * them. Nothing goes before the first caption time or after the last.
+ * them. Nothing goes before the first caption time or after the last, and no
+ * word starts before the one ahead of it, even where YouTube's caption lines
+ * overlap and their times step back.
  */
 function withTimes(
   original: TimestampedWord[],
@@ -175,11 +177,16 @@ function withTimes(
   const last = original.length - 1;
   const at = (k: number) => original[Math.min(Math.max(k, 0), last)].start;
   const result: TimestampedWord[] = [];
+  let floor = -Infinity;
+  const push = (text: string, start: number) => {
+    floor = Math.max(floor, start);
+    result.push({ text, start: floor });
+  };
   let prev = -1;
   for (let j = 0; j < corrected.length; ) {
     if (match[j] >= 0) {
       prev = match[j];
-      result.push({ text: corrected[j], start: original[prev].start });
+      push(corrected[j], original[prev].start);
       j++;
       continue;
     }
@@ -194,10 +201,7 @@ function withTimes(
           ? prev + 1 + ((k - j) * captions) / (end - j)
           : prev + (k - j + 1) / (end - j + 1);
       const lo = Math.floor(pos);
-      result.push({
-        text: corrected[k],
-        start: at(lo) + (pos - lo) * (at(lo + 1) - at(lo)),
-      });
+      push(corrected[k], at(lo) + (pos - lo) * (at(lo + 1) - at(lo)));
     }
     j = end;
   }
