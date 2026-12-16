@@ -5,312 +5,201 @@ export function normalize(word: string): string {
   return word.replace(/[^\w]/g, "").toLowerCase();
 }
 
-interface DiffOp {
-  op: "equal" | "replace" | "insert" | "delete";
-  origStart: number;
-  origEnd: number;
-  corrStart: number;
-  corrEnd: number;
-}
-
 /**
- * Compute edit operations between two string arrays using LCS.
- * Returns operations similar to Python's SequenceMatcher.get_opcodes().
+ * The biggest stretch lined up with one exact LCS table, in cells (caption
+ * words × cleaned words): 5,000 × 5,000, the size the exact path always had.
+ * At 2 bytes a cell that is 50 MB and about a tenth of a second at most. A
+ * longer transcript is first cut into stretches at anchors.
  */
-function getOpcodes(a: string[], b: string[]): DiffOp[] {
-  const m = a.length;
-  const n = b.length;
-
-  // Build LCS table
-  const dp: number[][] = Array.from({ length: m + 1 }, () =>
-    new Array(n + 1).fill(0),
-  );
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      if (a[i - 1] === b[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1;
-      } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-      }
-    }
-  }
-
-  // Backtrack to find matching pairs
-  const matches: [number, number][] = [];
-  let i = m,
-    j = n;
-  while (i > 0 && j > 0) {
-    if (a[i - 1] === b[j - 1]) {
-      matches.unshift([i - 1, j - 1]);
-      i--;
-      j--;
-    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
-      i--;
-    } else {
-      j--;
-    }
-  }
-
-  // Convert matches to opcodes
-  const ops: DiffOp[] = [];
-  let ai = 0,
-    bj = 0;
-
-  for (const [mi, mj] of matches) {
-    if (ai < mi || bj < mj) {
-      if (ai < mi && bj < mj) {
-        ops.push({
-          op: "replace",
-          origStart: ai,
-          origEnd: mi,
-          corrStart: bj,
-          corrEnd: mj,
-        });
-      } else if (ai < mi) {
-        ops.push({
-          op: "delete",
-          origStart: ai,
-          origEnd: mi,
-          corrStart: bj,
-          corrEnd: bj,
-        });
-      } else {
-        ops.push({
-          op: "insert",
-          origStart: ai,
-          origEnd: ai,
-          corrStart: bj,
-          corrEnd: mj,
-        });
-      }
-    }
-    ops.push({
-      op: "equal",
-      origStart: mi,
-      origEnd: mi + 1,
-      corrStart: mj,
-      corrEnd: mj + 1,
-    });
-    ai = mi + 1;
-    bj = mj + 1;
-  }
-
-  // Handle remaining after last match
-  if (ai < m || bj < n) {
-    if (ai < m && bj < n) {
-      ops.push({
-        op: "replace",
-        origStart: ai,
-        origEnd: m,
-        corrStart: bj,
-        corrEnd: n,
-      });
-    } else if (ai < m) {
-      ops.push({
-        op: "delete",
-        origStart: ai,
-        origEnd: m,
-        corrStart: bj,
-        corrEnd: bj,
-      });
-    } else {
-      ops.push({
-        op: "insert",
-        origStart: ai,
-        origEnd: ai,
-        corrStart: bj,
-        corrEnd: n,
-      });
-    }
-  }
-
-  return ops;
-}
+const MAX_LCS_CELLS = 25_000_000;
 
 /**
- * Align corrected words to original timestamps using diff-based matching.
+ * Give each word of a cleaned-up transcript the time of the caption word it
+ * came from. `original` is YouTube's caption words with their times;
+ * `corrected` is the same speech after the AI cleanup (punctuation, capitals,
+ * fixed words, fillers dropped). Returns one entry per corrected word.
  *
- * - Equal words: use corrected text with original timestamp
- * - Replaced words: pair up, use original timestamps
- * - Inserted words: interpolate timestamps between surrounding words
- * - Deleted words: skip
+ * The words are matched the way git's patience diff matches lines, at every
+ * length. In each stretch, equal words at both ends match first. The rest gets
+ * an exact LCS table if it is small enough. If not, it is cut at anchors: words
+ * found exactly once in it on each side, kept only where they are in the same
+ * order on both sides, and each piece between two anchors is matched the same
+ * way. A big stretch with no anchor is left unmatched, and its words are spread
+ * over its captions (withTimes).
+ *
+ * Every match is chosen with its whole stretch in view. An earlier matcher for
+ * transcripts over 5,000 words took the next copy of each word a few words
+ * ahead; when the captions lacked a cleaned word, a common one ("the", "so")
+ * was always close by, the matcher skipped to it and could never go back, and
+ * most of a long video ended up stamped at its last second.
  */
-// Max words before falling back to streaming alignment.
-// LCS DP table is O(m*n) memory; 5000*5000 = 200MB which is acceptable.
-const MAX_LCS_WORDS = 5000;
-
 export function alignWords(
   original: TimestampedWord[],
   corrected: string[],
 ): TimestampedWord[] {
-  // Too long for the LCS table -- align by streaming instead. Still real
-  // timings; see alignStreaming.
-  if (original.length > MAX_LCS_WORDS || corrected.length > MAX_LCS_WORDS) {
-    return alignStreaming(original, corrected);
-  }
-
-  const origNorm = original.map((w) => normalize(w.text));
-  const corrNorm = corrected.map((w) => normalize(w));
-
-  const ops = getOpcodes(origNorm, corrNorm);
-  const result: TimestampedWord[] = [];
-
-  let lastOrigIdx = -1;
-
-  for (const op of ops) {
-    if (op.op === "equal") {
-      for (let k = 0; k < op.origEnd - op.origStart; k++) {
-        result.push({
-          text: corrected[op.corrStart + k],
-          start: original[op.origStart + k].start,
-        });
-        lastOrigIdx = op.origStart + k;
-      }
-    } else if (op.op === "replace") {
-      const origCount = op.origEnd - op.origStart;
-      const corrCount = op.corrEnd - op.corrStart;
-      const pairCount = Math.min(origCount, corrCount);
-
-      for (let k = 0; k < pairCount; k++) {
-        result.push({
-          text: corrected[op.corrStart + k],
-          start: original[op.origStart + k].start,
-        });
-        lastOrigIdx = op.origStart + k;
-      }
-
-      // Extra corrected words (insertions within replace)
-      if (corrCount > origCount) {
-        const prevTime = lastOrigIdx >= 0 ? original[lastOrigIdx].start : 0;
-        const nextTime =
-          op.origEnd < original.length
-            ? original[op.origEnd].start
-            : prevTime + 1.0;
-        const numInserts = corrCount - origCount;
-
-        for (let k = 0; k < numInserts; k++) {
-          const frac = (k + 1) / (numInserts + 1);
-          result.push({
-            text: corrected[op.corrStart + pairCount + k],
-            start: prevTime + frac * (nextTime - prevTime),
-          });
-        }
-      }
-
-      // Extra original words (deletions within replace) — just skip
-      if (origCount > corrCount) {
-        lastOrigIdx = op.origEnd - 1;
-      }
-    } else if (op.op === "insert") {
-      const prevTime = lastOrigIdx >= 0 ? original[lastOrigIdx].start : 0;
-      const nextTime =
-        op.origStart < original.length
-          ? original[op.origStart].start
-          : prevTime + 1.0;
-      const numInserts = op.corrEnd - op.corrStart;
-
-      for (let k = 0; k < numInserts; k++) {
-        const frac = (k + 1) / (numInserts + 1);
-        result.push({
-          text: corrected[op.corrStart + k],
-          start: prevTime + frac * (nextTime - prevTime),
-        });
-      }
-    } else if (op.op === "delete") {
-      lastOrigIdx = op.origEnd - 1;
+  if (original.length === 0) return corrected.map((text) => ({ text, start: 0 }));
+  const a = original.map((w) => normalize(w.text));
+  const b = corrected.map(normalize);
+  // match[j] is the caption index of corrected word j, or -1.
+  const match = new Int32Array(b.length).fill(-1);
+  const stretches = [[0, a.length, 0, b.length]];
+  while (stretches.length > 0) {
+    let [aLo, aHi, bLo, bHi] = stretches.pop()!;
+    // Equal words at either end match first. Left to the LCS, the words next
+    // to a passage one side lacks could match look-alikes inside it instead.
+    while (aLo < aHi && bLo < bHi && a[aLo] === b[bLo]) {
+      match[bLo++] = aLo++;
     }
-  }
-
-  return result;
-}
-
-/** How far ahead to search for a word's match before giving up on it. */
-const STREAM_LOOKAHEAD = 40;
-/** Consecutive misses that mean the cursor has lost the thread entirely. */
-const STREAM_RESYNC_AFTER = 8;
-// Once the cursor is lost, search the rest of the transcript rather than a
-// fixed window: a capped resync leaves the same cliff it exists to remove, and
-// resync fires rarely enough that the wider scan costs nothing amortised.
-
-/**
- * Alignment for transcripts too long for the LCS table.
- *
- * Walks both sequences with a single forward cursor, matching each corrected
- * word to the next occurrence of it in the original within a small lookahead
- * window. A cleanup pass only punctuates, recases and fixes the odd word, so
- * the two sequences stay in lockstep and nearly every word matches exactly --
- * which means real caption timings, not invented ones. Words with no match
- * (model insertions) are interpolated between their neighbours, exactly as the
- * LCS path does.
- *
- * This replaces an earlier fallback that spread words evenly across the video
- * duration. That produced plausible-looking but fabricated timestamps -- every
- * word equidistant -- on precisely the long videos where seeking to a moment
- * matters most.
- */
-export function alignStreaming(
-  original: TimestampedWord[],
-  corrected: string[],
-): TimestampedWord[] {
-  if (original.length === 0 || corrected.length === 0) return [];
-
-  const origNorm = original.map((w) => normalize(w.text));
-  const times: Array<number | null> = new Array(corrected.length).fill(null);
-
-  let oi = 0;
-  let misses = 0;
-  for (let ci = 0; ci < corrected.length; ci++) {
-    const c = normalize(corrected[ci]);
-    if (!c) continue;
-    // Once enough words in a row have failed to match, the cursor is no longer
-    // tracking the transcript -- a long dropped run, say. Without a wider
-    // search it would never match again and every remaining word would be
-    // interpolated across the rest of the video, reintroducing exactly the
-    // fabricated uniform timings this function exists to avoid.
-    const limit =
-      misses >= STREAM_RESYNC_AFTER
-        ? origNorm.length
-        : Math.min(origNorm.length, oi + STREAM_LOOKAHEAD);
-    let found = false;
-    for (let k = oi; k < limit; k++) {
-      if (origNorm[k] === c) {
-        times[ci] = original[k].start;
-        oi = k + 1;
-        found = true;
-        break;
-      }
+    while (aLo < aHi && bLo < bHi && a[aHi - 1] === b[bHi - 1]) {
+      match[--bHi] = --aHi;
     }
-    misses = found ? 0 : misses + 1;
-  }
-
-  // Interpolate unmatched runs between the anchors that surround them, so the
-  // output stays monotonically non-decreasing and covers the full timeline.
-  const firstTime = original[0].start;
-  const lastTime = original[original.length - 1].start;
-  const result: TimestampedWord[] = new Array(corrected.length);
-  let i = 0;
-  let prevTime = firstTime;
-
-  while (i < corrected.length) {
-    if (times[i] !== null) {
-      prevTime = times[i]!;
-      result[i] = { text: corrected[i], start: prevTime };
-      i++;
+    if ((aHi - aLo) * (bHi - bLo) <= MAX_LCS_CELLS) {
+      matchByLcs(a, aLo, aHi, b, bLo, bHi, match);
       continue;
     }
-    let j = i;
-    while (j < corrected.length && times[j] === null) j++;
-    const nextTime = j < corrected.length ? times[j]! : lastTime;
-    const span = Math.max(0, nextTime - prevTime);
-    const gaps = j - i + 1;
-    for (let k = i; k < j; k++) {
-      result[k] = {
-        text: corrected[k],
-        start: prevTime + ((k - i + 1) / gaps) * span,
-      };
+    let i0 = aLo;
+    let j0 = bLo;
+    for (const [i, j] of anchors(a, aLo, aHi, b, bLo, bHi)) {
+      match[j] = i;
+      stretches.push([i0, i, j0, j]);
+      i0 = i + 1;
+      j0 = j + 1;
     }
-    i = j;
+    if (i0 > aLo) stretches.push([i0, aHi, j0, bHi]);
   }
+  return withTimes(original, corrected, match);
+}
 
+/** Exact longest common subsequence of a[aLo..aHi) and b[bLo..bHi), into `match`. */
+function matchByLcs(
+  a: string[], aLo: number, aHi: number,
+  b: string[], bLo: number, bHi: number,
+  match: Int32Array,
+): void {
+  const m = aHi - aLo;
+  const n = bHi - bLo;
+  const w = n + 1;
+  // A cell holds at most min(m, n), which MAX_LCS_CELLS keeps below 2^16.
+  const dp = new Uint16Array((m + 1) * w);
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i * w + j] =
+        a[aLo + i - 1] === b[bLo + j - 1]
+          ? dp[(i - 1) * w + j - 1] + 1
+          : Math.max(dp[(i - 1) * w + j], dp[i * w + j - 1]);
+    }
+  }
+  // Walk back from the end, taking a match where there is one, except while
+  // skipping words on one side: keep skipping there for as long as that loses
+  // no match. A passage one side lacks then stays one gap, instead of the word
+  // next to it matching a look-alike inside it.
+  let skipping: "a" | "b" | null = null;
+  for (let i = m, j = n; i > 0 && j > 0; ) {
+    const here = dp[i * w + j];
+    if (skipping === "a" && dp[(i - 1) * w + j] === here) i--;
+    else if (skipping === "b" && dp[i * w + j - 1] === here) j--;
+    else if (a[aLo + i - 1] === b[bLo + j - 1]) {
+      match[bLo + j - 1] = aLo + i - 1;
+      i--;
+      j--;
+      skipping = null;
+    } else if (dp[(i - 1) * w + j] >= dp[i * w + j - 1]) {
+      i--;
+      skipping = "a";
+    } else {
+      j--;
+      skipping = "b";
+    }
+  }
+}
+
+/**
+ * Pairs [i, j] of words found exactly once in a[aLo..aHi) and exactly once in
+ * b[bLo..bHi), the longest set of them that is in the same order on both sides.
+ */
+function anchors(
+  a: string[], aLo: number, aHi: number,
+  b: string[], bLo: number, bHi: number,
+): [number, number][] {
+  const once = (words: string[], lo: number, hi: number) => {
+    const at = new Map<string, number>(); // -1 once seen twice
+    for (let k = lo; k < hi; k++) {
+      if (words[k]) at.set(words[k], at.has(words[k]) ? -1 : k);
+    }
+    return at;
+  };
+  const inA = once(a, aLo, aHi);
+  const pairs: [number, number][] = [];
+  for (const [word, j] of once(b, bLo, bHi)) {
+    const i = inA.get(word) ?? -1;
+    if (i >= 0 && j >= 0) pairs.push([i, j]);
+  }
+  pairs.sort((p, q) => p[1] - q[1]);
+
+  // Longest increasing run of i (patience sorting): tails[k] is the pair that
+  // ends the best run of length k + 1 found so far.
+  const tails: number[] = [];
+  const prev = new Int32Array(pairs.length);
+  pairs.forEach(([i], p) => {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pairs[tails[mid]][0] < i) lo = mid + 1;
+      else hi = mid;
+    }
+    prev[p] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = p;
+  });
+  const run: [number, number][] = new Array(tails.length);
+  for (let k = tails.length - 1, p = tails[k]; k >= 0; k--, p = prev[p]) {
+    run[k] = pairs[p];
+  }
+  return run;
+}
+
+/**
+ * A matched word gets its caption's time. A run of unmatched words is spread
+ * over the unmatched captions between the matches on either side, starting at
+ * the first: a word the cleanup fixed ("chaty" → "ChatGPT"), merged ("data
+ * set" → "dataset") or split ("gonna" → "going to") starts at its first
+ * caption's exact time, and a long unmatched stretch keeps the captions' pace.
+ * Words with no caption between their neighbours are spread evenly between
+ * them. Nothing goes before the first caption time or after the last.
+ */
+function withTimes(
+  original: TimestampedWord[],
+  corrected: string[],
+  match: Int32Array,
+): TimestampedWord[] {
+  const last = original.length - 1;
+  const at = (k: number) => original[Math.min(Math.max(k, 0), last)].start;
+  const result: TimestampedWord[] = [];
+  let prev = -1;
+  for (let j = 0; j < corrected.length; ) {
+    if (match[j] >= 0) {
+      prev = match[j];
+      result.push({ text: corrected[j], start: original[prev].start });
+      j++;
+      continue;
+    }
+    let end = j;
+    while (end < corrected.length && match[end] < 0) end++;
+    const next = end < corrected.length ? match[end] : original.length;
+    const captions = next - prev - 1;
+    for (let k = j; k < end; k++) {
+      // Caption position of word k: from prev + 1 up to (not reaching) next.
+      const pos =
+        captions > 0
+          ? prev + 1 + ((k - j) * captions) / (end - j)
+          : prev + (k - j + 1) / (end - j + 1);
+      const lo = Math.floor(pos);
+      result.push({
+        text: corrected[k],
+        start: at(lo) + (pos - lo) * (at(lo + 1) - at(lo)),
+      });
+    }
+    j = end;
+  }
   return result;
 }
