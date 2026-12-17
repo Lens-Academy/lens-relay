@@ -4843,6 +4843,7 @@ impl Server {
             .route("/doc/:doc_id/as-update", get(get_doc_as_update_deprecated))
             .route("/doc/:doc_id/update", post(update_doc_deprecated))
             .route("/d/:doc_id/as-update", get(get_doc_as_update))
+            .route("/d/:doc_id/filemeta", get(get_folder_filemeta))
             .route("/d/:doc_id/update", post(update_doc))
             .route("/d/:doc_id/versions", get(handle_doc_versions))
             .route(
@@ -5096,6 +5097,69 @@ async fn get_doc_as_update(
     let update = dwskv.as_update();
     tracing::debug!("update: {:?}", update);
     Ok(update.into_response())
+}
+
+/// `GET /d/:doc_id/filemeta`: a folder doc's file list, its `filemeta_v0`
+/// map, as JSON: `{"filemeta_v0": {"<path>": <entry>, ...}}`.
+///
+/// For relay-git-sync, which needs only this map of a folder doc. Reading it
+/// through `as-update` meant decoding the whole folder doc in Python, about
+/// 100 s for Lens Edu in December 2026, on the one worker every sync waits
+/// on. Same authorization as `as-update`. A doc without `filemeta_v0`, or
+/// with no entries in it, answers 404 with the JSON body
+/// `{"error": "not_a_folder"}`, so a caller can tell it from a relay that has
+/// no such route (a bare 404). An empty list is never sent: a git mirror would
+/// delete every file it holds for the folder, and `as-update` showed such a
+/// doc as having no `filemeta_v0` at all.
+async fn get_folder_filemeta(
+    State(server_state): State<Arc<Server>>,
+    Path(doc_id): Path<String>,
+    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+) -> Result<Response, AppError> {
+    // All authorization types allow reading the document (as in as-update).
+    let token = get_token_from_header(auth_header);
+    let _ = server_state.verify_doc_token(token.as_deref(), &doc_id)?;
+
+    server_state
+        .ensure_doc_loaded(&doc_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    // Arc out, shard ref dropped, before the blocking awareness lock.
+    let awareness = server_state
+        .docs
+        .get(&doc_id)
+        .map(|doc_ref| doc_ref.awareness())
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                anyhow!("Doc was unloaded while being read; try again"),
+            )
+        })?;
+
+    let filemeta = {
+        use yrs::types::ToJson;
+        let guard = awareness.read().unwrap_or_else(|e| e.into_inner());
+        let txn = guard.doc.transact();
+        txn.get_map("filemeta_v0").map(|map| {
+            map.iter(&txn)
+                .map(|(path, entry)| {
+                    let entry = serde_json::to_value(entry.to_json(&txn)).unwrap_or(Value::Null);
+                    (path.to_string(), entry)
+                })
+                .collect::<serde_json::Map<String, Value>>()
+        })
+    };
+
+    Ok(match filemeta {
+        Some(filemeta) if !filemeta.is_empty() => {
+            Json(json!({ "filemeta_v0": filemeta })).into_response()
+        }
+        _ => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "not_a_folder" })),
+        )
+            .into_response(),
+    })
 }
 
 async fn get_doc_as_update_deprecated(
@@ -12871,6 +12935,189 @@ mod test {
             .store(false, std::sync::atomic::Ordering::Release);
         let (status, _body) = get_recent_changes(&server, &folder_doc_id, None).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // --- GET /d/:doc_id/filemeta (relay-git-sync's folder file list) ---
+
+    async fn get_filemeta(
+        server: &Arc<Server>,
+        doc_id: &str,
+        bearer: Option<&str>,
+    ) -> (StatusCode, Option<String>, JsonValue) {
+        let mut request = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/d/{}/filemeta", doc_id));
+        if let Some(token) = bearer {
+            request = request.header("Authorization", format!("Bearer {}", token));
+        }
+        let response = server
+            .routes()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = serde_json::from_slice(&bytes).unwrap_or(JsonValue::Null);
+        (status, content_type, body)
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_returns_every_entry_as_json() {
+        let server = Server::new_for_test();
+        let folder_doc_id = insert_test_folder_doc(
+            &server,
+            "Relay Folder 1",
+            &[
+                ("/Doc.md", SUGG_UUID, "markdown"),
+                ("/Sub", "33333333-3333-4333-8333-333333333333", "folder"),
+            ],
+        )
+        .await;
+
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        let filemeta = body["filemeta_v0"].as_object().unwrap();
+        assert_eq!(filemeta.len(), 2);
+        assert_eq!(
+            filemeta["/Doc.md"],
+            json!({ "id": SUGG_UUID, "type": "markdown", "version": 0 })
+        );
+        assert_eq!(filemeta["/Sub"]["type"], "folder");
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_flattens_entries_stored_as_y_maps() {
+        // Some writers store an entry as a nested Y.Map rather than a plain
+        // object; relay-git-sync read both as a dict, so both must come out
+        // as the same JSON object.
+        let server = Server::new_for_test();
+        let folder_doc_id = insert_test_folder_doc(&server, "Relay Folder 1", &[]).await;
+        {
+            let awareness = server.docs().get(&folder_doc_id).unwrap().awareness();
+            let guard = awareness.write().unwrap();
+            let mut txn = guard.doc.transact_mut();
+            let filemeta = txn.get_or_insert_map("filemeta_v0");
+            let entry = filemeta.insert(&mut txn, "/Image.png", yrs::MapPrelim::default());
+            entry.insert(&mut txn, "id", Any::String(SUGG_UUID.into()));
+            entry.insert(&mut txn, "type", Any::String("image".into()));
+            entry.insert(&mut txn, "hash", Any::String("abc123".into()));
+        }
+
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["filemeta_v0"]["/Image.png"],
+            json!({ "id": SUGG_UUID, "type": "image", "hash": "abc123" })
+        );
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_answers_json_404_for_a_doc_that_is_not_a_folder() {
+        // The JSON body is how relay-git-sync tells "not a folder" from a
+        // relay without this route (a bare 404), where it falls back to
+        // as-update.
+        let server = Server::new_for_test();
+        insert_test_content_doc(&server, SUGG_UUID, "Hello").await;
+        let doc_id = format!("{}-{}", TEST_RELAY_ID, SUGG_UUID);
+
+        let (status, content_type, body) = get_filemeta(&server, &doc_id, None).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(content_type.unwrap().starts_with("application/json"));
+        assert_eq!(body, json!({ "error": "not_a_folder" }));
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_never_answers_an_empty_file_list() {
+        // An empty list would make relay-git-sync delete every file of the
+        // folder; as-update showed such a doc as having no filemeta_v0.
+        let server = Server::new_for_test();
+        let folder_doc_id = insert_test_folder_doc(&server, "Relay Folder 1", &[]).await;
+
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({ "error": "not_a_folder" }));
+
+        // Emptied by deletions: the same.
+        let folder_doc_id = insert_test_folder_doc(
+            &server,
+            "Relay Folder 1",
+            &[("/Doc.md", SUGG_UUID, "markdown")],
+        )
+        .await;
+        {
+            let awareness = server.docs().get(&folder_doc_id).unwrap().awareness();
+            let guard = awareness.write().unwrap();
+            let mut txn = guard.doc.transact_mut();
+            txn.get_or_insert_map("filemeta_v0")
+                .remove(&mut txn, "/Doc.md");
+        }
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({ "error": "not_a_folder" }));
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_needs_a_token_that_may_read_the_folder() {
+        let mut authenticator = y_sweet_core::auth::Authenticator::gen_key().unwrap();
+        authenticator.set_expected_audience(Some("https://api.example.com".to_string()));
+        let server = Arc::new(
+            Server::new_without_workers(
+                None,
+                Duration::from_secs(60),
+                Some(authenticator.clone()),
+                None,
+                vec![],
+                CancellationToken::new(),
+                true,
+                None,
+            )
+            .await
+            .unwrap(),
+        );
+        let folder_doc_id = insert_test_folder_doc(
+            &server,
+            "Relay Folder 1",
+            &[("/Doc.md", SUGG_UUID, "markdown")],
+        )
+        .await;
+        let other_doc_token = authenticator
+            .gen_doc_token_auto(
+                &format!("{}-{}", TEST_RELAY_ID, SUGG_UUID),
+                Authorization::Full,
+                ExpirationTimeEpochMillis(u64::MAX),
+                None,
+            )
+            .unwrap();
+        let folder_read_token = authenticator
+            .gen_doc_token_auto(
+                &folder_doc_id,
+                Authorization::ReadOnly,
+                ExpirationTimeEpochMillis(u64::MAX),
+                None,
+            )
+            .unwrap();
+        let server_token = authenticator.server_token().unwrap();
+
+        let (status, _, _) = get_filemeta(&server, &folder_doc_id, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _, _) = get_filemeta(&server, &folder_doc_id, Some(&other_doc_token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // relay-git-sync calls it with its server token.
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, Some(&server_token)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["filemeta_v0"]["/Doc.md"]["id"], SUGG_UUID);
+        // Like as-update, a read-only token for the folder doc may read it.
+        let (status, _, _) = get_filemeta(&server, &folder_doc_id, Some(&folder_read_token)).await;
+        assert_eq!(status, StatusCode::OK);
     }
 
     #[tokio::test]

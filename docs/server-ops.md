@@ -360,8 +360,16 @@ two days after the deploy.
 | Lens Edu | `ea4015da-24af-4d9d-ac49-8c902cb17121` | [Lens-Academy/lens-edu-staging](https://github.com/Lens-Academy/lens-edu-staging) | staging |
 | Lens Edu Private | `24027431-24c0-42c2-9f8f-04ed0dd458aa` | [Lens-Academy/lens-edu-private-relay](https://github.com/Lens-Academy/lens-edu-private-relay) | main |
 
-- **Sync interval:** Changes committed every ~10 seconds
+- **Sync interval:** Changes committed every ~5 seconds (`COMMIT_INTERVAL=5` in `scripts/start-git-sync.sh`)
 - **Webhook endpoint:** https://relay.lensacademy.org/git-sync/webhooks
+- **Folder file lists:** relay-git-sync reads a folder's `filemeta_v0` from the relay's `GET /d/<folder doc>/filemeta`
+  (JSON, same auth as `as-update`), not by downloading the whole folder doc: in December 2026 that download took
+  88-138 s for Lens Edu, on the one worker every sync waits on, so a new file took 3-4 minutes to reach
+  lens-edu-staging. A relay without the route still works; relay-git-sync falls back to `as-update` (and logs it).
+  An ordinary folder sync also leaves alone files unchanged since it last applied them; the daily forced reconcile
+  sweep still checks every file.
+- **Measuring the delay:** in `docker logs -t relay-git-sync`, the gap between `Processing document change for …
+  resource X` and the next `Resource X …` line is the time the worker spent on X; every other change waits behind it.
 
 ### Private videos
 
