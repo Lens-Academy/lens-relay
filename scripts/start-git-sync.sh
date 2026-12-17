@@ -53,7 +53,12 @@
 # for snappier GitHub sync). private_content.py (a new module persistence.py
 # and sync_engine.py import) seals a private video's transcript and timings
 # with PRIVATE_VIDEO_KEY before they reach git (docs/server-ops.md, "Private
-# videos"); it is mounted, and required, once persistence.py imports it. These
+# videos"); it is mounted, and required, once persistence.py imports it.
+# relay_client.py and sync_engine.py also read a folder's file list from the
+# relay's GET /d/<doc>/filemeta instead of decoding the whole folder doc, and
+# let an ordinary folder sync skip files it already applied (Lens-Academy/
+# relay-git-sync, Dec 2026; docs/server-ops.md "Git Sync"); against a relay
+# without that route they fall back to the old way. These
 # override files must be present in $DATA_DIR on the box.
 set -euo pipefail
 
