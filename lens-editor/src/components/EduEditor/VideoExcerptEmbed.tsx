@@ -2,18 +2,29 @@ import { useEffect, useState, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 
+import { useDocConnection } from '../../hooks/useDocConnection';
+import { resolveWikilinkToUuid } from '../../lib/resolveDocPath';
+import { fetchBlobContent } from '../../lib/fetchBlob';
+import { transcriptField } from '../../lib/videoSource';
+import { showParts } from '../../lib/videoCuts';
+import { useNavigation } from '../../contexts/NavigationContext';
+import { RELAY_ID } from '../../lib/constants';
+
+/** An end time for a part that runs to the end of a transcript without
+ *  `to:`. Word timings take any time past the video; inline `M:SS -` markers
+ *  need one that is in the transcript, so the last marker. */
+function openEnd(transcript: string, timestamps: unknown[] | undefined): string {
+  if (timestamps?.length) return '9999:00';
+  const markers = [...transcript.matchAll(/^(\d+:\d{2}(?::\d{2})?)\s*-/gm)];
+  return markers.at(-1)?.[1] ?? '9999:00';
+}
+
 function preserveBlankLines(text: string): string {
   return text.replace(/\n{2,}/g, (match) => {
     const extras = match.length - 1;
     return '\n\n' + '\u00A0\n\n'.repeat(extras);
   });
 }
-import { useDocConnection } from '../../hooks/useDocConnection';
-import { resolveWikilinkToUuid } from '../../lib/resolveDocPath';
-import { fetchBlobContent } from '../../lib/fetchBlob';
-import { transcriptField } from '../../lib/videoSource';
-import { useNavigation } from '../../contexts/NavigationContext';
-import { RELAY_ID } from '../../lib/constants';
 
 interface VideoExcerptEmbedProps {
   /** The segment's `show::`: the parts that play. */
@@ -82,49 +93,37 @@ export function VideoExcerptEmbed({ show, videoSourceWikilink, lensSourcePath }:
       }
 
       // The parts that play, read as the platform reads them: `start` and
-      // `end` are the transcript's own from:/to:, and the gaps are left out
-      const { extractVideoExcerpt, parseShowRanges, resolveVideoRange } = await import(
-        'lens-content-processor/dist/bundler/video.js'
-      );
-      // Comments are stripped first, as the platform does
+      // `end` are the transcript's own from:/to:, and the gaps are left out.
+      // Comments are stripped first, as the platform does.
       const showText = show?.replace(/%%[\s\S]*?%%/g, '').trim();
-      const parts = showText ? parseShowRanges(showText) : { skips: [] };
-      if (cancelled) return;
-      if ('error' in parts) {
+      const parts = showText ? showParts(showText) : null;
+      if (parts && 'error' in parts) {
         setError(`show:: ${parts.error}`);
         return;
       }
-      const { fromTime, toTime } = resolveVideoRange(parts.from, parts.to, {
-        from: transcriptField(transcriptText, 'from'),
-        to: transcriptField(transcriptText, 'to'),
-      });
-      if (!toTime) {
+      const start = transcriptField(transcriptText, 'from') ?? '0:00';
+      const end = transcriptField(transcriptText, 'to');
+      if (!parts && !end) {
         // Without an end time, show the full transcript
         setExcerptText(transcriptText);
         return;
       }
-      const result = extractVideoExcerpt(transcriptText, fromTime, toTime, 'video', timestamps, parts.skips, 'show');
 
+      const { extractVideoExcerpt } = await import('lens-content-processor/dist/bundler/video.js');
       if (cancelled) return;
-
-      if (result.error) {
-        setError(result.error.message);
-      } else if (result.transcript) {
-        // One paragraph per played part, so the gaps show
-        const gaps = parts.skips.map((skip) => skip.to);
-        let text = '';
-        let part = 0;
-        for (const sentence of result.transcript) {
-          let gap = false;
-          while (part < gaps.length && sentence.start >= gaps[part]) {
-            part++;
-            gap = true;
-          }
-          text += text ? (gap ? '\n\n…\n\n' : ' ') : '';
-          text += sentence.text;
+      const texts: string[] = [];
+      for (const part of parts?.parts ?? [{ from: 'start', to: 'end' }]) {
+        const from = part.from === 'start' ? start : part.from;
+        const to = part.to === 'end' ? (end ?? openEnd(transcriptText, timestamps)) : part.to;
+        const result = extractVideoExcerpt(transcriptText, from, to, 'video', timestamps);
+        if (result.error) {
+          setError(result.error.message);
+          return;
         }
-        setExcerptText(text);
+        texts.push(result.transcript ?? '');
       }
+      // One paragraph per played part, so the gaps show
+      setExcerptText(texts.join('\n\n…\n\n'));
     }
 
     setExcerptText(null);
