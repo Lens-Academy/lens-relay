@@ -36,6 +36,25 @@ export function parseTime(value: string): number | null {
   return parseTimestamp(value.trim().replace(/^"(.*)"$/, '$1'));
 }
 
+/**
+ * The parts of a `show::` value (comments already stripped), as written:
+ * times, or the keywords `start` and `end`. Each must be a time the content
+ * processor reads; order and overlaps are left to the platform's validator.
+ */
+export function showParts(value: string): { parts: Array<{ from: string; to: string }> } | { error: string } {
+  const parts: Array<{ from: string; to: string }> = [];
+  for (const raw of value.split(',')) {
+    const range = raw.trim();
+    const bounds = range.split(/\s*[-–]\s*/);
+    const ok = (bound: string, keyword: string) => bound.toLowerCase() === keyword || parseTime(bound) !== null;
+    if (bounds.length !== 2 || !ok(bounds[0], 'start') || !ok(bounds[1], 'end')) {
+      return { error: `'${range}' is not a range like 5:13-8:09, start-7:24 or 44:16-end` };
+    }
+    parts.push({ from: bounds[0].toLowerCase() === 'start' ? 'start' : bounds[0], to: bounds[1].toLowerCase() === 'end' ? 'end' : bounds[1] });
+  }
+  return { parts };
+}
+
 /** `M:SS` for whole seconds, else `M:SS.ss` (trailing zeros dropped).
  *  Minutes run past 59 rather than adding an hour part, because the content
  *  processor accepts fractions only in the `M:SS.ss` form. */
