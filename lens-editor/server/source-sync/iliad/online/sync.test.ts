@@ -176,7 +176,7 @@ describe("syncOnlineCourse", () => {
     // What learners see has no address: the recording is not public.
     expect(before.slice(before.indexOf("\n---\n", 4))).not.toMatch(/https?:\/\//);
 
-    const video = "#### Video\nsource:: [[../../../video_transcripts/Alignment intro]]\nfrom:: 0:10\n";
+    const video = "#### Video\nsource:: [[../../../video_transcripts/Alignment intro]]\nshow:: 0:10-end\n";
     files.files.set(LECTURE, before.replace("upstream_key:", 'tldr: "Set by hand."\nupstream_key:') + `\n${video}`);
     const report = await syncOnlineCourse({ files, layout: LAYOUT, week: WEEK(), source: source("c2"), newId });
 
@@ -619,7 +619,7 @@ describe("the cases the blind reviews found", () => {
   it("keeps a Video segment whole: a note between its fields, and a field that runs on to another line", async () => {
     const files = memoryFiles({});
     await syncOnlineCourse({ files, layout: LAYOUT, week: WEEK(), source: source("c1"), newId });
-    const video = "#### Video\nsource:: [[../../../video_transcripts/A]]\n%% cut agreed with Aron %%\nfrom:: 1:00\nto:: 2:00\nskip::\n0:30-0:40\n";
+    const video = "#### Video\nsource:: [[../../../video_transcripts/A]]\n%% cut agreed with Aron %%\nshow::\n1:00-1:30, 1:40-2:00\n";
     files.files.set(LECTURE, files.files.get(LECTURE)!.replace("#### Text\ncontent::\n\\## Lecture", `${video}\\## Lecture`));
 
     await syncOnlineCourse({ files, layout: LAYOUT, week: changedWeek(), source: source("c1"), newId });
@@ -675,7 +675,7 @@ describe("the cases the blind reviews found", () => {
   it("keeps a lecture split in parts, with a question between them, and a part that plays on from the one before", async () => {
     const files = memoryFiles({});
     await syncOnlineCourse({ files, layout: LAYOUT, week: WEEK(), source: source("c1"), newId });
-    const parts = "#### Video\nsource:: [[../../../video_transcripts/A]]\nfrom:: 0:00\nto:: 20:00\n\n#### Question\ncontent:: What is the main claim?\n\n#### Video\nfrom:: 20:00\nto:: 45:00\n";
+    const parts = "#### Video\nsource:: [[../../../video_transcripts/A]]\nshow:: 0:00-20:00\n\n#### Question\ncontent:: What is the main claim?\n\n#### Video\nshow:: 20:00-45:00\n";
     files.files.set(LECTURE, files.files.get(LECTURE)!.replace(/#### Text\ncontent::\n\\## Lecture[\s\S]*?%%\n/, parts));
 
     await syncOnlineCourse({ files, layout: LAYOUT, week: changedWeek(), source: source("c1"), newId });

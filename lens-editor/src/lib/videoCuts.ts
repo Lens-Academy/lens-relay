@@ -1,5 +1,5 @@
 /**
- * Cut points for video segments (`from::` / `to::`): parsing and writing the
+ * Cut points for video segments (the times in `show::`): parsing and writing the
  * times, suggesting a cut from the transcript's word timings, and the end
  * fade the platform plays, so the cut picker sounds like the platform.
  */
@@ -19,8 +19,8 @@ export interface Word {
 }
 
 /** The platform's clip-end fade (lens-platform `VideoPlayer.tsx`,
- *  `CLIP_FADE_SECONDS`): full volume until this long before `to::`, falling
- *  linearly to silence at `to::`. Keep the two in step. */
+ *  `CLIP_FADE_SECONDS`): full volume until this long before a part ends, falling
+ *  linearly to silence at its end. Keep the two in step. */
 export const CLIP_FADE_SECONDS = 0.2;
 
 export function clipEndVolume(currentTime: number, end: number): number {
@@ -30,7 +30,7 @@ export function clipEndVolume(currentTime: number, end: number): number {
   return left / CLIP_FADE_SECONDS;
 }
 
-/** Seconds from a `from::` / `to::` value, read exactly as the content
+/** Seconds from a time in `show::`, read exactly as the content
  *  processor reads it (quotes allowed); null when it would refuse it. */
 export function parseTime(value: string): number | null {
   return parseTimestamp(value.trim().replace(/^"(.*)"$/, '$1'));

@@ -97,7 +97,7 @@ describe('parseFrontmatterFields', () => {
 describe('content-processor integration', () => {
   it('parseWikilink import works', async () => {
     const { parseWikilink } = await import('lens-content-processor/dist/parser/wikilink.js');
-    const result = parseWikilink('[[../Lenses/AI Control]]');
+    const result = parseWikilink('[[../Lenses/AI Control]]', 'modules/intro.md');
     expect(result).not.toBeNull();
     expect(result!.path).toBe('../Lenses/AI Control');
   });

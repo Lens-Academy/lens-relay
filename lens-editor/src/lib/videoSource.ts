@@ -2,13 +2,17 @@ import type * as Y from 'yjs';
 import { resolveWikilinkToUuid } from './resolveDocPath';
 import { fetchBlobContent } from './fetchBlob';
 import { RELAY_ID } from './constants';
-import { toWords, youtubeId, type TimedWord, type Word } from './videoCuts';
+import { parseTime, toWords, youtubeId, type TimedWord, type Word } from './videoCuts';
 
 export interface VideoSource {
   videoId: string | null;
   title: string;
   /** Word timings from the transcript's `.timestamps.json`; null without one. */
   words: Word[] | null;
+  /** Where `start` and `end` in show:: are: the transcript's own `from:` and
+   *  `to:` in seconds (start defaults to 0; end is unknown without `to:`). */
+  start: number;
+  end: number | null;
 }
 
 /**
@@ -43,5 +47,15 @@ export async function loadVideoSource(
     }
   }
 
-  return { videoId: url ? youtubeId(url) : null, title: field('title') ?? 'Video', words };
+  const time = (name: string) => {
+    const raw = field(name);
+    return raw === null ? null : parseTime(raw);
+  };
+  return {
+    videoId: url ? youtubeId(url) : null,
+    title: field('title') ?? 'Video',
+    words,
+    start: time('from') ?? 0,
+    end: time('to'),
+  };
 }

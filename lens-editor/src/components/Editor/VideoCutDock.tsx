@@ -3,18 +3,19 @@ import type { EditorView } from '@codemirror/view';
 import { useDocConnection } from '../../hooks/useDocConnection';
 import type { FolderMetadata } from '../../hooks/useFolderMetadata';
 import { parseTime } from '../../lib/videoCuts';
-import { segmentFields, segmentTimeChange, type SegmentTimeField } from '../../lib/segmentTime';
+import { segmentFields, showCutChange, showCuts } from '../../lib/segmentTime';
 import { loadVideoSource, type VideoSource } from '../../lib/videoSource';
 import { videoSegments } from './extensions/videoCutButtons';
 import { getCurrentAuthor, suggestionModeField } from './extensions/criticmarkup';
-import { CutPicker } from './CutPicker';
+import { CutPicker, type Cut } from './CutPicker';
 
 interface VideoCutDockProps {
   view: EditorView;
-  field: SegmentTimeField;
+  /** The show:: cut to tune first; none: the first one with a known time. */
+  cut?: number;
   /** The segment's heading start, kept current through edits. */
   anchor: number;
-  /** Bumped on every document change, so the shown from/to stay current. */
+  /** Bumped on every document change, so the shown times stay current. */
   docVersion: number;
   /** Changes with each Tune click. */
   opened: number;
@@ -27,7 +28,7 @@ interface VideoCutDockProps {
 /** The cut picker for one video segment, docked under the File Editor. */
 export function VideoCutDock({
   view,
-  field,
+  cut,
   anchor,
   docVersion,
   opened,
@@ -48,11 +49,7 @@ export function VideoCutDock({
     ({ section }) => section.from <= anchor && anchor < Math.max(section.to, section.from + 1),
   );
   const sourceLink = segment?.source ?? null;
-  const fields = segment ? segmentFields(segment.section) : null;
-  const time = (name: SegmentTimeField) => {
-    const raw = fields?.get(name);
-    return raw ? parseTime(raw) : null;
-  };
+  const show = segment ? segmentFields(segment.section).get('show') : undefined;
 
   useEffect(() => {
     if (!sourceLink) return;
@@ -74,11 +71,11 @@ export function VideoCutDock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceLink, currentFilePath, getOrConnect]);
 
-  const use = (which: SegmentTimeField, value: string) => {
+  const use = (index: number, value: string) => {
     const now = videoSegments(view.state.doc.toString()).find(({ section }) => section.from === segment?.section.from);
     if (!now) return;
     const suggesting = view.state.field(suggestionModeField, false);
-    const change = segmentTimeChange(now.section, which, value, {
+    const change = showCutChange(now.section, index, value, {
       suggest: suggesting ? { author: getCurrentAuthor(), timestamp: Date.now() } : undefined,
     });
     if ('error' in change) {
@@ -92,6 +89,16 @@ export function VideoCutDock({
   };
 
   const current = loaded && loaded.key === sourceLink ? loaded : null;
+  // Each cut's time: `start` and `end` are where the transcript says
+  const cuts: Cut[] = showCuts(show ?? '').map(({ edge, text }) => ({
+    edge,
+    text,
+    time: /^start$/i.test(text)
+      ? current?.source?.start ?? null
+      : /^end$/i.test(text)
+        ? current?.source?.end ?? null
+        : parseTime(text),
+  }));
 
   return (
     <div
@@ -104,6 +111,8 @@ export function VideoCutDock({
         <Message text={current.error} onClose={onClose} />
       ) : !current?.source?.videoId ? (
         <Message text="Loading the video…" onClose={onClose} />
+      ) : !cuts.some((c) => c.time !== null) ? (
+        <Message text="Add a show:: line with the parts to play (show:: 1:05-7:24) to tune its times." onClose={onClose} />
       ) : (
         <>
           {writeError && <div className="px-6 pt-3 text-xs text-red-600">{writeError}</div>}
@@ -112,9 +121,8 @@ export function VideoCutDock({
             videoId={current.source.videoId}
             words={current.source.words}
             title={current.source.title}
-            from={time('from') ?? 0}
-            to={time('to')}
-            initialField={field}
+            cuts={cuts}
+            initialCut={cut}
             onUse={readOnly ? undefined : use}
             onClose={onClose}
           />
