@@ -11,6 +11,7 @@ function preserveBlankLines(text: string): string {
 import { useDocConnection } from '../../hooks/useDocConnection';
 import { resolveWikilinkToUuid } from '../../lib/resolveDocPath';
 import { fetchBlobContent } from '../../lib/fetchBlob';
+import { transcriptField } from '../../lib/videoSource';
 import { useNavigation } from '../../contexts/NavigationContext';
 import { RELAY_ID } from '../../lib/constants';
 
@@ -85,16 +86,17 @@ export function VideoExcerptEmbed({ show, videoSourceWikilink, lensSourcePath }:
       const { extractVideoExcerpt, parseShowRanges, resolveVideoRange } = await import(
         'lens-content-processor/dist/bundler/video.js'
       );
-      const parts = show ? parseShowRanges(show) : { skips: [] };
+      // Comments are stripped first, as the platform does
+      const showText = show?.replace(/%%[\s\S]*?%%/g, '').trim();
+      const parts = showText ? parseShowRanges(showText) : { skips: [] };
       if (cancelled) return;
       if ('error' in parts) {
         setError(`show:: ${parts.error}`);
         return;
       }
-      const frontmatter = (name: string) => transcriptText.match(new RegExp(`^${name}:\\s*"?([^"\\n]+)"?\\s*$`, 'm'))?.[1].trim();
       const { fromTime, toTime } = resolveVideoRange(parts.from, parts.to, {
-        from: frontmatter('from'),
-        to: frontmatter('to'),
+        from: transcriptField(transcriptText, 'from'),
+        to: transcriptField(transcriptText, 'to'),
       });
       if (!toTime) {
         // Without an end time, show the full transcript

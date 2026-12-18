@@ -3,7 +3,7 @@ import type { EditorView } from '@codemirror/view';
 import { useDocConnection } from '../../hooks/useDocConnection';
 import type { FolderMetadata } from '../../hooks/useFolderMetadata';
 import { parseTime } from '../../lib/videoCuts';
-import { segmentFields, showCutChange, showCuts } from '../../lib/segmentTime';
+import { showCutChange, showCuts, showValue } from '../../lib/segmentTime';
 import { loadVideoSource, type VideoSource } from '../../lib/videoSource';
 import { videoSegments } from './extensions/videoCutButtons';
 import { getCurrentAuthor, suggestionModeField } from './extensions/criticmarkup';
@@ -49,7 +49,7 @@ export function VideoCutDock({
     ({ section }) => section.from <= anchor && anchor < Math.max(section.to, section.from + 1),
   );
   const sourceLink = segment?.source ?? null;
-  const show = segment ? segmentFields(segment.section).get('show') : undefined;
+  const show = segment ? showValue(segment.section) : undefined;
 
   useEffect(() => {
     if (!sourceLink) return;
@@ -112,7 +112,7 @@ export function VideoCutDock({
       ) : !current?.source?.videoId ? (
         <Message text="Loading the video…" onClose={onClose} />
       ) : !cuts.some((c) => c.time !== null) ? (
-        <Message text="Add a show:: line with the parts to play (show:: 1:05-7:24) to tune its times." onClose={onClose} />
+        <Message text="The show:: line has no times to tune: write them on that line (show:: 1:05-7:24)." onClose={onClose} />
       ) : (
         <>
           {writeError && <div className="px-6 pt-3 text-xs text-red-600">{writeError}</div>}

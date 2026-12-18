@@ -37,7 +37,7 @@ describe('CutPicker', () => {
   it('has a tab for each cut of show::, an unknown end disabled', () => {
     render(<CutPicker videoId="x" words={null} cuts={cuts} onClose={() => {}} />);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Start start (0:00)', 'End 1:05', 'Start 2:10.5', 'End end']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Start 0:00 (start)', 'End 1:05', 'Start 2:10.5', 'End end']);
     expect(tabs[3]).toBeDisabled();
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
   });

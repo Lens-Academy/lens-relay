@@ -15,6 +15,12 @@ export interface VideoSource {
   end: number | null;
 }
 
+/** A one-line field of a transcript's frontmatter (`title:`, `url:`,
+ *  `from:`, `to:`), unquoted. */
+export function transcriptField(text: string, name: string): string | undefined {
+  return text.match(new RegExp(`^${name}:\\s*"?([^"\\n]+)"?\\s*$`, 'm'))?.[1].trim();
+}
+
 /**
  * What a video segment's `source::` points at: the YouTube id from the
  * transcript's `url:`, its title, and the word timings in the
@@ -31,8 +37,7 @@ export async function loadVideoSource(
 
   const { doc } = await getOrConnect(`${RELAY_ID}-${transcriptUuid}`);
   const text = doc.getText('contents').toString();
-  const field = (name: string) =>
-    text.match(new RegExp(`^${name}:\\s*"?([^"\\n]+)"?\\s*$`, 'm'))?.[1].trim() ?? null;
+  const field = (name: string) => transcriptField(text, name) ?? null;
   const url = field('url');
 
   let words: Word[] | null = null;

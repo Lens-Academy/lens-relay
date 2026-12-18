@@ -9,6 +9,7 @@ function preserveBlankLines(text: string): string {
     return '\n\n' + '\u00A0\n\n'.repeat(extras);
   });
 }
+import { rawExcerptRange } from '../../lib/articleExcerptRange';
 import { useDocConnection } from '../../hooks/useDocConnection';
 import { useSectionEditor } from '../../hooks/useSectionEditor';
 import { resolveWikilinkToUuid } from '../../lib/resolveDocPath';
@@ -83,7 +84,7 @@ export function ArticleEmbed({ fromAnchor, toAnchor, articleSourceWikilink, lens
         const fullText = ytext.toString();
 
         // Dynamic import to avoid ESM/CJS issues
-        import('lens-content-processor/dist/bundler/article.js').then(({ extractArticleExcerpt, stripFrontmatter }) => {
+        import('lens-content-processor/dist/bundler/article.js').then(({ extractArticleExcerpt }) => {
           if (cancelled) return;
           const result = extractArticleExcerpt(fullText, fromAnchor, toAnchor, 'article');
 
@@ -95,13 +96,7 @@ export function ArticleEmbed({ fromAnchor, toAnchor, articleSourceWikilink, lens
             setExcerptText(result.content);
             setError(null);
 
-            // Calculate absolute Y.Text offsets
-            const body = stripFrontmatter(fullText);
-            const fmOffset = fullText.indexOf(body);
-            setExcerptRange({
-              from: fmOffset + (result.startIndex ?? 0),
-              to: fmOffset + (result.endIndex ?? body.length),
-            });
+            setExcerptRange(rawExcerptRange(fullText, fromAnchor, toAnchor));
           }
         });
       };
@@ -142,7 +137,7 @@ export function ArticleEmbed({ fromAnchor, toAnchor, articleSourceWikilink, lens
 
         {!error && excerptText && !editing && (
           <div className="relative group cursor-pointer hover:outline hover:outline-2 hover:outline-blue-300/30 hover:outline-offset-1 rounded"
-            onClick={() => setEditing(true)}>
+            onClick={() => excerptRange && setEditing(true)}>
             <div className="absolute -top-2 -right-2 bg-blue-500 text-white text-[10px] px-2 py-0.5 rounded font-medium opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
               click to edit
             </div>

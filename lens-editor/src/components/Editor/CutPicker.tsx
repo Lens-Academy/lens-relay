@@ -274,7 +274,13 @@ export function CutPicker({ videoId, words, cuts, onUse, onClose, initialCut, ti
               role="tab"
               aria-selected={index === i}
               disabled={c.time === null}
-              title={c.time === null ? "The transcript has no to: time, so this end is not known" : undefined}
+              title={
+                c.time === null
+                  ? /^end$/i.test(c.text)
+                    ? 'The transcript has no to: time, so this end is not known'
+                    : `${c.text} is not a time the platform reads`
+                  : undefined
+              }
               onClick={() => {
                 stop();
                 setIndex(i);
@@ -284,7 +290,8 @@ export function CutPicker({ videoId, words, cuts, onUse, onClose, initialCut, ti
               }}
               className={`px-3 py-1 text-xs font-medium tabular-nums disabled:opacity-40 ${i > 0 ? (c.edge === 'start' ? 'border-l-2 border-gray-300' : 'border-l border-gray-200') : ''} ${index === i ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
             >
-              {c.edge === 'start' ? 'Start' : 'End'} {/^\d/.test(c.text) || c.time === null ? c.text : `${c.text} (${formatTime(c.time)})`}
+              {c.edge === 'start' ? 'Start' : 'End'} {c.time === null ? c.text : formatTime(c.time)}
+              {c.time !== null && /^(start|end)$/i.test(c.text) && ` (${c.text})`}
             </button>
           ))}
         </div>

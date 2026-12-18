@@ -6,6 +6,7 @@ import {
   segmentFields,
   showCutChange,
   showCuts,
+  showValue,
   videoSectionAt,
   type SegmentTimeOptions,
 } from './segmentTime';
@@ -49,6 +50,24 @@ describe('showCuts', () => {
       { edge: 'start', text: '61:14.6' },
       { edge: 'end', text: '62:00' },
     ]);
+  });
+});
+
+describe('%% comments', () => {
+  const commented = lens.replace('2:10.5-end', '2:10.5-end %% 1:05-2:10.5 is an ad, start to end %%');
+  const nextLine = lens.replace('2:10.5-end\n', '2:10.5-end\n%% 1:05-2:10.5 is an ad %%\n');
+
+  it('are not cuts, on the show:: line or after it', () => {
+    expect(showCuts('1:00-2:00, 3:30-4:00 %% 2:00-3:30 is an ad %%')).toHaveLength(4);
+    expect(showCuts(showValue(videoSectionAt(nextLine, first)!)!)).toHaveLength(4);
+    const line = 'show:: 1:00-2:00 %% 9:00 %%';
+    expect(cutIndexAt(line, line.indexOf('9:00'))).toBe(1);
+  });
+
+  it('stay as they are when a cut is written', () => {
+    expect(apply(commented, 3, '9:00')).toBe(commented.replace('2:10.5-end', '2:10.5-9:00'));
+    expect(showCutChange(videoSectionAt(commented, first)!, 4, '1:00')).toHaveProperty('error');
+    expect(apply(nextLine, 1, '1:04', suggest)).toContain(`{~~${META}@@1:05~>1:04~~}, 2:10.5-end\n%% 1:05-2:10.5`);
   });
 });
 

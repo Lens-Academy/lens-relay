@@ -54,10 +54,24 @@ function lineAt(content: string, field: string) {
 const CUT = /\{~~(?:[^\n]*?@@)?([^~\n]*?)~>([^~\n]*?)~~\}|\b(?:start|end)\b|\d+(?::\d+)*(?:\.\d+)?/gi;
 const PLAIN_CUT = /^(?:start|end|\d+(?::\d+)*(?:\.\d+)?)$/i;
 
+/** `text` with each %% comment (or one left open at the end of the line)
+ *  blanked to spaces, so times in it are not cuts and offsets stay put. The
+ *  platform strips comments before it reads show::. */
+function blankComments(text: string): string {
+  return text.replace(/%%.*?(?:%%|$)/g, (c) => ' '.repeat(c.length));
+}
+
 /** The cuts of a `show::` value as written, in order: each part's start, then
  *  its end. Pending markup must be resolved first. */
 export function showCuts(value: string): Array<{ edge: CutEdge; text: string }> {
-  return [...value.matchAll(CUT)].map((m, i) => ({ edge: i % 2 ? 'end' : 'start', text: m[0] }));
+  return [...blankComments(value).matchAll(CUT)].map((m, i) => ({ edge: i % 2 ? 'end' : 'start', text: m[0] }));
+}
+
+/** The segment's `show::` value with its pending suggestions accepted: the
+ *  show:: line alone, the one showCutChange edits (a note on the next line is
+ *  not part of it). */
+export function showValue(section: Section): string | undefined {
+  return lineAt(resolvePending(section.content, 'accept'), 'show')?.m[2];
 }
 
 /** Which cut of a `show::` line the column `column` is on or nearest to. */
@@ -65,7 +79,7 @@ export function cutIndexAt(line: string, column: number): number | null {
   const value = line.indexOf('::') + 2;
   let best: number | null = null;
   let bestDistance = Infinity;
-  [...line.slice(value).matchAll(CUT)].forEach((m, i) => {
+  [...blankComments(line.slice(value)).matchAll(CUT)].forEach((m, i) => {
     const from = value + m.index!;
     const to = from + m[0].length;
     const distance = column < from ? from - column : column > to ? column - to : 0;
@@ -99,7 +113,7 @@ export function showCutChange(
   const pendingError = { error: 'The show:: line has other pending changes: accept or reject them first.' };
   if (line.broken) return pendingError;
   const { m, added } = line;
-  const raw = m[2];
+  const raw = blankComments(m[2]);
   const valueFrom = section.from + m.index + m[0].length - (m[3]?.length ?? 0) - raw.length;
   const cuts = [...raw.matchAll(CUT)];
   const pendingOk = cuts.every((c) => c[1] === undefined || (PLAIN_CUT.test(c[1].trim()) && PLAIN_CUT.test(c[2].trim())));
