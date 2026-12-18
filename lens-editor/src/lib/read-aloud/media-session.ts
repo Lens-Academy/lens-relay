@@ -11,7 +11,8 @@
  * send the keys to the engine. The narration itself still goes straight
  * from the worklet to the speakers.
  *
- * One engine owns the session at a time: the one that last started playing.
+ * One engine owns the session at a time, the one playing (the app mounts
+ * only one: the Markdown editor or the HTML editor).
  */
 
 import type { ReadAloudEngine, ReadAloudStatus } from './engine';
