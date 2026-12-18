@@ -5,34 +5,33 @@ const lens = `### Lens: Ten reasons
 
 #### Video
 source:: [[../video_transcripts/ten-reasons]]
-from:: 0:05
-to:: 0:36
+show:: 0:05-0:36, 1:10-end
 
 #### Text
-content:: to:: is not a field here
+content:: show:: is not a field here
 
 #### Video
-from:: 1:00
-to:: 2:00
+show:: 1:00-2:00
 `;
 
 describe('findVideoCutLines', () => {
-  it('finds from:: and to:: lines of video segments, ending at the line end', () => {
+  it('finds the show:: line of each video segment, ending at the line end', () => {
     const lines = findVideoCutLines(lens);
-    expect(lines.map((l) => l.field)).toEqual(['from', 'to', 'from', 'to']);
-    expect(lens.slice(0, lines[1].lineEnd).endsWith('to:: 0:36')).toBe(true);
+    expect(lines).toHaveLength(2);
+    expect(lens.slice(lines[0].lineFrom, lines[0].lineEnd)).toBe('show:: 0:05-0:36, 1:10-end');
   });
 
   it('lets a segment without source:: inherit the previous video source', () => {
-    const lines = findVideoCutLines(lens);
-    expect(lines[3].source).toBe('[[../video_transcripts/ten-reasons]]');
+    expect(findVideoCutLines(lens)[1].source).toBe('[[../video_transcripts/ten-reasons]]');
   });
 
-  it('skips video segments with no source to play', () => {
-    expect(findVideoCutLines('#### Video\nto:: 1:00\n')).toEqual([]);
+  it('finds a show:: line that is a whole pending addition', () => {
+    const added = '#### Video\nsource:: [[v]]\n{++{"author":"Ann"}@@show:: 1:00-2:00++}\n';
+    expect(findVideoCutLines(added)).toHaveLength(1);
   });
 
-  it('ignores documents without video segments', () => {
-    expect(findVideoCutLines('from:: 1:00\nto:: 2:00\n')).toEqual([]);
+  it('skips video segments with no source to play, and documents without video', () => {
+    expect(findVideoCutLines('#### Video\nshow:: 1:00-2:00\n')).toEqual([]);
+    expect(findVideoCutLines('show:: 1:00-2:00\n')).toEqual([]);
   });
 });

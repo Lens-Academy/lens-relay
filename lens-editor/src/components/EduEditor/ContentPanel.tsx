@@ -942,8 +942,7 @@ export function ContentPanel({
             // Video segment — source inherits from previous video segment
             if (section.type === "video") {
               let videoSource = fields.get("source")?.trim();
-              const from = fields.get("from") ?? undefined;
-              const to = fields.get("to") ?? undefined;
+              const show = fields.get("show") ?? undefined;
 
               if (!videoSource) {
                 for (let j = i - 1; j >= 0; j--) {
@@ -973,8 +972,7 @@ export function ContentPanel({
               return (
                 <VideoRenderer
                   key={i}
-                  fromTime={from}
-                  toTime={to}
+                  show={show}
                   videoSourceWikilink={videoSource}
                   lensSourcePath={lensPath}
                 />

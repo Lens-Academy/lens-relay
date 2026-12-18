@@ -32,7 +32,7 @@ import * as Y from 'yjs';
 import { useYDoc, useYjsProvider } from '../../lib/ydoc-provider'
 import { livePreview, updateWikilinkContext, wikilinkMetadataChanged, sourceReadOnlyCompartment, updateImageEmbedContext } from './extensions/livePreview';
 import { codeBlockCopyButton } from './extensions/codeBlockCopyButton';
-import { videoCutButtons, videoCutCallback, type VideoCutLine } from './extensions/videoCutButtons';
+import { videoCutButtons, videoCutCallback } from './extensions/videoCutButtons';
 import { sharedFolds } from './extensions/sharedFolds';
 import { remoteReplaceCaret } from './extensions/remoteReplaceCaret';
 import { readAloud } from './extensions/readAloud';
@@ -158,12 +158,13 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
   const [synced, setSynced] = useState(false);
   // Words and characters selected, shown at the bottom right; null with no selection
   const [selectionCount, setSelectionCount] = useState<SelectionCount | null>(null);
-  // The video segment whose cut is being tuned (its from::/to:: Tune button)
+  // The video segment whose cut is being tuned (its show:: Tune button)
   // `anchor` is the segment's heading start, mapped through every change so
   // the picker keeps writing to its own segment while text moves around it
   const [cutTarget, setCutTarget] = useState<{
     view: EditorView;
-    field: VideoCutLine['field'];
+    /** The show:: cut to tune first; none: the picker chooses. */
+    cut?: number;
     anchor: number;
     version: number;
     /** Changes with each Tune click, so the picker starts afresh. */
@@ -524,8 +525,8 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
         codeBlockCopyButton(),
         videoCutButtons(),
         readAloud(),
-        videoCutCallback.of((line, view) =>
-          setCutTarget({ view, field: line.field, anchor: line.sectionFrom, version: 0, opened: Date.now() })),
+        videoCutCallback.of((line, view, cut) =>
+          setCutTarget({ view, cut, anchor: line.sectionFrom, version: 0, opened: Date.now() })),
         // Count the selected words and characters for the label at the bottom right
         EditorView.updateListener.of((u) => {
           if (!u.selectionSet && !u.docChanged) return;
@@ -688,7 +689,7 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
       {cutTarget && metadata && currentFilePath && (
         <VideoCutDock
           view={cutTarget.view}
-          field={cutTarget.field}
+          cut={cutTarget.cut}
           anchor={cutTarget.anchor}
           docVersion={cutTarget.version}
           opened={cutTarget.opened}
