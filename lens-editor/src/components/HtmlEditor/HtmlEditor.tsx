@@ -21,6 +21,7 @@ import type { AnchorCapture, PageProblem, Rect } from './bridge/protocol';
 import { SCRIPT_HOSTS } from './runtime/page-runtime';
 import { ReadAloudEngine } from '../../lib/read-aloud/engine';
 import { readAloudAvailable } from '../../lib/read-aloud/api';
+import { bindMediaSession } from '../../lib/read-aloud/media-session';
 import { ListenButton } from '../ReadAloud/ListenButton';
 import { ReadAloudBar } from '../ReadAloud/ReadAloudBar';
 
@@ -148,7 +149,13 @@ export function HtmlEditor({
   const previewRef = useRef<HtmlPreviewHandle>(null);
   // Read-aloud plays here; the preview frame supplies the sentences and highlights.
   const [readAloud] = useState(() => new ReadAloudEngine());
-  useEffect(() => () => readAloud.destroy(), [readAloud]);
+  useEffect(() => {
+    const unbind = bindMediaSession(readAloud);
+    return () => {
+      unbind();
+      readAloud.destroy();
+    };
+  }, [readAloud]);
   const [readAloudOn, setReadAloudOn] = useState(false);
   useEffect(() => {
     let cancelled = false;
