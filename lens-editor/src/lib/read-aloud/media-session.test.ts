@@ -46,11 +46,10 @@ describe('read-aloud media session', () => {
   });
 
   it('maps engine status to the OS playback state', () => {
-    expect(playbackFor('playing', true)).toBe('playing');
-    expect(playbackFor('loading', true)).toBe('playing');
-    expect(playbackFor('paused', true)).toBe('paused');
-    expect(playbackFor('idle', true)).toBe('paused');
-    expect(playbackFor('idle', false)).toBe('none');
+    expect(playbackFor('playing')).toBe('playing');
+    expect(playbackFor('loading')).toBe('playing');
+    expect(playbackFor('paused')).toBe('paused');
+    expect(playbackFor('idle')).toBe('none');
   });
 
   it('sends the media keys to the engine while it reads', () => {
@@ -75,8 +74,8 @@ describe('read-aloud media session', () => {
     handlers.get('previoustrack')!();
     expect(mock.skip).toHaveBeenCalledWith(-1);
 
-    // Closing the bar gives the keys back.
-    set({ status: 'idle', open: false });
+    // Stopping (or reading to the end) gives the keys back.
+    set({ status: 'idle' });
     expect(mediaSession.playbackState).toBe('none');
     expect(handlers.get('play')).toBeNull();
     unbind();
@@ -92,10 +91,16 @@ describe('read-aloud media session', () => {
     handlers.get('pause')!();
     expect(b.mock.pause).toHaveBeenCalled();
     expect(a.mock.pause).not.toHaveBeenCalled();
-    // A cleanup by the engine that lost the keys leaves them with the owner.
-    unbindA();
-    expect(handlers.get('pause')).not.toBeNull();
+    // B stops while A reads on: A takes the keys back at its next change.
+    b.set({ status: 'idle' });
+    expect(handlers.get('pause')).toBeNull();
+    a.set({ current: 1 });
+    handlers.get('pause')!();
+    expect(a.mock.pause).toHaveBeenCalled();
+    // A cleanup by an engine without the keys leaves them with the owner.
     unbindB();
+    expect(handlers.get('pause')).not.toBeNull();
+    unbindA();
     expect(handlers.get('pause')).toBeNull();
   });
 });

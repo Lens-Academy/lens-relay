@@ -71,10 +71,11 @@ function session(): MediaSession | null {
   return typeof navigator !== 'undefined' && 'mediaSession' in navigator ? navigator.mediaSession : null;
 }
 
-/** What the OS should show for an engine status; an open bar with nothing playing is paused. */
-export function playbackFor(status: ReadAloudStatus, open: boolean): Playback {
+/** What the OS should show for an engine status. Stopped (or read to the
+ *  end) is none, so the keys go back to other players. */
+export function playbackFor(status: ReadAloudStatus): Playback {
   if (status === 'playing' || status === 'loading') return 'playing';
-  if (status === 'paused' || open) return 'paused';
+  if (status === 'paused') return 'paused';
   return 'none';
 }
 
@@ -116,22 +117,22 @@ function apply(playback: Playback) {
 }
 
 /**
- * Route the media keys to `engine` while it reads (or is paused with the
- * bar open). Returns the cleanup; call it when the engine is destroyed.
+ * Route the media keys to `engine` while it reads or is paused. Returns the cleanup; call it when the engine is destroyed.
  */
 export function bindMediaSession(engine: ReadAloudEngine): () => void {
   if (typeof document === 'undefined') return () => {};
-  let last: Playback = 'none';
+  /** The state last applied while this engine owned the session. */
+  let last: Playback | null = null;
   const sync = () => {
-    const snap = engine.getSnapshot();
-    const playback = playbackFor(snap.status, snap.open);
-    if (playback === last) return;
-    last = playback;
+    const playback = playbackFor(engine.getSnapshot().status);
+    // Playing claims the session, also back from another engine that took it.
     if (playback === 'playing' && owner !== engine) {
       owner = engine;
+      last = null;
       setHandlers(engine);
     }
-    if (owner !== engine) return;
+    if (owner !== engine || playback === last) return;
+    last = playback;
     apply(playback);
     if (playback === 'none') {
       owner = null;
