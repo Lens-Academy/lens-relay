@@ -54,7 +54,7 @@ import { pickEditor } from './lib/editor-selector';
 import { EduEditor } from './components/EduEditor/EduEditor';
 import { useContainerWidth } from './hooks/useContainerWidth';
 import { usePanelManager, type PanelConfig } from './hooks/usePanelManager';
-import { usePageClosesSidebars } from './hooks/usePageClosesSidebars';
+import { usePageClosesSidebars } from './hooks/usePageSidebars';
 import { useHeaderBreakpoints } from './hooks/useHeaderBreakpoints';
 import { MobileProvider, useMobile } from './contexts/MobileContext';
 import { MobileNavBar } from './components/Mobile/MobileNavBar';

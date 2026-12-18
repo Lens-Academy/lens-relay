@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useCloseSidebarsForPage } from './usePageClosesSidebars';
+import { useCloseSidebarsForPage } from './usePageSidebars';
 import type { PanelManager } from './usePanelManager';
 
 function fakeManager(collapsed: Record<string, boolean>): PanelManager {

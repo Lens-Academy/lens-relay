@@ -9,31 +9,11 @@
  * leaves the page.
  */
 
-const META_TAG = /<meta\b[^>]*>/gi;
-const ATTRIBUTE = /([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-
-function attributes(tag: string): Map<string, string> {
-  const found = new Map<string, string>();
-  for (const match of tag.matchAll(ATTRIBUTE)) {
-    const name = match[1].toLowerCase();
-    if (!found.has(name)) found.set(name, (match[2] ?? match[3] ?? match[4] ?? '').trim());
-  }
-  return found;
-}
-
-/** The content of `<meta name="<name>">` in the page's head, or null. */
-export function pageMeta(html: string, name: string): string | null {
-  // Only the head: a <meta> the page shows as an example in its body is not an option
-  const bodyAt = html.search(/<body\b/i);
-  const head = (bodyAt === -1 ? html : html.slice(0, bodyAt)).replace(/<!--[\s\S]*?-->/g, '');
-  for (const match of head.matchAll(META_TAG)) {
-    const attrs = attributes(match[0]);
-    if (attrs.get('name')?.toLowerCase() === name) return attrs.get('content') ?? '';
-  }
-  return null;
-}
-
-/** Whether the page asks to open with the editor's sidebars closed. */
+/** Whether the page asks to open with the editor's sidebars closed. Parsed as
+ *  the browser parses the page (scripts are not run), so only a tag that ends
+ *  up in the head counts. */
 export function pageClosesSidebars(html: string): boolean {
-  return pageMeta(html, 'lens-sidebars')?.toLowerCase() === 'closed';
+  const head = new DOMParser().parseFromString(html, 'text/html').head;
+  const content = head.querySelector('meta[name="lens-sidebars" i]')?.getAttribute('content');
+  return content?.trim().toLowerCase() === 'closed';
 }
