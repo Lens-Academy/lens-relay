@@ -54,6 +54,7 @@ import { pickEditor } from './lib/editor-selector';
 import { EduEditor } from './components/EduEditor/EduEditor';
 import { useContainerWidth } from './hooks/useContainerWidth';
 import { usePanelManager, type PanelConfig } from './hooks/usePanelManager';
+import { usePageClosesSidebars } from './hooks/usePageSidebars';
 import { useHeaderBreakpoints } from './hooks/useHeaderBreakpoints';
 import { MobileProvider, useMobile } from './contexts/MobileContext';
 import { MobileNavBar } from './components/Mobile/MobileNavBar';
@@ -381,9 +382,10 @@ function HtmlEditorMount({ docId }: { docId: string }) {
   const provider = useYjsProvider();
   const { canWrite } = useAuth();
   const ytext = ydoc.getText('contents');
+  const closesSidebars = usePageClosesSidebars(ytext);
   return (
-    <HtmlDocumentLayout docId={docId}>
-      <HtmlEditor ytext={ytext} awareness={provider.awareness} readOnly={!canWrite} storageKey={docId} />
+    <HtmlDocumentLayout docId={docId} closeSidebars={closesSidebars === true}>
+      <HtmlEditor ytext={ytext} awareness={provider.awareness} readOnly={!canWrite} storageKey={docId} hideEmptyComments={closesSidebars === true} />
     </HtmlDocumentLayout>
   );
 }
