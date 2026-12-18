@@ -2,21 +2,29 @@ import { useEffect, useState, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 
+import { useDocConnection } from '../../hooks/useDocConnection';
+import { resolveWikilinkToUuid } from '../../lib/resolveDocPath';
+import { fetchBlobContent } from '../../lib/fetchBlob';
+import { transcriptField } from '../../lib/videoSource';
+import { showParts } from '../../lib/videoCuts';
+import { useNavigation } from '../../contexts/NavigationContext';
+import { RELAY_ID } from '../../lib/constants';
+
+/** An end time for a part that runs to the end of a transcript without
+ *  `to:`. Word timings take any time past the video; inline `M:SS -` markers
+ *  need one that is in the transcript, so the last marker. */
+function openEnd(transcript: string, timestamps: unknown[] | undefined): string {
+  if (timestamps?.length) return '9999:00';
+  const markers = [...transcript.matchAll(/^(\d+:\d{2}(?::\d{2})?)\s*-/gm)];
+  return markers.at(-1)?.[1] ?? '9999:00';
+}
+
 function preserveBlankLines(text: string): string {
   return text.replace(/\n{2,}/g, (match) => {
     const extras = match.length - 1;
     return '\n\n' + '\u00A0\n\n'.repeat(extras);
   });
 }
-import { useDocConnection } from '../../hooks/useDocConnection';
-import { resolveWikilinkToUuid } from '../../lib/resolveDocPath';
-import { fetchBlobContent } from '../../lib/fetchBlob';
-import { transcriptField } from '../../lib/videoSource';
-import { showParts } from '../../lib/videoCuts';
-
-const OPEN_END = '9999:00';
-import { useNavigation } from '../../contexts/NavigationContext';
-import { RELAY_ID } from '../../lib/constants';
 
 interface VideoExcerptEmbedProps {
   /** The segment's `show::`: the parts that play. */
@@ -106,8 +114,7 @@ export function VideoExcerptEmbed({ show, videoSourceWikilink, lensSourcePath }:
       const texts: string[] = [];
       for (const part of parts?.parts ?? [{ from: 'start', to: 'end' }]) {
         const from = part.from === 'start' ? start : part.from;
-        // An open end: past any video, so the excerpt runs to the last word
-        const to = part.to === 'end' ? (end ?? OPEN_END) : part.to;
+        const to = part.to === 'end' ? (end ?? openEnd(transcriptText, timestamps)) : part.to;
         const result = extractVideoExcerpt(transcriptText, from, to, 'video', timestamps);
         if (result.error) {
           setError(result.error.message);
