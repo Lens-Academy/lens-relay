@@ -6,18 +6,22 @@ import { useSidebar } from '../../contexts/SidebarContext';
 import { useMobile } from '../../contexts/MobileContext';
 import { ResizeHandle } from './ResizeHandle';
 import { useDocTabTitle } from '../../hooks/useDocTabTitle';
+import { useCloseSidebarsForPage } from '../../hooks/usePageClosesSidebars';
 
 /**
  * An HTML page beside the right sidebar a Markdown document has in EditorArea,
  * toggled by the same header button. The page has no outline, so the sidebar
  * holds its backlinks and, for a widget, its content status; on a phone they
- * open from the bottom bar's drawer.
+ * open from the bottom bar's drawer. A page that asks for it (`closeSidebars`,
+ * from `<meta name="lens-sidebars" content="closed">`) opens with this sidebar
+ * and the file tree closed.
  */
-export function HtmlDocumentLayout({ docId, children }: { docId: string; children: ReactNode }) {
+export function HtmlDocumentLayout({ docId, closeSidebars = false, children }: { docId: string; closeSidebars?: boolean; children: ReactNode }) {
   const { manager } = useSidebar();
   const { isMobile, activeDrawer, closeDrawer, setDocPanelsAvailable } = useMobile();
   const rightCollapsed = manager.collapsedState['right-sidebar'] ?? false;
   useDocTabTitle(docId);
+  useCloseSidebarsForPage(manager, closeSidebars && !isMobile);
 
   // Shows the phone's bottom-bar buttons for the comments and backlinks drawers
   useEffect(() => {

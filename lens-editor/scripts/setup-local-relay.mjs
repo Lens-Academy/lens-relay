@@ -41,6 +41,41 @@ const RELAY_URL = `http://localhost:${relayPort}`;
 // These produce 73-char compound IDs parseable by parse_doc_id().
 const RELAY_ID = 'a0000000-0000-4000-8000-000000000000';
 
+const WIDE_BOARD_PEOPLE = ['Ada', 'Ben', 'Chloe', 'Dev', 'Ema'];
+const WIDE_BOARD_DAYS = ['Mon 7', 'Tue 8', 'Wed 9', 'Thu 10', 'Fri 11', 'Mon 14', 'Tue 15', 'Wed 16', 'Thu 17', 'Fri 18'];
+const WIDE_BOARD_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="lens-sidebars" content="closed">
+<title>Wide Board</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1e293b; }
+  header { padding: 12px 16px; border-bottom: 1px solid #e2e8f0; }
+  h1 { font-size: 16px; margin: 0; }
+  .wrap { overflow: auto; }
+  table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; font-size: 13px; }
+  col.p { width: 110px; } col.d { width: 300px; }
+  th, td { border-bottom: 1px solid #e2e8f0; vertical-align: top; padding: 8px 10px; text-align: left; }
+  thead th { position: sticky; top: 0; background: white; color: #64748b; font-size: 12px; }
+  tbody th { position: sticky; left: 0; background: white; border-right: 1px solid #e2e8f0; }
+  .cell { background: #f1f5f9; border-radius: 6px; padding: 6px 8px; }
+</style>
+</head>
+<body>
+<header><h1>Wide board</h1> One row per person, one column per day. Scroll sideways for more days.</header>
+<div class="wrap"><table>
+<colgroup><col class="p">${WIDE_BOARD_DAYS.map(() => '<col class="d">').join('')}</colgroup>
+<thead><tr><th>Person</th>${WIDE_BOARD_DAYS.map(d => `<th>${d} Dec</th>`).join('')}</tr></thead>
+<tbody>
+${WIDE_BOARD_PEOPLE.map((name, i) => `<tr><th>${name}</th>${WIDE_BOARD_DAYS.map((d, j) => `<td><div class="cell">Start of day: ${['writing the next module', 'reviewing pull requests', 'calls with facilitators', 'fixing the signup form', 'planning next week'][(i + j) % 5]}.</div></td>`).join('')}</tr>`).join('\n')}
+</tbody>
+</table></div>
+</body>
+</html>
+`;
+
 const FOLDER_1_ID = 'b0000001-0000-4000-8000-000000000001';
 const FOLDER_2_ID = 'b0000002-0000-4000-8000-000000000002';
 
@@ -638,6 +673,16 @@ We had good structure for launch but nothing for running the course week to week
         type: 'file',
         version: 0,
         content: READ_ALOUD_HTML,
+      },
+      // A board many columns wide that asks to open with the editor's sidebars
+      // closed (<meta name="lens-sidebars" content="closed">), like the team's
+      // standup week board.
+      {
+        path: '/Wide Board.html',
+        id: 'c0000018-0000-4000-8000-000000000018',
+        type: 'file',
+        version: 0,
+        content: WIDE_BOARD_HTML,
       },
       // Provenance demo: paragraphs by Luc, Luc's AI and an unknown writer, so
       // the authorship gutter, moved lines and copy/paste have something to keep.
