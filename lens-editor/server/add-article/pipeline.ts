@@ -760,14 +760,6 @@ export async function processArticle(
         return forumApiAnswer;
       });
       const resolved = mirrorProxyImageUrls(before).length - mirrorProxyImageUrls(markdown).length;
-      if (resolved > 0) {
-        await reporter.programmatic({
-          code: "programmatic.mirror-proxy-images-resolved",
-          count: resolved,
-          before,
-          after: markdown,
-        });
-      }
       const out = await hostRemoteImages(markdown, slug, {
         fetchImage: async (url, maxBytes, imageAbort) => {
           const r = await fetchRawBytes(url, imageAbort, { accept: "image/*", maxBytes });
@@ -785,7 +777,7 @@ export async function processArticle(
           ? { ...k, reason: `GreaterWrong /proxy-assets/ link, which does not load: re-host by hand (${k.reason})` }
           : k,
       );
-      return { body: out, result };
+      return { body: out, result, resolved: { count: resolved, before, after: markdown } };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", forwardAbort);
@@ -796,6 +788,14 @@ export async function processArticle(
     const beforeImages = body;
     const hosting = await hostImages(body, filenameBase, meta.source_url || job.url);
     body = hosting.body;
+    if (hosting.resolved.count > 0) {
+      await reporter.programmatic({
+        code: "programmatic.mirror-proxy-images-resolved",
+        count: hosting.resolved.count,
+        before: hosting.resolved.before,
+        after: hosting.resolved.after,
+      });
+    }
     if (hosting.result.hosted > 0 || hosting.result.kept.length > 0) {
       await reporter.programmatic({
         code: "programmatic.images-hosted",

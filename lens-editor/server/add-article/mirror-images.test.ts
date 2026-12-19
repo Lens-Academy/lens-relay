@@ -24,6 +24,7 @@ describe("GreaterWrong proxy images", () => {
   it("recognises proxy-assets URLs on the mirror and its EA host only", () => {
     expect(isMirrorProxyImage(P1)).toBe(true);
     expect(isMirrorProxyImage("https://ea.greaterwrong.com/proxy-assets/ABC")).toBe(true);
+    expect(isMirrorProxyImage("https://af.greaterwrong.com/proxy-assets/ABC")).toBe(true);
     expect(isMirrorProxyImage("https://www.greaterwrong.com/posts/x")).toBe(false);
     expect(isMirrorProxyImage(C1)).toBe(false);
   });
@@ -52,6 +53,13 @@ describe("GreaterWrong proxy images", () => {
     expect(replaceMirrorProxyImages(body, [C1])).toBe(body);
   });
 
+  // Prevents: a dead image replaced by a broken one (a space in the source
+  // ends the Markdown image).
+  it("keeps the proxy link where the API source cannot be a Markdown image", () => {
+    const body = `![](${P1})\n\n![](${P2})`;
+    expect(replaceMirrorProxyImages(body, ["https://example.com/my figure.png", C2])).toBe(`![](${P1})\n\n![](${C2})`);
+  });
+
   it("resolves through the forum API of the canonical post", async () => {
     const fetchApi = vi.fn(async () => apiAnswer(`<img src="${C1}"><img src="${C2}">`));
     const out = await resolveMirrorProxyImages(`![](${P1})\n\n![](${P2})`, LW_POST, fetchApi);
@@ -74,6 +82,6 @@ describe("GreaterWrong proxy images", () => {
 
   it("asks the review to flag images it could not fix", () => {
     expect(deadMirrorImagesLead([])).toBe("");
-    expect(deadMirrorImagesLead([P1, P2])).toMatch(/^LEAD from the importer: 2 image\(s\).*discussion note/s);
+    expect(deadMirrorImagesLead([P1, P2])).toMatch(/^LEAD from the importer: .*\n- https:\/\/www\.greaterwrong\.com\/proxy-assets\/3NQ.*\n- .*1854.*discussion note/s);
   });
 });
