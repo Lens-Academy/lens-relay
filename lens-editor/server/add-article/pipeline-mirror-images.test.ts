@@ -138,6 +138,7 @@ describe("processArticle GreaterWrong proxy images", () => {
     fetchMocks.fetchRawBytes.mockRejectedValue(new Error("timed out"));
     await processArticle(job());
     expect(article()).toContain(PROXY);
-    expect(lead()).toContain("1 image(s) in this draft are GreaterWrong /proxy-assets/ links");
+    expect(lead()).toContain(`GreaterWrong /proxy-assets/ image links`);
+    expect(lead()).toContain(`- ${PROXY}`);
   });
 });

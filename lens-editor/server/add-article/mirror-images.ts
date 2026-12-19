@@ -7,15 +7,20 @@
  * the Alignment Forum and the EA Forum) therefore carries image links that
  * can be neither rehosted nor shown. Before images are hosted,
  * `resolveMirrorProxyImages` swaps them for the post's real image URLs from
- * the forum API; whatever is left is reported (`mirrorProxyImageUrls`,
- * `deadMirrorImagesLead`) instead of passing as an ordinary rehost failure.
+ * the forum API (LessWrong and the Alignment Forum; the EA Forum has none
+ * here, so its proxy images can only be flagged); whatever is left is
+ * reported (`mirrorProxyImageUrls`, `deadMirrorImagesLead`) instead of
+ * passing as an ordinary rehost failure.
  */
 
 import { JSDOM } from "jsdom";
 import { forumApiAnswerToHtml, forumGraphqlUrl } from "./adapters/forum-magnum";
 import { IMG_MD_RE } from "./image-hosting";
 
-const MIRROR_PROXY_RE = /^https?:\/\/(?:www\.|ea\.)?greaterwrong\.com\/proxy-assets\//i;
+// Any mirror host: www (LessWrong), ea, af, arbital.
+const MIRROR_PROXY_RE = /^https?:\/\/(?:[\w-]+\.)*greaterwrong\.com\/proxy-assets\//i;
+// A URL that can stand as a Markdown image destination as IMG_MD_RE reads it.
+const IMAGE_DESTINATION_RE = /^https?:\/\/(?:[^\s()]|\([^\s()]*\))+$/;
 
 /** True for a GreaterWrong `/proxy-assets/` image URL. */
 export function isMirrorProxyImage(url: string): boolean {
@@ -47,7 +52,9 @@ export function replaceMirrorProxyImages(markdown: string, apiImages: string[]):
   let out = "";
   let last = 0;
   matches.forEach((m, i) => {
-    if (!isMirrorProxyImage(m[1])) return;
+    // A source that cannot be a Markdown image destination (a space, an
+    // unbalanced parenthesis) would break the image: keep the proxy link.
+    if (!isMirrorProxyImage(m[1]) || !IMAGE_DESTINATION_RE.test(apiImages[i])) return;
     const urlAt = m.index! + m[0].lastIndexOf(m[1]);
     out += markdown.slice(last, urlAt) + apiImages[i];
     last = urlAt + m[1].length;
@@ -80,5 +87,7 @@ export async function resolveMirrorProxyImages(
 /** Review lead for proxy images still in the draft ("" when there are none). */
 export function deadMirrorImagesLead(urls: string[]): string {
   if (urls.length === 0) return "";
-  return `LEAD from the importer: ${urls.length} image(s) in this draft are GreaterWrong /proxy-assets/ links, which do not load, and the importer could not replace them with the original images. Do not remove them. Say in the discussion note that these images are broken and must be re-hosted by hand from the original post (for example with import_attachment).`;
+  return `LEAD from the importer: these GreaterWrong /proxy-assets/ image links, which do not load, are in at least one Markdown candidate, and the importer could not replace them with the original images:
+${urls.slice(0, 20).map((url) => `- ${url}`).join("\n")}${urls.length > 20 ? `\n- …and ${urls.length - 20} more` : ""}
+Do not remove them. If the article you settle on still has any of them, say in the discussion note that those images are broken and must be re-hosted by hand from the original post.`;
 }
