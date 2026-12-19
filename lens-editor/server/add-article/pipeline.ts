@@ -732,9 +732,9 @@ export async function processArticle(
   const imageBudget = newImageBudget();
   //      GreaterWrong /proxy-assets/ images (a mirror-fetched forum post) never
   //      load: they are first swapped for the post's real images from the
-  //      forum API (read at most once per article), and any left over are
+  //      forum API (read once per post), and any left over are
   //      collected for the report and the review lead.
-  let forumApiAnswer: Promise<string> | undefined;
+  const forumApiAnswers = new Map<string, Promise<string>>();
   const deadMirrorImages = new Set<string>();
   const hostImages = async (markdown: string, slug: string, sourceUrl: string) => {
     let result: HostImagesResult = { hosted: 0, kept: [] };
@@ -754,10 +754,17 @@ export async function processArticle(
     try {
       const before = markdown;
       markdown = await resolveMirrorProxyImages(markdown, sourceUrl, (apiUrl) => {
-        forumApiAnswer ??= fetchRawBytes(apiUrl, ctrl.signal, { accept: "application/json" }).then((r) =>
-          new TextDecoder("utf-8").decode(r.bytes),
-        );
-        return forumApiAnswer;
+        // One read per API URL; a failed read is not kept, so the other
+        // candidate may try again.
+        let answer = forumApiAnswers.get(apiUrl);
+        if (!answer) {
+          answer = fetchRawBytes(apiUrl, ctrl.signal, { accept: "application/json" }).then((r) =>
+            new TextDecoder("utf-8").decode(r.bytes),
+          );
+          answer.catch(() => forumApiAnswers.delete(apiUrl));
+          forumApiAnswers.set(apiUrl, answer);
+        }
+        return answer;
       });
       const resolved = mirrorProxyImageUrls(before).length - mirrorProxyImageUrls(markdown).length;
       const out = await hostRemoteImages(markdown, slug, {
