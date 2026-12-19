@@ -42,13 +42,16 @@ export function forumApiImageUrls(json: string): string[] {
 
 /**
  * Swap each proxy image for the image at the same position in `apiImages`.
- * Only when the body has exactly as many images as the API answer: a
- * different count means the two lists do not line up, and a wrong figure is
- * worse than a missing one.
+ * Only when the two lists line up: the same number of images, and every
+ * image that is not a proxy link the same as the API's at its position. A
+ * wrong figure is worse than a missing one.
  */
 export function replaceMirrorProxyImages(markdown: string, apiImages: string[]): string {
   const matches = Array.from(markdown.matchAll(IMG_MD_RE));
   if (matches.length !== apiImages.length) return markdown;
+  // Every other image must sit where the API has it, or the lists only
+  // happen to have the same length.
+  if (matches.some((m, i) => !isMirrorProxyImage(m[1]) && m[1] !== apiImages[i])) return markdown;
   let out = "";
   let last = 0;
   matches.forEach((m, i) => {
