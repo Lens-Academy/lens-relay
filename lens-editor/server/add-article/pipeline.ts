@@ -7,6 +7,12 @@ import { embedPdfImages } from "./pdf";
 import { dedupUrlVariants } from "./url-normalize";
 import { hostRemoteImages, newImageBudget, type HostImagesResult } from "./image-hosting";
 import {
+  deadMirrorImagesLead,
+  isMirrorProxyImage,
+  mirrorProxyImageUrls,
+  resolveMirrorProxyImages,
+} from "./mirror-images";
+import {
   ArticleReviewRejectedError,
   ArticleReviewUnavailableError,
   MAX_REVIEW_ROUNDS,
@@ -724,7 +730,13 @@ export async function processArticle(
   //      Both review candidates share one cache, so an image is fetched once.
   const hostedImages = new Map<string, string>();
   const imageBudget = newImageBudget();
-  const hostImages = async (markdown: string, slug: string) => {
+  //      GreaterWrong /proxy-assets/ images (a mirror-fetched forum post) never
+  //      load: they are first swapped for the post's real images from the
+  //      forum API (read at most once per article), and any left over are
+  //      collected for the report and the review lead.
+  let forumApiAnswer: Promise<string> | undefined;
+  const deadMirrorImages = new Set<string>();
+  const hostImages = async (markdown: string, slug: string, sourceUrl: string) => {
     let result: HostImagesResult = { hosted: 0, kept: [] };
     // A time limit per call (so at most two per article), so a slow or
     // tarpitting image host can never eat the job deadline and fail the import.
@@ -740,6 +752,22 @@ export async function processArticle(
     if (signal?.aborted) forwardAbort();
     else signal?.addEventListener("abort", forwardAbort, { once: true });
     try {
+      const before = markdown;
+      markdown = await resolveMirrorProxyImages(markdown, sourceUrl, (apiUrl) => {
+        forumApiAnswer ??= fetchRawBytes(apiUrl, ctrl.signal, { accept: "application/json" }).then((r) =>
+          new TextDecoder("utf-8").decode(r.bytes),
+        );
+        return forumApiAnswer;
+      });
+      const resolved = mirrorProxyImageUrls(before).length - mirrorProxyImageUrls(markdown).length;
+      if (resolved > 0) {
+        await reporter.programmatic({
+          code: "programmatic.mirror-proxy-images-resolved",
+          count: resolved,
+          before,
+          after: markdown,
+        });
+      }
       const out = await hostRemoteImages(markdown, slug, {
         fetchImage: async (url, maxBytes, imageAbort) => {
           const r = await fetchRawBytes(url, imageAbort, { accept: "image/*", maxBytes });
@@ -751,6 +779,12 @@ export async function processArticle(
         cache: hostedImages,
         onResult: (r) => { result = r; },
       });
+      for (const url of mirrorProxyImageUrls(out)) deadMirrorImages.add(url);
+      result.kept = result.kept.map((k) =>
+        isMirrorProxyImage(k.url)
+          ? { ...k, reason: `GreaterWrong /proxy-assets/ link, which does not load: re-host by hand (${k.reason})` }
+          : k,
+      );
       return { body: out, result };
     } finally {
       clearTimeout(timer);
@@ -760,7 +794,7 @@ export async function processArticle(
   if (ex.via !== "pdf" && /!\[[^\]]*\]\(https?:/.test(body)) {
     await setStage("uploading-images");
     const beforeImages = body;
-    const hosting = await hostImages(body, filenameBase);
+    const hosting = await hostImages(body, filenameBase, meta.source_url || job.url);
     body = hosting.body;
     if (hosting.result.hosted > 0 || hosting.result.kept.length > 0) {
       await reporter.programmatic({
@@ -872,7 +906,7 @@ export async function processArticle(
       unrenderedMeta.title,
     ) || filenameBase;
     if (unrenderedExtraction.via !== "pdf") {
-      unrenderedBody = (await hostImages(unrenderedBody, unrenderedFilenameBase)).body;
+      unrenderedBody = (await hostImages(unrenderedBody, unrenderedFilenameBase, unrenderedMeta.source_url || job.url)).body;
     }
     const unrenderedNormalized = normalizeArticleBody(
       unrenderedBody,
@@ -942,6 +976,7 @@ export async function processArticle(
           title: meta.title,
         }),
         missingHeadingsLead(missingHeadings),
+        deadMirrorImagesLead([...deadMirrorImages]),
       ]
         .filter(Boolean)
         .join("\n\n"),
