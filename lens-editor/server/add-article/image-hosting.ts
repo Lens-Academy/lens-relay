@@ -21,7 +21,7 @@ import { sniffImage } from "../attachments/image-types";
 // URL may contain one level of balanced parentheses (Wikipedia "File:(x).png",
 // signed CDN URLs) — a bare [^)]+ would truncate at the first ")" and leave a
 // stray paren in the body.
-const IMG_MD_RE = /!\[[^\]]*\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g;
+export const IMG_MD_RE = /!\[[^\]]*\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g;
 
 /** The `![[...]]` embed of an in-folder path, written at `at` in `text`: on a
  *  line with a table bar the alt's bar is escaped, so the cell does not split. */
