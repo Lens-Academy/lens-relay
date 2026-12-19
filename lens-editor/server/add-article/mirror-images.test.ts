@@ -53,6 +53,11 @@ describe("GreaterWrong proxy images", () => {
     expect(replaceMirrorProxyImages(body, [C1])).toBe(body);
   });
 
+  it("leaves the body alone when another image is not where the API has it", () => {
+    const body = `![](${P1})\n\n![](${C1})`;
+    expect(replaceMirrorProxyImages(body, [C1, C2])).toBe(body);
+  });
+
   // Prevents: a dead image replaced by a broken one (a space in the source
   // ends the Markdown image).
   it("keeps the proxy link where the API source cannot be a Markdown image", () => {
