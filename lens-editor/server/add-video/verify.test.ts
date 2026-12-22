@@ -89,7 +89,9 @@ describe("verifyCorrection", () => {
     const original = words(`the the model is is aligned ${padding}`);
     const corrected = words(`The model is aligned. ${padding}`);
 
-    expect(verifyCorrection(original, corrected).stats.droppedNonFiller).toBe(0);
+    expect(verifyCorrection(original, corrected).stats.droppedNonFiller).toBe(
+      0,
+    );
   });
 
   // The allowance is per occurrence, so it must not become a licence to delete
@@ -111,7 +113,7 @@ describe("verifyCorrection", () => {
   // A talk on s-risks says the term dozens of times, and the captions write it
   // as two words every time.
   it("does not count joined words as inserted or dropped", () => {
-    const padding = Array(60).fill("padding").join(" ");
+    const padding = Array(300).fill("padding").join(" ");
     const original = words(
       `reducing s risk and s risks from super intelligent ai in the data set ${padding}`,
     );
@@ -145,5 +147,14 @@ describe("verifyCorrection", () => {
 
     // Split into its halves, the added "s-risks" is two words too many.
     expect(verifyCorrection(original, corrected).stats.inserted).toBe(2);
+  });
+
+  it("still rejects a cleanup that loses its spaces wholesale", () => {
+    const spoken = Array.from({ length: 200 }, (_, i) => `w${i}`);
+    const glued = spoken.flatMap((w, i) => (i % 2 ? [] : [w + spoken[i + 1]]));
+
+    const result = verifyCorrection(spoken, glued);
+    expect(result.ok).toBe(false);
+    expect(result.stats.inserted).toBeGreaterThan(90);
   });
 });

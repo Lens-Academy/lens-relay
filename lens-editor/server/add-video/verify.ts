@@ -49,6 +49,8 @@ const DISCOURSE_PHRASES: string[][] = [
 
 /** A cleanup pass should barely change the word inventory. */
 const MAX_INSERTED_RATIO = 0.03;
+/** The s-risks talk, dense with one two-word term, joins 1.2% of its words. */
+const MAX_JOIN_RATIO = 0.02;
 const MAX_DROPPED_NON_FILLER_RATIO = 0.08;
 const MIN_LENGTH_RATIO = 0.85;
 const MAX_LENGTH_RATIO = 1.15;
@@ -83,7 +85,8 @@ function counts(words: string[]): Map<string, number> {
  * Only copies the original does not hold as one word are split, each against
  * its own adjacent pair in the original. The two halves are then compared like
  * any other words, so a join added on top of the spoken ones still counts as
- * inserted.
+ * inserted. Past MAX_JOIN_RATIO of the words, joins count as inserted again: a
+ * cleanup that loses its spaces wholesale is no cleanup.
  */
 function splitJoins(
   original: string[],
@@ -97,13 +100,15 @@ function splitJoins(
     if (extra > 0) spare.set(word, extra);
   }
 
+  let joinsLeft = Math.floor(norm.length * MAX_JOIN_RATIO);
   const result = new Map(corrCounts);
   const add = (w: string, n: number) => result.set(w, (result.get(w) ?? 0) + n);
-  for (let i = 1; i < norm.length; i++) {
+  for (let i = 1; i < norm.length && joinsLeft > 0; i++) {
     const joined = norm[i - 1] + norm[i];
     const left = spare.get(joined) ?? 0;
     if (!left) continue;
     spare.set(joined, left - 1);
+    joinsLeft--;
     add(joined, -1);
     add(norm[i - 1], 1);
     add(norm[i], 1);
