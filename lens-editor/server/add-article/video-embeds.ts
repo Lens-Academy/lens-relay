@@ -8,6 +8,7 @@ import {
 import { extractVideoInput } from "../add-video/video-url";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
+import { extractWords, flattenToWords } from "../add-video/transcript";
 
 /**
  * Resolve the `__lensvideo:<url>__` markers that extraction emits for video
@@ -17,8 +18,9 @@ import { importVideo } from "../add-video/pipeline";
  *   - a video that already has a transcript document on the relay is linked;
  *   - a YouTube video without one is imported first (transcript document, no
  *     lens) through the add-video pipeline, then linked;
- *   - anything else — a non-YouTube host, an unparseable URL, or a failed
- *     video import — degrades to a plain autolink so the article import is
+ *   - anything else — a non-YouTube host, an unparseable URL, a YouTube video
+ *     without captions (its transcript would be empty, which the content
+ *     validator rejects), or a failed video import — degrades to a plain autolink so the article import is
  *     never held hostage by an auxiliary video, with the outcome recorded for
  *     the report and visible to the LLM reviewer.
  *
@@ -36,7 +38,13 @@ export const VIDEO_MARKER_RE = /__lensvideo:(\S+)__(?!\S)/g;
 
 export interface VideoEmbedResolution {
   url: string;
-  outcome: "linked-existing" | "imported" | "external-link" | "inline-link" | "import-failed";
+  outcome:
+    | "linked-existing"
+    | "imported"
+    | "external-link"
+    | "inline-link"
+    | "no-captions"
+    | "import-failed";
   /** Full relay transcript path (e.g. "Lens Edu/video_transcripts/x.md") for
    *  linked-existing/imported outcomes. */
   transcriptPath?: string;
@@ -188,7 +196,7 @@ export async function resolveVideoEmbeds(
   const topFolder = relayTranscriptFolder().split("/")[0];
   const resolutions: VideoEmbedResolution[] = [];
   const replacementByUrl = new Map<string, string>();
-  const importedById = new Map<string, Promise<string>>();
+  const importedById = new Map<string, Promise<string | null>>();
 
   await Promise.all(
     urls.map(async (url) => {
@@ -227,6 +235,8 @@ export async function resolveVideoEmbeds(
         if (!pending) {
           pending = (async () => {
             const payload = await fetchYouTubeTranscript(video, signal);
+            // No captions: no transcript document (it would be empty), a link instead.
+            if (flattenToWords(extractWords(payload.transcript_raw)).length === 0) return null;
             const { mdPath } = await importVideo(
               `${jobId}-video-${video.video_id}`,
               payload,
@@ -238,6 +248,11 @@ export async function resolveVideoEmbeds(
           importedById.set(video.video_id, pending);
         }
         const transcriptPath = await pending;
+        if (transcriptPath === null) {
+          resolutions.push({ url, outcome: "no-captions" });
+          replacementByUrl.set(url, `<${displayUrl(url)}>`);
+          return;
+        }
         resolutions.push({ url, outcome: "imported", transcriptPath });
         replacementByUrl.set(
           url,

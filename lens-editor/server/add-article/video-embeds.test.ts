@@ -27,6 +27,7 @@ const mockFetch = vi.mocked(fetchYouTubeTranscript);
 const mockImport = vi.mocked(importVideo);
 
 const OPTS = { jobId: "job1", createdAt: "2026-08-30T00:00:00Z" };
+const CAPTIONS = { events: [{ tStartMs: 0, segs: [{ utf8: "Hello" }] }] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -112,7 +113,7 @@ describe("resolveVideoEmbeds", () => {
   });
 
   it("imports a missing YouTube video, then links it", async () => {
-    const payload = { video_id: "abc123XYZ_1" };
+    const payload = { video_id: "abc123XYZ_1", transcript_raw: CAPTIONS };
     mockFetch.mockResolvedValue(payload as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/fresh-video.md" });
     const result = await resolveVideoEmbeds(
@@ -130,7 +131,7 @@ describe("resolveVideoEmbeds", () => {
   });
 
   it("imports a video shared by both candidates exactly once", async () => {
-    mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
+    mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1", transcript_raw: CAPTIONS } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/shared.md" });
     const marker = "__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__";
     // Same video, different URL shapes across candidates.
@@ -170,7 +171,7 @@ describe("resolveVideoEmbeds", () => {
   // copy of a private video.
   it("links the video instead of importing it when the library cannot be checked", async () => {
     mockCheck.mockRejectedValue(new Error("relay down"));
-    mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
+    mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1", transcript_raw: CAPTIONS } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/v.md" });
     const result = await resolveVideoEmbeds(
       ["__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__"],
@@ -184,8 +185,26 @@ describe("resolveVideoEmbeds", () => {
     expect(mockImport).not.toHaveBeenCalled();
   });
 
+  // Prevents: an empty transcript (which the content validator rejects)
+  // failing the whole article import.
+  it("links a YouTube video without captions instead of importing it", async () => {
+    mockFetch.mockResolvedValue({
+      video_id: "abc123XYZ_1",
+      transcript_raw: { events: [] },
+    } as never);
+    const result = await resolveVideoEmbeds(
+      ["__lensvideo:https://www.youtube.com/embed/abc123XYZ_1__"],
+      OPTS,
+    );
+    expect(result.bodies[0]).toBe("<https://www.youtube.com/watch?v=abc123XYZ_1>");
+    expect(result.resolutions).toEqual([
+      { url: "https://www.youtube.com/embed/abc123XYZ_1", outcome: "no-captions" },
+    ]);
+    expect(mockImport).not.toHaveBeenCalled();
+  });
+
   it("keeps a video id containing double underscores intact", async () => {
-    mockFetch.mockResolvedValue({ video_id: "ab__c123XYZ" } as never);
+    mockFetch.mockResolvedValue({ video_id: "ab__c123XYZ", transcript_raw: CAPTIONS } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/u.md" });
     const result = await resolveVideoEmbeds(
       ["__lensvideo:https://www.youtube.com/watch?v=ab__c123XYZ__"],
@@ -234,7 +253,7 @@ describe("resolveVideoEmbeds — inline/footnote contexts", () => {
   });
 
   it("keeps the clip for a top-level occurrence while linking an indented one", async () => {
-    mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
+    mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1", transcript_raw: CAPTIONS } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/v.md" });
     const result = await resolveVideoEmbeds(
       [

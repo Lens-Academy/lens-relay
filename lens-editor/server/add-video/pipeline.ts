@@ -199,10 +199,10 @@ export async function importVideo(
       // are both known, so a failed or rejected cleanup leaves the existing
       // transcript exactly as it was.
       // No captions (removed by the uploader, or a degraded player response)
-      // would replace a good transcript with the placeholder: refuse instead.
+      // would replace a good transcript with an empty one: refuse instead.
       if (!hasTranscript) {
         throw new Error(
-          `YouTube returned no captions for this video, so nothing was changed: ${mdPath} still holds the previous transcript.`,
+          `YouTube returned no captions for this video, so nothing was changed in ${mdPath}.`,
         );
       }
       let final = { text: plainText.trim(), words: originalWords };

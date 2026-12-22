@@ -835,6 +835,10 @@ export async function processArticle(
       log: (message) => console.warn(`[add-article] ${message}`),
     });
     body = videoResult.bodies[0];
+    const noCaptions = videoResult.resolutions.filter((r) => r.outcome === "no-captions");
+    if (noCaptions.length > 0) {
+      job.warning = `YouTube has no captions for ${noCaptions.map((r) => r.url).join(", ")}, so the article links to it instead of embedding it. To embed it, import the video, paste its transcript in, and replace the link with the embed.`;
+    }
     if (unrenderedBodyResolved !== undefined) unrenderedBodyResolved = videoResult.bodies[1];
     transcriptFiles = await readTranscriptFiles(videoResult.resolutions, signal, (message) =>
       console.warn(`[add-article] ${message}`),
