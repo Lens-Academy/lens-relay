@@ -73,6 +73,8 @@ import { DuplicateDocumentError } from "./duplicate";
 import { frontmatterText, parseFrontmatter } from "../yaml";
 
 const WORK_BASE = "/tmp/articles";
+export const NO_CAPTIONS_WARNING =
+  'YouTube has no captions for this video, so its transcript is empty. Paste the transcript in, or add "noSpeech: true" to its frontmatter if the video has no speech. Until then the content validator reports it as an error wherever it is used.';
 const EVIDENCE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 let lastEvidencePrune = 0;
 
@@ -295,7 +297,7 @@ async function processYouTubeVideo(
   job.title = payload.title;
   job.updated_at = new Date().toISOString();
 
-  const { mdPath } = await importVideo(job.id, payload, job.created_at, {
+  const { mdPath, hasTranscript } = await importVideo(job.id, payload, job.created_at, {
     createLens: behavior.createLens,
     replaceExisting,
     stubPath,
@@ -310,6 +312,7 @@ async function processYouTubeVideo(
     },
   });
   job.relay_path = mdPath;
+  if (!hasTranscript) job.warning = NO_CAPTIONS_WARNING;
   console.log(
     `[add-article] Imported video transcript for ${job.url} ("${payload.title}")`,
   );
@@ -832,6 +835,10 @@ export async function processArticle(
       log: (message) => console.warn(`[add-article] ${message}`),
     });
     body = videoResult.bodies[0];
+    const noCaptions = videoResult.resolutions.filter((r) => r.outcome === "no-captions");
+    if (noCaptions.length > 0) {
+      job.warning = `YouTube has no captions for ${noCaptions.map((r) => r.url).join(", ")}, so the article links to it instead of embedding it. To embed it, import the video, paste its transcript in, and replace the link with the embed.`;
+    }
     if (unrenderedBodyResolved !== undefined) unrenderedBodyResolved = videoResult.bodies[1];
     transcriptFiles = await readTranscriptFiles(videoResult.resolutions, signal, (message) =>
       console.warn(`[add-article] ${message}`),

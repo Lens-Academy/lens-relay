@@ -72,7 +72,7 @@ export async function importVideo(
   payload: VideoPayload,
   createdAt: string,
   opts: VideoImportOptions = {},
-): Promise<{ mdPath: string }> {
+): Promise<{ mdPath: string; hasTranscript: boolean }> {
   const { createLens = true, signal, onStage, onRelayUrl, replaceExisting, stubPath } = opts;
   // Becomes true too when the stub or the transcript being replaced is private.
   let isPrivate = opts.private === true;
@@ -120,9 +120,7 @@ export async function importVideo(
         url: payload.url,
         ...discussion,
         private: isPrivate,
-        body: hasTranscript
-          ? body
-          : "*This video has no captions on YouTube, so no transcript could be imported.*",
+        body,
       });
     // A file people may have edited since the importer wrote it, with its body
     // (the transcript) replaced: their frontmatter and %% notes stay.
@@ -201,10 +199,10 @@ export async function importVideo(
       // are both known, so a failed or rejected cleanup leaves the existing
       // transcript exactly as it was.
       // No captions (removed by the uploader, or a degraded player response)
-      // would replace a good transcript with the placeholder: refuse instead.
+      // would replace a good transcript with an empty one: refuse instead.
       if (!hasTranscript) {
         throw new Error(
-          `YouTube returned no captions for this video, so nothing was changed: ${mdPath} still holds the previous transcript.`,
+          `YouTube returned no captions for this video, so nothing was changed in ${mdPath}.`,
         );
       }
       let final = { text: plainText.trim(), words: originalWords };
@@ -245,7 +243,7 @@ export async function importVideo(
       }
       if (createLens) await createLensOnce();
       console.log(`[add-video] Re-imported "${payload.title}" over ${mdPath}`);
-      return { mdPath };
+      return { mdPath, hasTranscript };
     }
 
     // 2. PHASE 1 -- publish the transcript immediately.
@@ -433,7 +431,7 @@ export async function importVideo(
     // No catch: either the transcript was published (and must be left intact)
     // or no doc was ever written, in which case the old "processing failed"
     // placeholder would only be junk blocking a clean resubmit.
-    return { mdPath };
+    return { mdPath, hasTranscript };
   } finally {
     // Clean up work directory
     await fs.rm(workDir, { recursive: true }).catch(() => {});
