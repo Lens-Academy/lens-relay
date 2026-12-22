@@ -5,8 +5,9 @@ import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown';
 import { cursorLineUp } from '@codemirror/commands';
 import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { livePreview, toggleSourceMode, wikilinkMetadataChanged } from './livePreview';
-import { markdownTableCompartment, markdownTableExtension, tableEscapeKeymap } from './markdownTable';
+import { markdownTableCompartment, markdownTableExtension, tableCommentRange, tableEscapeKeymap } from './markdownTable';
 import { lensMarkdownExtensions } from './wikilinkTable';
+import { suggestionModeField, toggleSuggestionMode } from './suggestionMode';
 
 // The Markdown language as Editor.tsx configures it
 const tableMarkdown = () => markdown({ base: commonmarkLanguage, extensions: lensMarkdownExtensions });
@@ -48,6 +49,52 @@ afterEach(() => {
 });
 
 describe('markdownTable - rendering', () => {
+  // Prevents: a pending change spanning cells (8 Dec, a new cell) cut in
+  // two by typing in one cell, leaving a stray `++}` (9 Dec).
+  it('shows a table with a pending change as Markdown, and others as tables', () => {
+    const meta = '{"author":"AI","timestamp":1}@@';
+    const pending = [
+      `| A | B |\n| - | - |\n| 1 | 2 |{++${meta} 3 |++}\n\nAfter`,
+      `| A | B |\n| - | - |\n| 1 | 2 |\n{++${meta}| 3 | 4 |\n++}\nAfter`,
+      `| A | B |\n| - | - |\n{--${meta}| 1 | 2 |\n--}| 3 | 4 |\n\nAfter`,
+      `| A | B |\n| - | - |\n| {--${meta}1--}{++${meta}one++} | 2 |\n\nAfter`,
+    ];
+    for (const content of pending) {
+      view = createEditor(content, content.indexOf('After'));
+      expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
+      view.destroy();
+    }
+    // A highlight across cells, and a comment outside a cell, too
+    for (const content of [
+      `| A | B |\n| - | - |\n| {==1 | 2==} |\n\nAfter`,
+      `| A | B |\n| - | - |\n{>>${meta}note<<}| 1 | 2 |\n\nAfter`,
+    ]) {
+      view = createEditor(content, content.indexOf('After'));
+      expect(view.contentDOM.querySelectorAll('.cm-md-table').length, content).toBe(0);
+      view.destroy();
+    }
+    // A table without markup in the same doc is still drawn as a table
+    const mixed = `| A |\n| - |\n| {++${meta}1++} |\n\nText\n\n| C |\n| - |\n| 2 |\n\nAfter`;
+    view = createEditor(mixed, mixed.indexOf('After'));
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
+  });
+
+  // Cell typing writes straight into the doc, so it would skip suggestion mode.
+  it('shows tables as Markdown while suggestion mode is on', () => {
+    const content = '| A | B |\n| - | - |\n| 1 | 2 |\n\nAfter';
+    const state = EditorState.create({
+      doc: content,
+      selection: { anchor: content.indexOf('After') },
+      extensions: [tableMarkdown(), suggestionModeField, markdownTableExtension()],
+    });
+    view = new EditorView({ state, parent: document.body });
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
+    view.dispatch({ effects: toggleSuggestionMode.of(true) });
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(0);
+    view.dispatch({ effects: toggleSuggestionMode.of(false) });
+    expect(view.contentDOM.querySelectorAll('.cm-md-table').length).toBe(1);
+  });
+
   it('renders an HTML table widget when cursor is outside the table', () => {
     const content = '| A | B |\n| - | - |\n| 1 | 2 |\n\nAfter';
     view = createEditor(content, content.indexOf('After'));
@@ -430,17 +477,32 @@ describe('markdownTable - cell editing', () => {
     expect(tds.length).toBe(2);
   });
 
-  it('typing \\ in a cell escapes it as \\\\ in the doc (round-trip preserves backslashes)', () => {
+  it('a cell is written back as its Markdown: a typed \\ stays as typed, a trailing one is doubled', () => {
     const content = '| A |\n| - |\n| x |\n\nend';
     view = createEditor(content, content.indexOf('end'));
 
     const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
-    td.textContent = 'a\\b';
+    td.textContent = 'a\\*b\\';
     td.dispatchEvent(new Event('input', { bubbles: true }));
 
-    // The single \ should be doubled in the markdown source so it doesn't
-    // get interpreted as an escape-character on the next reparse.
-    expect(view.state.doc.toString()).toBe('| A |\n| - |\n| a\\\\b |\n\nend');
+    // \* stays an escape; the last \ is doubled so it cannot escape the closing |
+    expect(view.state.doc.toString()).toBe('| A |\n| - |\n| a\\*b\\\\ |\n\nend');
+  });
+
+  it('editing a cell that holds \\| and \\\\ adds no backslashes', () => {
+    const content = '| A |\n| - |\n| a \\| b \\\\ c |\n\nend';
+    view = createEditor(content, content.indexOf('end'));
+
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    // The cell shows its Markdown while edited
+    expect(td.textContent).toBe('a \\| b \\\\ c');
+    td.textContent = 'a \\| b \\\\ cx';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    td.textContent = 'a \\| b \\\\ cxy';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(view.state.doc.toString()).toBe('| A |\n| - |\n| a \\| b \\\\ cxy |\n\nend');
   });
 
   it('escaped pipes in source are displayed as plain | in the cell', () => {
@@ -785,3 +847,107 @@ function createEditorWithLinks(
   });
   return new EditorView({ state, parent: document.body });
 }
+
+describe('markdownTable - comments in cells', () => {
+  const meta = '{"author":"Luc","timestamp":1}@@';
+  const commented = `| A | B |\n| - | - |\n| one {==beta==}{>>${meta}which?<<} two | 2{>>${meta}pin<<} |\n\nAfter`;
+
+  it('draws a table whose cells hold comments, with the highlight and each comment\'s number', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const tds = view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-table td');
+    expect(tds).toHaveLength(2);
+    expect(tds[0].querySelector('.cm-highlight.cm-comment-target')?.textContent).toBe('beta');
+    expect(tds[0].textContent).toBe('one beta1 two');
+    expect(tds[0].querySelector('.cm-comment-badge')?.dataset.commentFrom).toBe(String(commented.indexOf('{>>')));
+    expect(tds[1].textContent).toBe('22');
+    expect(tds[1].querySelector('.cm-comment-badges:not(.is-on-highlight) .cm-comment-badge')?.textContent).toBe('2');
+  });
+
+  it('edits a commented cell around its markup: the comments stay', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    // Its text, piece by piece, and the comment's number, not editable
+    const pieces = td.querySelectorAll<HTMLElement>('[data-seg]');
+    expect([...pieces].map((p) => p.textContent)).toEqual(['one ', 'beta', '', '1', ' two']);
+    // Type at the end and in the highlight, as the browser would
+    pieces[4].textContent = ' two three';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    pieces[1].textContent = 'betas';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toBe(
+      `| A | B |\n| - | - |\n| one {==betas==}{>>${meta}which?<<} two three | 2{>>${meta}pin<<} |\n\nAfter`,
+    );
+    // Deleting the comment's number in the cell does not delete the comment
+    td.querySelector('.cm-comment-badges')!.remove();
+    pieces[0].textContent = 'One ';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| One {==betas==}{>>${meta}which?<<} two three |`);
+  });
+
+  it('escapes | typed in a commented cell, as in any cell', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-table td')[1];
+    td.focus();
+    td.querySelector<HTMLElement>('[data-seg="0"]')!.textContent = '2|3';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| 2\\|3{>>${meta}pin<<} |`);
+    expect(view.contentDOM.querySelectorAll('.cm-md-table tbody td')).toHaveLength(2);
+  });
+
+  it('deleting all of a highlight\'s text drops its delimiters and keeps its comment as a point', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    td.querySelector<HTMLElement>('[data-seg="2"]')!.textContent = '';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| one {>>${meta}which?<<} two |`);
+    // The cell is drawn again for its new pieces, and typing goes on
+    const pieces = td.querySelectorAll<HTMLElement>('[data-seg]');
+    expect([...pieces].map((p) => p.textContent)).toEqual(['one ', '1', ' two']);
+    pieces[2].textContent = ' two!';
+    td.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(view.state.doc.toString()).toContain(`| one {>>${meta}which?<<} two! |`);
+  });
+
+  it('a range comment from a commented cell goes on the text selected there, even after the cell lost focus', () => {
+    view = createEditor(commented, commented.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    // Select "eta" in the highlight, as the browser would
+    const text = td.querySelector<HTMLElement>('[data-seg="2"]')!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 1);
+    range.setEnd(text, 4);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    td.dispatchEvent(new Event('mouseup', { bubbles: true }));
+    const from = commented.indexOf('beta') + 1;
+    expect(tableCommentRange(view)).toMatchObject({ from, to: from + 3 });
+    // The add-comment button takes the focus: the selection is remembered
+    td.blur();
+    expect(tableCommentRange(view)).toMatchObject({ from, to: from + 3 });
+  });
+
+  it('places a selection in a plain cell holding \\| at the right place in the doc', () => {
+    const content = '| A |\n| - |\n| a \\| bc |\n\nAfter';
+    view = createEditor(content, content.indexOf('After'));
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    const text = td.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 5);
+    range.setEnd(text, 7);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    td.dispatchEvent(new Event('mouseup', { bubbles: true }));
+    const from = content.indexOf('bc');
+    expect(tableCommentRange(view)).toMatchObject({ from, to: from + 2 });
+  });
+
+  it('shows a table with a suggestion in a cell as Markdown, even beside comments', () => {
+    const content = `| A |\n| - |\n| {++${meta}x++} 1{>>${meta}c<<} |\n\nAfter`;
+    view = createEditor(content, content.indexOf('After'));
+    expect(view.contentDOM.querySelectorAll('.cm-md-table')).toHaveLength(0);
+  });
+});

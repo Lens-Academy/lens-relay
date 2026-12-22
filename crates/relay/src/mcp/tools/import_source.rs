@@ -102,6 +102,13 @@ async fn link_back(
         Some(Value::String(path)) => path,
         Some(_) => return Err("link_from must be a string".to_string()),
     };
+    // Checked before the page is read: the editor refuses the pair anyway.
+    if arguments.get("private") == Some(&Value::Bool(true)) {
+        return Err(
+            "Error: private can't be combined with link_from: import the video on its own"
+                .to_string(),
+        );
+    }
     let doc_info = server
         .doc_resolver()
         .resolve_path(path)
@@ -185,12 +192,20 @@ async fn import(
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err("replace_existing must be a boolean".to_string()),
     };
+    let private = match arguments.get("private") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("private must be a boolean".to_string()),
+    };
 
     let token = request_token(access)?;
     let mut body = json!({ "urls": urls, "importMode": import_mode });
     // Only sent when asked for, so a plain import's payload stays unchanged.
     if replace_existing {
         body["replaceExisting"] = json!(true);
+    }
+    if private {
+        body["private"] = json!(true);
     }
     if let Some(link_back) = link_back {
         body["linkBack"] = link_back;
@@ -527,6 +542,37 @@ mod tests {
         assert!(err.contains("replace_existing"), "got: {err}");
     }
 
+    // Prevents: a video licensed to course participants only being imported
+    // public because `private` was dropped on the way to the editor
+    #[tokio::test]
+    async fn forwards_private_only_when_set() {
+        for (flag, expected) in [(Some(true), Some(true)), (Some(false), None), (None, None)] {
+            let (editor_url, mut rx) = mock_editor().await;
+            let mut arguments = json!({
+                "urls": ["https://www.youtube.com/watch?v=abc123def45"],
+                "import_mode": "article-and-lens"
+            });
+            if let Some(flag) = flag {
+                arguments["private"] = json!(flag);
+            }
+            execute_with_editor_url(&access_with_token("tok"), &arguments, &editor_url)
+                .await
+                .expect("import should succeed");
+            let (_, body) = rx.recv().await.unwrap();
+            let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body.get("private").and_then(|v| v.as_bool()), expected);
+        }
+
+        let err = execute_with_editor_url(
+            &access_with_token("tok"),
+            &json!({"urls": ["https://www.youtube.com/watch?v=abc123def45"], "import_mode": "article", "private": "yes"}),
+            "http://127.0.0.1:1",
+        )
+        .await
+        .expect_err("a non-boolean flag must be rejected");
+        assert!(err.contains("private"), "got: {err}");
+    }
+
     #[tokio::test]
     async fn rejects_missing_or_invalid_import_mode() {
         for arguments in [
@@ -726,6 +772,30 @@ mod tests {
         )
         .await
         .expect_err("link_from must be refused before contacting the editor")
+    }
+
+    // Prevents: a private import queued with a link-back the editor refuses,
+    // after the page was read for nothing
+    #[tokio::test]
+    async fn private_refuses_link_from_before_reading_the_page() {
+        let server = build_test_server(&[]).await;
+        let sid = lens_session(&server);
+        let arguments = json!({
+            "urls": ["https://www.youtube.com/watch?v=abc123def45"],
+            "import_mode": "article",
+            "private": true,
+            "link_from": "Lens/Nothing.md"
+        });
+        let err = execute_for_session(
+            &server,
+            &sid,
+            &access_with_token("tok"),
+            &arguments,
+            "http://127.0.0.1:1",
+        )
+        .await
+        .expect_err("private with link_from must be refused");
+        assert!(err.contains("private can't be combined with link_from"), "{err}");
     }
 
     // Prevents: a swap in a lens, which breaks a working link for learners

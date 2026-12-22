@@ -6,7 +6,12 @@ import { formEmbedFromUrl, formEmbedMeta, formTitleFromHtml, type FormEmbed } fr
 import { embedPdfImages } from "./pdf";
 import { dedupUrlVariants } from "./url-normalize";
 import { hostRemoteImages, newImageBudget, type HostImagesResult } from "./image-hosting";
-import { attachmentPublicUrl } from "../attachments/public-url";
+import {
+  deadMirrorImagesLead,
+  isMirrorProxyImage,
+  mirrorProxyImageUrls,
+  resolveMirrorProxyImages,
+} from "./mirror-images";
 import {
   ArticleReviewRejectedError,
   ArticleReviewUnavailableError,
@@ -22,6 +27,7 @@ import {
   type ReviewOutcome,
 } from "./claude";
 import { buildSourceEvidence, writeSourceEvidence } from "./source-evidence";
+import { missingHeadingsLead } from "./confidence";
 import {
   normalizeArticleBody,
   type NormalizationChange,
@@ -44,10 +50,11 @@ import {
   checkRelayDocsExist,
   checkRelayArticleUrls,
   createRelayAttachment,
-  checkRelayVideoIds,
+  checkRelayVideoFiles,
   readRelayDocAtPath,
   relayTranscriptFolder,
   editorOpenUrl,
+  editRelayDocText,
 } from "../add-video/relay-docs";
 import type { VideoInput } from "../add-video/video-url";
 import {
@@ -57,9 +64,10 @@ import {
 import {
   generateFilenameBase as generateVideoFilenameBase,
   generateVideoStubMarkdown,
+  withPrivateFlag,
 } from "../add-video/export";
 import { importVideo } from "../add-video/pipeline";
-import { resolveVideoEmbeds } from "./video-embeds";
+import { readTranscriptFiles, resolveVideoEmbeds } from "./video-embeds";
 import { maybeCreateLens } from "../lens-doc";
 import { DuplicateDocumentError } from "./duplicate";
 import { frontmatterText, parseFrontmatter } from "../yaml";
@@ -193,24 +201,39 @@ async function processYouTubeVideo(
   signal?: AbortSignal,
 ): Promise<void> {
   // Duplicate check by video id -- the same relay check the bookmarklet
-  // endpoint uses. Degrades gracefully: a failed check must not block import.
+  // endpoint uses -- for every file that holds the video (a library can hold
+  // two). A failed check stops the import: without it a re-import could not
+  // find its document, a private import could not mark it, and any import
+  // could write a public second copy of a private video.
   setStage("checking-duplicates");
-  let existingPath: string | null | undefined;
-  let lookupFailed = false;
+  let existingPaths: string[];
   try {
-    existingPath = (await checkRelayVideoIds([video.video_id], signal))[
-      video.video_id
-    ];
+    existingPaths = (await checkRelayVideoFiles([video.video_id], signal))[video.video_id] ?? [];
   } catch (err) {
     signal?.throwIfAborted();
-    lookupFailed = true;
-    console.warn(`[add-article] video dedup check failed, proceeding: ${err}`);
+    throw new Error(
+      `Could not look up whether this video is already in the library, so nothing was ${job.replaceExisting ? "re-imported" : "imported"}. Try again. (${err instanceof Error ? err.message : err})`,
+    );
   }
+  const existingPath = existingPaths[0];
   const topFolder = relayTranscriptFolder().split("/")[0];
   // A video stub is not a duplicate for a full import: the transcript is
   // filled in under its notes.
   let stubPath: string | undefined;
+  // Said when a duplicate is skipped: the import still marked it private.
+  let marked = "";
   if (existingPath) {
+    // A private import marks the files before anything else, so one that is
+    // skipped, or fails later, still leaves the video private.
+    if (job.private) {
+      let changed = false;
+      for (const path of existingPaths) changed = (await markVideoPrivate(topFolder + path, signal)) || changed;
+      if (changed) {
+        marked = existingPaths.length > 1
+          ? `. It is now marked private, in all ${existingPaths.length} files that hold it: ${existingPaths.map((path) => topFolder + path).join(", ")}.`
+          : ". It is now marked private.";
+      }
+    }
     let content: string | null = null;
     try {
       content = await readRelayDocAtPath(topFolder + existingPath, signal);
@@ -223,7 +246,7 @@ async function processYouTubeVideo(
       job.relay_url = editorOpenUrl(topFolder + existingPath);
       if (behavior.stubOnly) {
         throw new DuplicateDocumentError(
-          `A video stub already exists for this video: ${topFolder}${existingPath}`,
+          `A video stub already exists for this video: ${topFolder}${existingPath}${marked}`,
           topFolder + existingPath,
         );
       }
@@ -233,15 +256,8 @@ async function processYouTubeVideo(
   if (existingPath && !stubPath && !job.replaceExisting) {
     job.relay_url = editorOpenUrl(topFolder + existingPath);
     throw new DuplicateDocumentError(
-      `This video was already imported: ${topFolder}${existingPath}`,
+      `This video was already imported: ${topFolder}${existingPath}${marked}`,
       topFolder + existingPath,
-    );
-  }
-  // A re-import must know which document it replaces: guessing the path from
-  // the title could write a second transcript for the same video.
-  if (job.replaceExisting && lookupFailed) {
-    throw new Error(
-      "Could not look up the existing transcript for this video, so nothing was re-imported. Try again.",
     );
   }
   const replaceExisting = job.replaceExisting && existingPath && !stubPath
@@ -261,7 +277,12 @@ async function processYouTubeVideo(
     signal?.throwIfAborted();
     await createRelayDoc(
       mdPath,
-      generateVideoStubMarkdown({ title: meta.title, channel: meta.channel, url: video.url }),
+      generateVideoStubMarkdown({
+        title: meta.title,
+        channel: meta.channel,
+        url: video.url,
+        private: job.private,
+      }),
       signal,
     );
     job.relay_url = editorOpenUrl(mdPath);
@@ -280,6 +301,7 @@ async function processYouTubeVideo(
     createLens: behavior.createLens,
     replaceExisting,
     stubPath,
+    private: job.private,
     signal,
     onStage: setStage,
     // Surface the link as soon as the path is known -- the placeholder doc
@@ -294,6 +316,25 @@ async function processYouTubeVideo(
   console.log(
     `[add-article] Imported video transcript for ${job.url} ("${payload.title}")`,
   );
+}
+
+/**
+ * Mark a video's file private where it stands: only its frontmatter changes
+ * (editRelayDocText), so its notes keep their authors. Returns whether the
+ * file changed. Throws when it cannot be marked, so a private import never
+ * goes on with the video public.
+ */
+async function markVideoPrivate(path: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const changed = await editRelayDocText(path, withPrivateFlag, signal);
+    if (changed) console.log(`[add-article] Marked ${path} private`);
+    return changed;
+  } catch (err) {
+    signal?.throwIfAborted();
+    throw new Error(
+      `${path} is already in the library but could not be marked private, so nothing was imported. Add "private: true" to its frontmatter, or try again. (${err instanceof Error ? err.message : err})`,
+    );
+  }
 }
 
 function documentTitle(markdown: string): string | undefined {
@@ -534,10 +575,16 @@ export async function processArticle(
       detail: evidence.manifest.linked_tables,
     });
   }
+  // Headings one extractor kept that a candidate lacks: possibly a section the
+  // other dropped whole (confidence.ts). The reviewer gets them as a lead.
+  const missingHeadings = [
+    ...new Set(availableExtractions.flatMap((candidate) => candidate.assessment?.signals?.missingHeadings ?? [])),
+  ];
   await reporter.extraction({
     via: ex.via,
     linked_out: ex.linkedOut,
     assessment_flags: ex.assessment.flags,
+    missing_headings: missingHeadings,
     source_kind: evidence.manifest.source_kind,
     media_type: evidence.manifest.media_type,
     fetched_url: evidence.manifest.fetched_url,
@@ -654,19 +701,22 @@ export async function processArticle(
     console.log(`[add-article] Wrote stub ${stubPath}; importing the full text into it`);
   }
 
+  // The images this job put in the relay: every validation is told they
+  // exist, so their ![[attachments/...]] embeds resolve.
+  const attachments = new Set<string>();
+  const uploadAttachment = async (p: string, data: Uint8Array, mime: string) => {
+    const result = await createRelayAttachment(topFolder, p, data, mime, signal);
+    attachments.add(p.replace(/^\//, ""));
+    return result;
+  };
+
   // 4.5. Host + embed any PDF figure images: upload each to the folder's
   //      /attachments/ and replace its placeholder with the embed. Images that
   //      fail to upload are dropped (the text stays); never fails the import.
   if (ex.images?.length) {
     await setStage("uploading-images");
     const beforeImages = body;
-    body = await embedPdfImages(
-      body,
-      ex.images,
-      filenameBase,
-      (p, png, mime) => createRelayAttachment(topFolder, p, png, mime, signal),
-      (p) => attachmentPublicUrl(topFolder, p) ?? p,
-    );
+    body = await embedPdfImages(body, ex.images, filenameBase, uploadAttachment);
     await reporter.programmatic({
       code: "programmatic.pdf-images-hosted",
       count: ex.images.filter((_, index) => beforeImages.includes(`![[__pdfimg_${index}__]]`)).length,
@@ -683,7 +733,13 @@ export async function processArticle(
   //      Both review candidates share one cache, so an image is fetched once.
   const hostedImages = new Map<string, string>();
   const imageBudget = newImageBudget();
-  const hostImages = async (markdown: string, slug: string) => {
+  //      GreaterWrong /proxy-assets/ images (a mirror-fetched forum post) never
+  //      load: they are first swapped for the post's real images from the
+  //      forum API (read once per post), and any left over are
+  //      collected for the report and the review lead.
+  const forumApiAnswers = new Map<string, Promise<string>>();
+  const deadMirrorImages = new Set<string>();
+  const hostImages = async (markdown: string, slug: string, sourceUrl: string) => {
     let result: HostImagesResult = { hosted: 0, kept: [] };
     // A time limit per call (so at most two per article), so a slow or
     // tarpitting image host can never eat the job deadline and fail the import.
@@ -699,20 +755,39 @@ export async function processArticle(
     if (signal?.aborted) forwardAbort();
     else signal?.addEventListener("abort", forwardAbort, { once: true });
     try {
+      const before = markdown;
+      markdown = await resolveMirrorProxyImages(markdown, sourceUrl, (apiUrl) => {
+        // One read per API URL; a failed read is not kept, so the other
+        // candidate may try again.
+        let answer = forumApiAnswers.get(apiUrl);
+        if (!answer) {
+          answer = fetchRawBytes(apiUrl, ctrl.signal, { accept: "application/json" }).then((r) =>
+            new TextDecoder("utf-8").decode(r.bytes),
+          );
+          answer.catch(() => forumApiAnswers.delete(apiUrl));
+          forumApiAnswers.set(apiUrl, answer);
+        }
+        return answer;
+      });
+      const resolved = mirrorProxyImageUrls(before).length - mirrorProxyImageUrls(markdown).length;
       const out = await hostRemoteImages(markdown, slug, {
-        folder: topFolder,
         fetchImage: async (url, maxBytes, imageAbort) => {
           const r = await fetchRawBytes(url, imageAbort, { accept: "image/*", maxBytes });
           return { bytes: r.bytes, contentType: r.contentType };
         },
-        upload: (p, data, mime) =>
-          createRelayAttachment(topFolder, p, data, mime, signal),
+        upload: uploadAttachment,
         budget: imageBudget,
         signal: ctrl.signal,
         cache: hostedImages,
         onResult: (r) => { result = r; },
       });
-      return { body: out, result };
+      for (const url of mirrorProxyImageUrls(out)) deadMirrorImages.add(url);
+      result.kept = result.kept.map((k) =>
+        isMirrorProxyImage(k.url)
+          ? { ...k, reason: `GreaterWrong /proxy-assets/ link, which does not load: re-host by hand (${k.reason})` }
+          : k,
+      );
+      return { body: out, result, resolved: { count: resolved, before, after: markdown } };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", forwardAbort);
@@ -721,8 +796,16 @@ export async function processArticle(
   if (ex.via !== "pdf" && /!\[[^\]]*\]\(https?:/.test(body)) {
     await setStage("uploading-images");
     const beforeImages = body;
-    const hosting = await hostImages(body, filenameBase);
+    const hosting = await hostImages(body, filenameBase, meta.source_url || job.url);
     body = hosting.body;
+    if (hosting.resolved.count > 0) {
+      await reporter.programmatic({
+        code: "programmatic.mirror-proxy-images-resolved",
+        count: hosting.resolved.count,
+        before: hosting.resolved.before,
+        after: hosting.resolved.after,
+      });
+    }
     if (hosting.result.hosted > 0 || hosting.result.kept.length > 0) {
       await reporter.programmatic({
         code: "programmatic.images-hosted",
@@ -740,6 +823,7 @@ export async function processArticle(
   //      most once; unresolvable embeds degrade to plain links (recorded), so
   //      an auxiliary video can never fail the article import.
   let unrenderedBodyResolved = evidence.htmlCandidates?.unrendered?.body;
+  let transcriptFiles: Record<string, string> = {};
   if ([body, unrenderedBodyResolved ?? ""].some((b) => b.includes("__lensvideo:"))) {
     await setStage("resolving-videos");
     const beforeVideos = body;
@@ -752,6 +836,9 @@ export async function processArticle(
     });
     body = videoResult.bodies[0];
     if (unrenderedBodyResolved !== undefined) unrenderedBodyResolved = videoResult.bodies[1];
+    transcriptFiles = await readTranscriptFiles(videoResult.resolutions, signal, (message) =>
+      console.warn(`[add-article] ${message}`),
+    );
     await reporter.programmatic({
       code: "programmatic.video-embeds-resolved",
       count: videoResult.resolutions.length,
@@ -805,7 +892,7 @@ export async function processArticle(
   let validation = await validateArticleDraft(
     `articles/${filenameBase}.md`,
     draft,
-    { signal },
+    { signal, attachments, files: transcriptFiles },
   );
   let initialValidationDuration = Date.now() - validationStarted;
   let reviewCandidates: ArticleReviewCandidates | undefined;
@@ -829,7 +916,7 @@ export async function processArticle(
       unrenderedMeta.title,
     ) || filenameBase;
     if (unrenderedExtraction.via !== "pdf") {
-      unrenderedBody = (await hostImages(unrenderedBody, unrenderedFilenameBase)).body;
+      unrenderedBody = (await hostImages(unrenderedBody, unrenderedFilenameBase, unrenderedMeta.source_url || job.url)).body;
     }
     const unrenderedNormalized = normalizeArticleBody(
       unrenderedBody,
@@ -842,7 +929,7 @@ export async function processArticle(
     const unrenderedValidation = await validateArticleDraft(
       `articles/${unrenderedFilenameBase}.md`,
       unrenderedDraft,
-      { signal },
+      { signal, attachments, files: transcriptFiles },
     );
     const unrenderedValidationDuration = Date.now() - unrenderedValidationStarted;
 
@@ -887,16 +974,22 @@ export async function processArticle(
       signal,
       reviewer,
       reviewCandidates,
-      buildMetadataNotice({
-        // Either candidate may have found what the other missed.
-        dateIsFallback: availableExtractions.every((candidate) => !candidate.meta.published),
-        authorIsFallback: availableExtractions.every((candidate) => candidate.meta.author.length === 0),
-        forumAccounts: ex.via === "forum-adapter",
-        pdfProperties: ex.via.startsWith("pdf"),
-        urlFragment: urlFragment(job.url),
-        pageHeading: availableExtractions.map((candidate) => candidate.pageHeading).find(Boolean),
-        title: meta.title,
-      }),
+      [
+        buildMetadataNotice({
+          // Either candidate may have found what the other missed.
+          dateIsFallback: availableExtractions.every((candidate) => !candidate.meta.published),
+          authorIsFallback: availableExtractions.every((candidate) => candidate.meta.author.length === 0),
+          forumAccounts: ex.via === "forum-adapter",
+          pdfProperties: ex.via.startsWith("pdf"),
+          urlFragment: urlFragment(job.url),
+          pageHeading: availableExtractions.map((candidate) => candidate.pageHeading).find(Boolean),
+          title: meta.title,
+        }),
+        missingHeadingsLead(missingHeadings),
+        deadMirrorImagesLead([...deadMirrorImages]),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     );
     trackReviewModel(outcome.model);
     if (
@@ -975,7 +1068,7 @@ export async function processArticle(
 
     await setStage("validating-repair");
     validationStarted = Date.now();
-    validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+    validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, attachments, files: transcriptFiles });
     await reporter.validation("post-review", validation, Date.now() - validationStarted);
     // A pass whose protected-content edits were reverted must be followed by a
     // confirmation pass: an LLM checks that the reverted article is still
@@ -1057,7 +1150,7 @@ export async function processArticle(
       filenameBase = generateArticleFilenameBase(meta.author, meta.title);
       draft = generateArticleMarkdown(meta, body, createdDate);
       validationStarted = Date.now();
-      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, attachments, files: transcriptFiles });
       await reporter.validation(
         repairRound === 1 ? "post-repair-review" : `post-repair-review-${repairRound + 1}`,
         validation,
@@ -1087,7 +1180,7 @@ export async function processArticle(
         detail: { rows: forced.rows },
       });
       validationStarted = Date.now();
-      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal });
+      validation = await validateArticleDraft(`articles/${filenameBase}.md`, draft, { signal, attachments, files: transcriptFiles });
       await reporter.validation("post-table-repair", validation, Date.now() - validationStarted);
     }
   }
@@ -1152,7 +1245,7 @@ export async function processArticle(
           })
         : promotedBase;
     const finalValidationStarted = Date.now();
-    const finalValidation = await validateArticleDraft(refreshed.path.replace(/^\//, ""), promotedMd, { signal });
+    const finalValidation = await validateArticleDraft(refreshed.path.replace(/^\//, ""), promotedMd, { signal, attachments, files: transcriptFiles });
     await reporter.validation("final", finalValidation, Date.now() - finalValidationStarted);
     assertArticleValid(finalValidation);
     await reporter.finalDocument(promotedMd);

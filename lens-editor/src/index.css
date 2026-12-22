@@ -1968,6 +1968,12 @@
     margin-top: 2px;
   }
 }
+/* In a drawn table's cell (markdownTable.ts), a comment on a point keeps its
+   badge in the cell's text, where the comment is */
+.lens-page-area .cm-md-table .cm-comment-badges:not(.is-on-highlight) {
+  position: static;
+  margin-top: 0;
+}
 
 /* Focused state is toggled by CommentsLayer via [data-comment-focused] on the
    marker element (both edit-mode badges and read-mode anchors). Per-form
@@ -2846,6 +2852,14 @@ html, body {
   }
   .lens-create-item:hover {
     background-color: var(--lens-hover-bg);
+  }
+  /* The folder icon in "New File (📁 base)", on a shared folder that has a base folder */
+  .lens-create-item-folder svg {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 2px;
+    vertical-align: -2px;
   }
 }
 

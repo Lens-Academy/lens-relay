@@ -20,6 +20,14 @@ export function isImageEmbedTarget(target: string): boolean {
   return IMAGE_EXTENSIONS.has(path.slice(dot + 1).toLowerCase());
 }
 
+/** The in-folder path the course site loads for an image embed's target
+ *  (lens-platform content_processor/src/image-embeds.ts imageEmbedPath): a
+ *  bare name is in attachments/, a path starts at the content root. */
+export function imageEmbedPath(target: string): string {
+  const path = target.trim().replace(/^(?:\.{0,2}\/)+/, '');
+  return path.includes('/') ? path : `attachments/${path}`;
+}
+
 /** The link target of an embed line (without `#heading` or `|alias`), or null. */
 export function embedLineTarget(line: string): string | null {
   const m = EMBED_LINE.exec(line);

@@ -2,13 +2,23 @@ import type * as Y from 'yjs';
 import { resolveWikilinkToUuid } from './resolveDocPath';
 import { fetchBlobContent } from './fetchBlob';
 import { RELAY_ID } from './constants';
-import { toWords, youtubeId, type TimedWord, type Word } from './videoCuts';
+import { parseTime, toWords, youtubeId, type TimedWord, type Word } from './videoCuts';
 
 export interface VideoSource {
   videoId: string | null;
   title: string;
   /** Word timings from the transcript's `.timestamps.json`; null without one. */
   words: Word[] | null;
+  /** Where `start` and `end` in show:: are: the transcript's own `from:` and
+   *  `to:` in seconds (start defaults to 0; end is unknown without `to:`). */
+  start: number;
+  end: number | null;
+}
+
+/** A one-line field of a transcript's frontmatter (`title:`, `url:`,
+ *  `from:`, `to:`), unquoted. */
+export function transcriptField(text: string, name: string): string | undefined {
+  return text.match(new RegExp(`^${name}:\\s*"?([^"\\n]+)"?\\s*$`, 'm'))?.[1].trim();
 }
 
 /**
@@ -27,8 +37,7 @@ export async function loadVideoSource(
 
   const { doc } = await getOrConnect(`${RELAY_ID}-${transcriptUuid}`);
   const text = doc.getText('contents').toString();
-  const field = (name: string) =>
-    text.match(new RegExp(`^${name}:\\s*"?([^"\\n]+)"?\\s*$`, 'm'))?.[1].trim() ?? null;
+  const field = (name: string) => transcriptField(text, name) ?? null;
   const url = field('url');
 
   let words: Word[] | null = null;
@@ -43,5 +52,15 @@ export async function loadVideoSource(
     }
   }
 
-  return { videoId: url ? youtubeId(url) : null, title: field('title') ?? 'Video', words };
+  const time = (name: string) => {
+    const raw = field(name);
+    return raw === null ? null : parseTime(raw);
+  };
+  return {
+    videoId: url ? youtubeId(url) : null,
+    title: field('title') ?? 'Video',
+    words,
+    start: time('from') ?? 0,
+    end: time('to'),
+  };
 }

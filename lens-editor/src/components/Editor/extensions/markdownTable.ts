@@ -1,7 +1,7 @@
-import { EditorView, Decoration, WidgetType, keymap } from '@codemirror/view';
+import { EditorView, Decoration, WidgetType, keymap, runScopeHandlers } from '@codemirror/view';
 import type { DecorationSet, KeyBinding } from '@codemirror/view';
 import { Compartment, Prec, StateField, RangeSetBuilder, Transaction } from '@codemirror/state';
-import type { EditorState, Extension } from '@codemirror/state';
+import type { EditorState, Extension, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { GFM, parser } from '@lezer/markdown';
@@ -11,6 +11,26 @@ import { createWikilinkElement, getWikilinkContext, linksCreate, splitWikilink }
 import { WikilinkExtension } from './wikilinkParser';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { wikilinkEnd } from './wikilinkTable';
+import { parse as parseCriticMarkup, type CriticMarkupRange } from '../../../lib/criticmarkup-parser';
+import { suggestionModeField } from './suggestionMode';
+import { commentBadges, commentClickCallback, focusedCommentField, setCommentBadgeMap, setFocusedComment } from './criticmarkup';
+import {
+  cellSegments, editedMarkdown, hasCellMarkup, markdownOffset, placeCaret, renderCellForEditing, renderCellWithComments,
+  type CellCommentInfo, type CellSegment,
+} from './tableCellComments';
+
+// The document's CriticMarkup, per document (the table view rebuilds on every
+// selection change, not only on edits): a table is drawn as cells only while
+// what it holds is comments and their highlights, each inside one cell
+const tableBlockingMarkup = new WeakMap<Text, CriticMarkupRange[]>();
+function blockingMarkup(state: EditorState): CriticMarkupRange[] {
+  let ranges = tableBlockingMarkup.get(state.doc);
+  if (!ranges) {
+    ranges = parseCriticMarkup(state.doc.toString());
+    tableBlockingMarkup.set(state.doc, ranges);
+  }
+  return ranges;
+}
 
 type Align = 'left' | 'center' | 'right';
 
@@ -28,15 +48,21 @@ interface TableWidgetData {
   nodeTo: number;
   /** linkEpochField when built: cells draw their wikilinks again when it changes */
   linkEpoch: number;
+  /** For the comments in its cells: their numbers and the open thread */
+  comments: CellCommentInfo;
+  /** Those numbers and the open thread, as text, so a change redraws the cells */
+  commentKey: string;
 }
 
-// `|` and `\` are syntactically meaningful inside a GFM table cell. Escape
-// them with a backslash when writing user input to the doc; reverse the
-// escape when displaying. Without this, typing or pasting `|` would split
-// the row into a new column on the next reparse. A wikilink is left as it is:
-// our table parser keeps the `|` of [[note|alias]] in the cell, and the platform
-// reads that form but not Obsidian's [[note\|alias]] (which GitHub needs, and
-// which the editor and the relay's link index read too).
+// A cell is edited as its Markdown, so what it holds is written back as it is,
+// except a `|` that is not escaped yet: escaped with a backslash, since it
+// would split the row into a new column on the next reparse. Escapes already
+// there (`\|`, `\\`, `\*`) are kept, so writing a cell's text again never
+// adds backslashes. A trailing backslash is doubled, so it cannot escape the
+// cell's closing `|`. A wikilink is left as it is: our table parser keeps the
+// `|` of [[note|alias]] in the cell, and the platform reads that form but not
+// Obsidian's [[note\|alias]] (which GitHub needs, and which the editor and
+// the relay's link index read too).
 function escapeForCell(s: string): string {
   let out = '';
   for (let i = 0; i < s.length; i++) {
@@ -44,8 +70,11 @@ function escapeForCell(s: string): string {
     if (linkEnd > -1) {
       out += s.slice(i, linkEnd);
       i = linkEnd - 1;
+    } else if (s[i] === '\\') {
+      out += i + 1 < s.length ? s[i] + s[i + 1] : '\\\\';
+      i++;
     } else {
-      out += s[i] === '\\' || s[i] === '|' ? '\\' + s[i] : s[i];
+      out += s[i] === '|' ? '\\|' : s[i];
     }
   }
   return out;
@@ -177,11 +206,131 @@ function renderInlineCell(el: HTMLElement, source: string): void {
   renderInlineRange(el, source, paragraph, 0, source.length);
 }
 
-function updateCellDisplay(el: HTMLElement, markdown: string): void {
+// The comment numbers a cell draws with, kept for its focus and blur handlers,
+// which outlive the widget that made them
+const cellCommentInfo = new WeakMap<HTMLElement, CellCommentInfo>();
+// The pieces of the cell being edited, when it holds comments (tableCellComments.ts)
+const editedSegments = new WeakMap<HTMLElement, CellSegment[]>();
+
+function updateCellDisplay(el: HTMLElement, markdown: string, comments?: CellCommentInfo): void {
   const source = markdown.trim();
   el.dataset.cellMarkdown = source;
-  renderInlineCell(el, source);
+  if (comments) cellCommentInfo.set(el, comments);
+  const info = cellCommentInfo.get(el);
+  const segments = info && hasCellMarkup(source) ? cellSegments(source, parseInt(el.dataset.cellFrom ?? '0')) : null;
+  if (info && segments) renderCellWithComments(el, segments, info, renderInlineCell);
+  else renderInlineCell(el, source);
 }
+
+// ---------------------------------------------------------------------------
+// Comments on a cell
+// ---------------------------------------------------------------------------
+// A cell is edited in its own contenteditable, so the editor's selection is not
+// where the person is. What they selected in a cell, or where the caret was, is
+// kept per view for the comment they may add next (the Add comment button takes
+// the focus from the cell before it asks), until they move the editor's own
+// selection.
+const cellSelections = new WeakMap<EditorView, { from: number; to: number; head: number }>();
+
+/** The document range of the selection in a cell being edited, if it is in `el` */
+function cellSelectionRange(view: EditorView, el: HTMLElement): { from: number; to: number; head: number } | null {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || el.dataset.cellFrom == null) return null;
+  const range = sel.getRangeAt(0);
+  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+  const offsetOf = (node: Node, offset: number) => {
+    const before = document.createRange();
+    before.selectNodeContents(el);
+    before.setEnd(node, offset);
+    return before.toString().length;
+  };
+  const backward = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset && !range.collapsed;
+  const cellFrom = parseInt(el.dataset.cellFrom);
+  const cellTo = parseInt(el.dataset.cellTo ?? el.dataset.cellFrom);
+  const segments = editedSegments.get(el);
+  if (segments) {
+    const start = markdownOffset(el, segments, range.startContainer, range.startOffset, escapeForCell);
+    const end = markdownOffset(el, segments, range.endContainer, range.endOffset, escapeForCell);
+    if (start == null || end == null) return null;
+    const from = Math.min(cellTo, cellFrom + start);
+    const to = Math.min(cellTo, cellFrom + end);
+    return { from, to, head: backward ? from : to };
+  }
+  const text = el.textContent ?? '';
+  // The cell shows its Markdown while edited; typed text is written escaped
+  const same = view.state.sliceDoc(cellFrom, cellTo) === text;
+  const toDoc = (n: number) => Math.min(cellTo, cellFrom + (same ? n : escapeForCell(text.slice(0, n)).length));
+  const from = toDoc(offsetOf(range.startContainer, range.startOffset));
+  const to = toDoc(offsetOf(range.endContainer, range.endOffset));
+  return { from, to, head: backward ? from : to };
+}
+
+function caretAtPoint(x: number, y: number): { node: Node; offset: number } | null {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  const position = doc.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = doc.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+function rememberCellSelection(view: EditorView, el: HTMLElement): void {
+  if (document.activeElement !== el) return;
+  const range = cellSelectionRange(view, el);
+  if (range) cellSelections.set(view, range);
+}
+
+/**
+ * Where a comment added now goes when the person is in a table cell: the
+ * cell `target` is in (a right-click: its selection when it is the cell being
+ * edited, else the cell's end), the cell being edited, or the one they last
+ * were in. Null when the editor's own selection is theirs (commentTarget).
+ */
+export function tableCommentRange(
+  view: EditorView,
+  target?: EventTarget | null,
+): { from: number; to: number; head: number } | null {
+  const clicked = target instanceof Element ? target.closest<HTMLElement>('.cm-md-table [data-cell-from]') : null;
+  const active = document.activeElement instanceof HTMLElement
+    && document.activeElement.matches('.cm-md-table [data-cell-from]')
+    && view.dom.contains(document.activeElement)
+    ? document.activeElement
+    : null;
+  const cell = clicked && view.dom.contains(clicked) ? clicked : active;
+  if (cell) {
+    const range = cell === active ? cellSelectionRange(view, cell) : null;
+    if (range) return range;
+    const end = parseInt(cell.dataset.cellTo ?? cell.dataset.cellFrom!);
+    return { from: end, to: end, head: end };
+  }
+  return cellSelections.get(view) ?? null;
+}
+
+/** Keeps `range` as where the next comment goes (a right-click's Add Comment) */
+export function keepTableCommentRange(view: EditorView, range: { from: number; to: number; head: number }): void {
+  cellSelections.set(view, range);
+}
+
+// The remembered cell selection follows edits, and is dropped when the
+// editor's own selection moves or the table is drawn as Markdown
+const cellSelectionTracker = EditorView.updateListener.of((update) => {
+  const kept = cellSelections.get(update.view);
+  if (!kept) return;
+  // Not while a cell has the focus: its caret is the person's then
+  const inCell = document.activeElement?.closest('.cm-md-table') != null;
+  if (!inCell && (update.selectionSet || (update.focusChanged && update.view.hasFocus))) {
+    cellSelections.delete(update.view);
+  } else if (update.docChanged) {
+    const { changes } = update;
+    cellSelections.set(update.view, {
+      from: changes.mapPos(kept.from, -1),
+      to: changes.mapPos(kept.to, 1),
+      head: changes.mapPos(kept.head, kept.head === kept.from ? -1 : 1),
+    });
+  }
+});
 
 function parseAlignments(delimText: string): Align[] {
   const parts = delimText.split('|');
@@ -203,6 +352,7 @@ class TableWidget extends WidgetType {
       this.data.nodeFrom === other.data.nodeFrom &&
       this.data.nodeTo === other.data.nodeTo &&
       this.data.linkEpoch === other.data.linkEpoch &&
+      this.data.commentKey === other.data.commentKey &&
       this.data.headers.length === other.data.headers.length &&
       this.data.rows.length === other.data.rows.length &&
       this.data.headers.every((h, i) => h.content === other.data.headers[i]?.content) &&
@@ -233,7 +383,8 @@ class TableWidget extends WidgetType {
       if (!el) return;
       el.dataset.cellFrom = String(cell.from);
       el.dataset.cellTo = String(cell.to);
-      if (document.activeElement !== el) updateCellDisplay(el, cell.content);
+      if (document.activeElement !== el && !editedSegments.has(el)) updateCellDisplay(el, cell.content, this.data.comments);
+      else cellCommentInfo.set(el, this.data.comments);
     });
 
     this.data.rows.forEach((row, ri) => {
@@ -245,7 +396,8 @@ class TableWidget extends WidgetType {
         if (!el) return;
         el.dataset.cellFrom = String(cell.from);
         el.dataset.cellTo = String(cell.to);
-        if (document.activeElement !== el) updateCellDisplay(el, cell.content);
+        if (document.activeElement !== el && !editedSegments.has(el)) updateCellDisplay(el, cell.content, this.data.comments);
+        else cellCommentInfo.set(el, this.data.comments);
       });
     });
 
@@ -273,10 +425,10 @@ class TableWidget extends WidgetType {
     this.data.headers.forEach((cell, ci) => {
       const th = document.createElement('th');
       th.contentEditable = 'true';
-      updateCellDisplay(th, cell.content);
-      th.style.textAlign = cell.align;
       th.dataset.cellFrom = String(cell.from);
       th.dataset.cellTo = String(cell.to);
+      updateCellDisplay(th, cell.content, this.data.comments);
+      th.style.textAlign = cell.align;
       th.dataset.colIndex = String(ci);
       this.attachCellHandlers(th, view);
       headerTr.appendChild(th);
@@ -296,10 +448,10 @@ class TableWidget extends WidgetType {
           return;
         }
         td.contentEditable = 'true';
-        updateCellDisplay(td, cell.content);
-        td.style.textAlign = cell.align;
         td.dataset.cellFrom = String(cell.from);
         td.dataset.cellTo = String(cell.to);
+        updateCellDisplay(td, cell.content, this.data.comments);
+        td.style.textAlign = cell.align;
         td.dataset.colIndex = String(ci);
         this.attachCellHandlers(td, view);
       });
@@ -314,14 +466,74 @@ class TableWidget extends WidgetType {
     // Stop CM6 from stealing mouse events (which would blur the contenteditable)
     el.addEventListener('mousedown', e => e.stopPropagation());
 
+    // Text a comment is on opens its thread, as outside tables. The cell is
+    // drawn again for editing as it takes focus, so the clicked text is
+    // remembered on mousedown and the thread opened on mouseup, unless text
+    // was selected meanwhile.
+    let pressedComment: number | null = null;
+    el.addEventListener('mousedown', e => {
+      const target = e.target instanceof Element ? e.target.closest<HTMLElement>('.cm-comment-target') : null;
+      const absFrom = parseInt(target?.dataset.commentFrom ?? '', 10);
+      pressedComment = target && !isNaN(absFrom) ? absFrom : null;
+    });
+    el.addEventListener('mouseup', e => {
+      const absFrom = pressedComment;
+      pressedComment = null;
+      const sel = window.getSelection();
+      // A cell with comments is drawn again for editing as it takes focus, and
+      // the browser then may not place the caret, as the node clicked is gone:
+      // place it at the point clicked
+      if (sel && document.activeElement === el && !(sel.rangeCount && el.contains(sel.anchorNode))) {
+        const at = caretAtPoint(e.clientX, e.clientY);
+        if (at && el.contains(at.node)) sel.collapse(at.node, at.offset);
+      }
+      if (absFrom == null || !sel?.isCollapsed || !sel.rangeCount) return;
+      // Opening the thread updates the editor, which puts the page's caret
+      // back where the editor's own cursor is (outside the table): keep it in
+      // the cell, where the click put it
+      const caret = sel.getRangeAt(0).cloneRange();
+      const keepCaret = () => {
+        const now = window.getSelection();
+        if (document.activeElement !== el || !now || !el.contains(caret.startContainer)) return;
+        if (now.rangeCount && el.contains(now.anchorNode)) return;
+        now.removeAllRanges();
+        now.addRange(caret);
+      };
+      view.state.facet(commentClickCallback).forEach((cb) => cb(absFrom, { fromText: true }));
+      keepCaret();
+      requestAnimationFrame(() => { keepCaret(); requestAnimationFrame(keepCaret); });
+    });
+
     // Editing remains plain Markdown so the inline delimiters survive round trips
     // through contenteditable. The idle cell is rendered again when focus leaves.
     el.addEventListener('focus', () => {
-      el.textContent = el.dataset.cellMarkdown ?? '';
+      // A cell holding comments is edited piece by piece, its markup kept
+      const source = el.dataset.cellMarkdown ?? '';
+      const info = cellCommentInfo.get(el);
+      const segments = info && hasCellMarkup(source) ? cellSegments(source, parseInt(el.dataset.cellFrom!)) : null;
+      if (info && segments) {
+        editedSegments.set(el, segments);
+        renderCellForEditing(el, segments, info);
+      } else {
+        editedSegments.delete(el);
+        // Left as it is when it already shows its Markdown, so the browser
+        // keeps the caret or the word selected where the click landed
+        const plain = [...el.childNodes].every((n) => n.nodeType === Node.TEXT_NODE);
+        if (!plain || el.textContent !== source) el.textContent = source;
+      }
     });
     el.addEventListener('blur', () => {
-      updateCellDisplay(el, el.textContent ?? '');
+      if (editedSegments.has(el)) {
+        editedSegments.delete(el);
+        updateCellDisplay(el, view.state.sliceDoc(parseInt(el.dataset.cellFrom!), parseInt(el.dataset.cellTo!)));
+      } else {
+        updateCellDisplay(el, el.textContent ?? '');
+      }
     });
+    // Where a comment added from here goes (tableCommentRange)
+    for (const type of ['focus', 'keyup', 'mouseup', 'input']) {
+      el.addEventListener(type, () => rememberCellSelection(view, el));
+    }
 
     // Plain-text paste only; newlines collapse to spaces so the paste
     // doesn't split the markdown row across multiple lines. Pipes and
@@ -353,6 +565,30 @@ class TableWidget extends WidgetType {
     el.addEventListener('input', () => {
       const from = parseInt(el.dataset.cellFrom!);
       const to = parseInt(el.dataset.cellTo!);
+      const segments = editedSegments.get(el);
+      if (segments) {
+        // Only what changed, so the comments in the cell are left as they are
+        const old = view.state.sliceDoc(from, to);
+        const next = editedMarkdown(el, segments, escapeForCell);
+        let start = 0;
+        while (start < old.length && start < next.length && old[start] === next[start]) start++;
+        let end = 0;
+        while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end++;
+        if (start < old.length - end || start < next.length - end) {
+          view.dispatch({ changes: { from: from + start, to: to - end, insert: next.slice(start, next.length - end) } });
+        }
+        el.dataset.cellTo = String(from + next.length);
+        const nextSegments = cellSegments(next, from) ?? segments;
+        editedSegments.set(el, nextSegments);
+        const info = cellCommentInfo.get(el);
+        if (nextSegments.length !== segments.length && info) {
+          // Markup went (an emptied highlight): draw the pieces again
+          renderCellForEditing(el, nextSegments, info);
+          placeCaret(el, nextSegments, start);
+        }
+        rememberCellSelection(view, el);
+        return;
+      }
       const docContent = escapeForCell(el.textContent ?? '');
       view.dispatch({
         changes: { from, to, insert: docContent },
@@ -360,6 +596,7 @@ class TableWidget extends WidgetType {
       // Optimistically update cellTo so the next input event uses the right range.
       // updateDOM() will overwrite this with the authoritative value after the transaction.
       el.dataset.cellTo = String(from + docContent.length);
+      rememberCellSelection(view, el);
     });
 
     // Keyboard navigation
@@ -386,6 +623,34 @@ class TableWidget extends WidgetType {
         e.preventDefault();
         e.stopPropagation();
         this.navigateColumn(el, colIdx, 1, view);
+      } else if ((e.key === 'Home' || e.key === 'End') && !e.ctrlKey && !e.metaKey && !e.altKey && editedSegments.has(el)) {
+        // In a cell with comments the browser's own Home/End can carry the
+        // caret past a comment number and out of the cell: move it here
+        e.preventDefault();
+        e.stopPropagation();
+        const pieces = el.querySelectorAll<HTMLElement>('[data-seg]:not([contenteditable="false"])');
+        const piece = e.key === 'Home' ? pieces[0] : pieces[pieces.length - 1];
+        const sel = window.getSelection();
+        if (piece && sel) {
+          const node = piece.firstChild ?? piece;
+          const offset = e.key === 'Home' ? 0 : (node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').length : node.childNodes.length);
+          if (e.shiftKey && sel.rangeCount) sel.extend(node, offset);
+          else sel.collapse(node, offset);
+          rememberCellSelection(view, el);
+        }
+      } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && editedSegments.has(el)) {
+        // Nor do the arrows leave a cell with comments at its ends
+        e.stopPropagation();
+        const range = cellSelectionRange(view, el);
+        const from = parseInt(el.dataset.cellFrom!);
+        const to = parseInt(el.dataset.cellTo!);
+        if (range && range.from === range.to && (e.key === 'ArrowLeft' ? range.from <= from : range.to >= to)) e.preventDefault();
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+        // Add comment (Editor.tsx): on what is selected in this cell
+        e.preventDefault();
+        e.stopPropagation();
+        rememberCellSelection(view, el);
+        runScopeHandlers(view, e, 'editor');
       } else {
         // Prevent CM6 keymaps (e.g. bold, italic shortcuts) from firing while editing a cell
         e.stopPropagation();
@@ -538,10 +803,31 @@ function tableLineRange(state: EditorState, node: SyntaxNode) {
   return { fromLine, toLine };
 }
 
+/** The comment numbers and open thread a table's cells draw with */
+function tableComments(
+  state: EditorState,
+  badges: () => ReturnType<typeof commentBadges>,
+  inTable: CriticMarkupRange[],
+): { comments: CellCommentInfo; commentKey: string } {
+  if (!inTable.some(r => r.type === 'comment')) {
+    return { comments: { badges: new Map(), translate: (pos) => pos, focused: null }, commentKey: '' };
+  }
+  const { commentBadgeMap, translateOffset } = badges();
+  const focused = state.field(focusedCommentField, false) ?? null;
+  const key = inTable
+    .filter(r => r.type === 'comment')
+    .map(r => { const b = commentBadgeMap.get(r.from); return `${r.from}:${b?.badgeNumber}:${b?.isFirst}:${b?.threadFrom}`; })
+    .join(',');
+  return { comments: { badges: commentBadgeMap, translate: translateOffset, focused }, commentKey: `${key}|${focused}` };
+}
+
 function buildTableDecorations(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { selection } = state;
   const widgets: Array<{ from: number; to: number; deco: Decoration }> = [];
+  // The page's comment numbers, worked out once, for the first table that has comments
+  let pageBadges: ReturnType<typeof commentBadges> | null = null;
+  const badges = () => (pageBadges ??= commentBadges(state, blockingMarkup(state)));
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -564,6 +850,17 @@ function buildTableDecorations(state: EditorState): DecorationSet {
       });
       if (cursorInside) return false;
 
+      // The cells write straight into the doc, one cell at a time, and show
+      // CriticMarkup as raw text. So a table stays Markdown in suggestion mode
+      // (cell typing would skip it), and while it holds any CriticMarkup:
+      // there it shows with its accept/reject and comment controls, and no
+      // cell edit can cut it in two and leave half behind.
+      if (state.field(suggestionModeField, false)) return false;
+      const markup = blockingMarkup(state);
+      const tableFrom = state.doc.line(tableFromLine).from;
+      const tableTo = state.doc.line(tableToLine).to;
+      const inTable = markup.filter(r => r.from < tableTo && r.to > tableFrom);
+
       const headers: CellInfo[] = [];
       const rows: CellInfo[][] = [];
       let aligns: Align[] = [];
@@ -579,6 +876,15 @@ function buildTableDecorations(state: EditorState): DecorationSet {
         }
       }
 
+      // Comments and their highlights are drawn in their cells; anything else
+      // (a suggestion), or markup across cells, shows the table as Markdown
+      if (inTable.length) {
+        const cells = [...headers, ...rows.flat()];
+        const drawable = inTable.every(r =>
+          (r.type === 'comment' || r.type === 'highlight') && cells.some(c => c.from <= r.from && r.to <= c.to));
+        if (!drawable) return false;
+      }
+
       headers.forEach((h, i) => { h.align = aligns[i] ?? 'left'; });
       rows.forEach(row => row.forEach((cell, i) => { cell.align = aligns[i] ?? 'left'; }));
 
@@ -590,6 +896,7 @@ function buildTableDecorations(state: EditorState): DecorationSet {
         deco: Decoration.replace({
           widget: new TableWidget({
             headers, rows, nodeFrom: node.from, nodeTo: node.to, linkEpoch: state.field(linkEpochField, false) ?? 0,
+            ...tableComments(state, badges, inTable),
           }),
           block: true,
         }),
@@ -638,7 +945,9 @@ const tableField = StateField.define<DecorationSet>({
     if (
       tr.docChanged || tr.selection || tr.annotation(Transaction.userEvent) !== undefined ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
-      tr.state.field(linkEpochField, false) !== tr.startState.field(linkEpochField, false)
+      tr.state.field(linkEpochField, false) !== tr.startState.field(linkEpochField, false) ||
+      tr.state.field(suggestionModeField, false) !== tr.startState.field(suggestionModeField, false) ||
+      tr.effects.some(e => e.is(setFocusedComment) || e.is(setCommentBadgeMap))
     ) {
       return buildTableDecorations(tr.state);
     }
@@ -801,5 +1110,5 @@ const tableTheme = EditorView.theme({
 });
 
 export function markdownTableExtension(): Extension {
-  return [userInteractedField, linkEpochField, tableField, Prec.highest(keymap.of(tableEscapeKeymap)), tableTheme];
+  return [userInteractedField, linkEpochField, tableField, Prec.highest(keymap.of(tableEscapeKeymap)), tableTheme, cellSelectionTracker];
 }

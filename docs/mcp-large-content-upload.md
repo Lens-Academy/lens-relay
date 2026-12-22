@@ -82,11 +82,10 @@ python3 -c 'import base64,json,sys;print(json.dumps({"jsonrpc":"2.0","id":3,"met
 ```
 
 The result text is JSON: `path` (`Lens Edu/attachments/<stem>-<sha256 first
-8>.png`), `public_url` (raw GitHub URL, live once git-sync has pushed,
-typically 10-30 s), `sha256`, `bytes`, `mimetype`, `created`, `overwritten`,
-`deduplicated_from` (set when the folder already had identical bytes — nothing
-is uploaded twice) and `note`. Embed with `![alt](public_url)`; the platform
-renders only absolute image URLs. Pass `file_path` instead of `stem` for an
+8>.png`), `embed` (`![[attachments/<name>]]`), `sha256`, `bytes`, `mimetype`,
+`created`, `overwritten`, `deduplicated_from` (set when the folder already had
+identical bytes — nothing is uploaded twice) and `note`. Write the embed into the
+document with its alt text: `![[attachments/<name>|alt]]`. Pass `file_path` instead of `stem` for an
 exact name, and `overwrite: true` to replace the bytes at an existing path
 (same file id; the CDN may serve the old bytes for up to 5 minutes).
 

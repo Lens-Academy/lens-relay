@@ -1,5 +1,10 @@
 import * as path from "node:path";
-import { checkRelayVideoIds, relayTranscriptFolder } from "../add-video/relay-docs";
+import {
+  checkRelayVideoIds,
+  readRelayDocAtPath,
+  relayArticleFolder,
+  relayTranscriptFolder,
+} from "../add-video/relay-docs";
 import { extractVideoInput } from "../add-video/video-url";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
@@ -45,6 +50,44 @@ export function transcriptWikilinkTarget(transcriptPath: string): string {
   return path.posix
     .relative(articleFolder, transcriptPath)
     .replace(/\.md$/, "");
+}
+
+/** The transcripts the resolved embeds link to, keyed by their path in the
+ * content repo ("video_transcripts/x.md"), for the platform's validation: it
+ * sees only the files it is sent. */
+export async function readTranscriptFiles(
+  resolutions: VideoEmbedResolution[],
+  signal?: AbortSignal,
+  log: (message: string) => void = () => {},
+): Promise<Record<string, string>> {
+  const root = path.posix.dirname(relayArticleFolder());
+  const files: Record<string, string> = {};
+  for (const transcriptPath of new Set(resolutions.map((r) => r.transcriptPath))) {
+    if (!transcriptPath) continue;
+    try {
+      const text = await readRelayDocAtPath(transcriptPath, signal);
+      if (text === null) log(`transcript ${transcriptPath} not found for validation`);
+      else files[path.posix.relative(root, transcriptPath)] = text;
+    } catch (err) {
+      signal?.throwIfAborted();
+      log(`could not read transcript ${transcriptPath} for validation: ${err}`);
+    }
+  }
+  return files;
+}
+
+/** Content paths ("video_transcripts/x.md") of the transcripts the `<clip>`
+ * tags of the article at `articlePath` ("articles/a.md") reference. */
+export function clipTranscriptPaths(markdown: string, articlePath: string): string[] {
+  const paths = new Set<string>();
+  for (const m of markdown.matchAll(/<clip\b[^>]*>\[\[([^\]|#]+)[^\]]*\]\]<\/clip>/g)) {
+    const target = path.posix.join(path.posix.dirname(articlePath), m[1].trim());
+    // The platform takes transcripts from video_transcripts/ only.
+    if (target.startsWith("video_transcripts/")) {
+      paths.add(target.endsWith(".md") ? target : `${target}.md`);
+    }
+  }
+  return [...paths];
 }
 
 /** The embed of a transcript's video, alone on its line. */
@@ -127,15 +170,18 @@ export async function resolveVideoEmbeds(
     [...videoByUrl.values()].filter((v) => v !== null).map((v) => v!.video_id),
   )];
 
-  // Existing transcripts. A failed check degrades to "none found": importing
-  // an apparent duplicate converges on the same upserted document.
+  // Existing transcripts. A failed check links the videos instead of
+  // importing them: an import that cannot see the library could write a
+  // public second copy of a private video.
   let existing: Record<string, string | null> = {};
+  let lookupError: string | null = null;
   if (videoIds.length > 0) {
     try {
       existing = await checkRelayVideoIds(videoIds, signal);
     } catch (err) {
       signal?.throwIfAborted();
-      log(`video dedup check failed, importing without it: ${err}`);
+      lookupError = `could not look up whether the video is already in the library: ${err instanceof Error ? err.message : err}`;
+      log(`video dedup check failed, linking the videos instead: ${err}`);
     }
   }
 
@@ -157,6 +203,11 @@ export async function resolveVideoEmbeds(
       // don't import a transcript for it.
       if (!topLevelUrls.has(url)) {
         resolutions.push({ url, outcome: "inline-link" });
+        replacementByUrl.set(url, `<${displayUrl(url)}>`);
+        return;
+      }
+      if (lookupError) {
+        resolutions.push({ url, outcome: "import-failed", error: lookupError });
         replacementByUrl.set(url, `<${displayUrl(url)}>`);
         return;
       }

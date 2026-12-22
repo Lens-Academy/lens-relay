@@ -53,7 +53,7 @@ export function createPromotionRouteService(
     const branch = await gitPromotion.createPromotionBranch({ paths });
     const pr = await githubPromotion.createPullRequest({
       ...branch,
-      paths,
+      paths: branch.paths ?? paths,
       ...(input.title !== undefined ? { title: input.title } : {}),
     });
     // An open tab's poll during the merge may have cached production as it was.

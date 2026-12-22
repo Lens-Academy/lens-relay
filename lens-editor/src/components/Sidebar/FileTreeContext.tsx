@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { TemplateOption } from '../../lib/templates';
+import type { TreeNode } from '../../lib/tree-utils';
 
 export interface FileTreeContextValue {
   onRequestRename?: (path: string) => void;
@@ -12,6 +13,8 @@ export interface FileTreeContextValue {
   /** Templates a new file in `folderPath` can start from (see lib/templates). */
   getTemplates?: (folderPath: string) => TemplateOption[];
   onCreateFromTemplate?: (folderPath: string, template: TemplateOption) => void;
+  /** The folder New File on `folderPath` goes into, when not that folder itself (newFileFolder). */
+  newFileFolderOf?: (folderPath: string) => TreeNode | null;
   onOpenNewTab?: (docId: string) => void;
   editingPath: string | null;
   onEditingChange: (path: string | null) => void;

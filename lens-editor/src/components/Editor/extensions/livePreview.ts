@@ -44,10 +44,10 @@ import type { EditorState } from '@codemirror/state';
 import type { FolderMetadata } from '../../../hooks/useFolderMetadata';
 import { wikilinkMetadataChanged } from './wikilinkEffects';
 import { noteEmbeds } from './noteEmbed';
-import { isImageEmbedTarget } from '../../../../shared/embeds';
-import { folderPathOfPublicUrl } from '../../../../shared/attachment-public-url';
+import { imageEmbedPath, isImageEmbedTarget } from '../../../../shared/embeds';
 import { parseCalloutHeader, CalloutIconWidget } from './callouts';
 import { syntaxReveal } from './syntaxReveal';
+import { visibleLineRanges } from './visibleLines';
 
 const USE_LOCAL_RELAY = import.meta.env.VITE_LOCAL_RELAY === 'true';
 const USE_LOCAL_R2 = USE_LOCAL_RELAY && import.meta.env.VITE_LOCAL_R2 === 'true';
@@ -205,11 +205,6 @@ class ImageWidget extends WidgetType {
     const img = document.createElement('img');
     img.alt = this.alt;
     img.className = 'cm-image-preview';
-    // A just-hosted attachment's public URL 404s until relay-git-sync has
-    // pushed it: show it from the relay instead, or retry past the CDN cache.
-    const hosted = folderPathOfPublicUrl(this.url);
-    let retries = hosted ? 8 : 0;
-    let triedRelay = false;
     img.src = this.url;
 
     // Loading: hide img until loaded, show placeholder
@@ -224,13 +219,10 @@ class ImageWidget extends WidgetType {
       img.style.display = '';
       this.view.requestMeasure();
     };
+    // A synced Lens image (source-sync writes its raw URL) 404s until
+    // git-sync has pushed it: retry past the CDN cache for a while.
+    let retries = this.url.startsWith('https://raw.githubusercontent.com/Lens-Academy/') ? 8 : 0;
     img.onerror = () => {
-      const meta = hosted && !triedRelay ? imageEmbedContext?.metadata[`/${hosted.folder}${hosted.path}`] : undefined;
-      if (meta?.type === 'image' && meta.hash) {
-        triedRelay = true;
-        relayBlobUrl(meta.id, meta.hash).then((url) => { img.src = url; }, () => img.onerror?.(new Event('error')));
-        return;
-      }
       if (retries-- > 0) {
         setTimeout(() => {
           if (container.isConnected) img.src = `${this.url}${this.url.includes('?') ? '&' : '?'}editor=${Date.now()}`;
@@ -336,33 +328,28 @@ class ImageEmbedWidget extends WidgetType {
     img.src = blobUrl;
   }
 
-  private resolveBlobUrl(): Promise<string> {
-    return relayBlobUrl(this.docId!, this.hash!);
-  }
-
-  eq(other: ImageEmbedWidget): boolean {
-    return this.embedPath === other.embedPath && this.hash === other.hash;
-  }
-}
-
-/** A same-origin URL serving an attachment's bytes straight from the relay. */
-async function relayBlobUrl(docId: string, hash: string): Promise<string> {
+  private async resolveBlobUrl(): Promise<string> {
     const relayId = imageEmbedContext?.relayId ?? '';
-    const compoundDocId = `${relayId}-${docId}`;
+    const compoundDocId = `${relayId}-${this.docId}`;
 
     if (USE_LOCAL_RELAY && !USE_LOCAL_R2) {
       // /api/blob/ is served by the blobServePlugin directly from the filesystem store
       // without auth — can be used as img.src unlike /api/relay/blob/ which requires X-Share-Token.
-      return `/api/blob/${compoundDocId}/${hash}`;
+      return `/api/blob/${compoundDocId}/${this.hash}`;
     }
 
     const shareToken = localStorage.getItem('lens-share-token') ?? '';
-    const dlRes = await fetch(`/api/relay/f/${compoundDocId}/download-url?hash=${hash}`, {
+    const dlRes = await fetch(`/api/relay/f/${compoundDocId}/download-url?hash=${this.hash}`, {
       headers: { 'X-Share-Token': shareToken },
     });
     if (!dlRes.ok) throw new Error(`Download URL failed: ${dlRes.status}`);
     const { downloadUrl } = await dlRes.json() as { downloadUrl: string };
     return `/api/blob-fetch?url=${encodeURIComponent(downloadUrl)}`;
+  }
+
+  eq(other: ImageEmbedWidget): boolean {
+    return this.embedPath === other.embedPath && this.hash === other.hash;
+  }
 }
 
 /** Display names for common code fence languages; others show as written. */
@@ -648,7 +635,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       const hasProse = (n: number) => hasText(n) && !/^ {0,3}#{1,6}(\s|$)/.test(doc.line(n).text);
 
       // Iterate syntax tree within visible ranges only (performance)
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         // Scan prose text for hashtag tokens. Include one character before the
         // visible range so a clipped viewport cannot manufacture a boundary.
         const scanFrom = Math.max(0, from - 1);
@@ -873,21 +860,29 @@ const livePreviewPlugin = ViewPlugin.fromClass(
                 const hasImagePrefix = view.state.doc.sliceString(node.from, node.from + 1) === '!';
                 const isImageEmbed = hasImagePrefix && isImageEmbedTarget(content);
                 if (isImageEmbed) {
-                  const normalizedPath = content.startsWith('/') ? content : `/${content}`;
+                  // The image the course site shows (a bare name is in
+                  // attachments/), else the path as written.
+                  const candidates = [...new Set([
+                    `/${imageEmbedPath(content)}`,
+                    content.startsWith('/') ? content : `/${content}`,
+                  ])];
                   // metadata uses folder-prefixed paths (e.g. "/Relay Folder 1/attachments/img.png").
                   // Derive the folder prefix from currentFilePath and prepend it.
                   const folderName = imageEmbedContext?.currentFilePath?.split('/').filter(Boolean)[0];
-                  const lookupPath = folderName ? `/${folderName}${normalizedPath}` : normalizedPath;
-                  let meta = imageEmbedContext?.metadata[lookupPath];
-                  // Fallback: if currentFilePath wasn't populated yet (race on initial
-                  // doc load) the folder-prefixed lookup misses. Scan metadata keys
-                  // for any entry whose suffix matches the embed path.
-                  if (!meta && !folderName && imageEmbedContext) {
-                    const suffix = normalizedPath;
-                    for (const key in imageEmbedContext.metadata) {
-                      if (key.endsWith(suffix)) {
-                        meta = imageEmbedContext.metadata[key];
-                        break;
+                  let meta: FolderMetadata[string] | undefined;
+                  for (const normalizedPath of candidates) {
+                    if (meta?.type === 'image') break;
+                    const lookupPath = folderName ? `/${folderName}${normalizedPath}` : normalizedPath;
+                    meta = imageEmbedContext?.metadata[lookupPath];
+                    // Fallback: if currentFilePath wasn't populated yet (race on initial
+                    // doc load) the folder-prefixed lookup misses. Scan metadata keys
+                    // for any entry whose suffix matches the embed path.
+                    if (!meta && !folderName && imageEmbedContext) {
+                      for (const key in imageEmbedContext.metadata) {
+                        if (key.endsWith(normalizedPath)) {
+                          meta = imageEmbedContext.metadata[key];
+                          break;
+                        }
                       }
                     }
                   }
@@ -1155,7 +1150,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       // Blank lines are the space between paragraphs, 16px rather than a full
       // row (index.css), except inside code and frontmatter, and the cursor's
       // new line (pendingLine)
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         for (let pos = from; pos <= to; ) {
           const line = doc.lineAt(pos);
           pos = line.to + 1;
@@ -1184,7 +1179,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
 
       const removeDeco = new Set<number>();
 
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         for (let pos = from; pos <= to; ) {
           const line = doc.lineAt(pos);
           pos = line.to + 1;
@@ -1423,7 +1418,7 @@ const sourceHeadingPlugin = ViewPlugin.fromClass(
       const builder = new RangeSetBuilder<Decoration>();
       const decorations: Array<{ from: number; to: number; deco: Decoration }> = [];
 
-      for (const { from, to } of view.visibleRanges) {
+      for (const { from, to } of visibleLineRanges(view)) {
         syntaxTree(view.state).iterate({
           from,
           to,

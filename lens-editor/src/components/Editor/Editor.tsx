@@ -32,13 +32,13 @@ import * as Y from 'yjs';
 import { useYDoc, useYjsProvider } from '../../lib/ydoc-provider'
 import { livePreview, updateWikilinkContext, wikilinkMetadataChanged, sourceReadOnlyCompartment, updateImageEmbedContext } from './extensions/livePreview';
 import { codeBlockCopyButton } from './extensions/codeBlockCopyButton';
-import { videoCutButtons, videoCutCallback, type VideoCutLine } from './extensions/videoCutButtons';
+import { videoCutButtons, videoCutCallback } from './extensions/videoCutButtons';
 import { sharedFolds } from './extensions/sharedFolds';
 import { remoteReplaceCaret } from './extensions/remoteReplaceCaret';
 import { readAloud } from './extensions/readAloud';
 import { VideoCutDock } from './VideoCutDock';
 import { countSelections, formatSelectionCount, type SelectionCount } from '../../lib/selection-count';
-import { markdownTableCompartment, markdownTableExtension } from './extensions/markdownTable';
+import { keepTableCommentRange, markdownTableCompartment, markdownTableExtension, tableCommentRange } from './extensions/markdownTable';
 import { emphasisPersistPlugin } from './extensions/emphasisPersist';
 import { headingFlashPlugin } from './extensions/headingFlash';
 import type { WikilinkContext } from './extensions/livePreview';
@@ -158,12 +158,13 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
   const [synced, setSynced] = useState(false);
   // Words and characters selected, shown at the bottom right; null with no selection
   const [selectionCount, setSelectionCount] = useState<SelectionCount | null>(null);
-  // The video segment whose cut is being tuned (its from::/to:: Tune button)
+  // The video segment whose cut is being tuned (its show:: Tune button)
   // `anchor` is the segment's heading start, mapped through every change so
   // the picker keeps writing to its own segment while text moves around it
   const [cutTarget, setCutTarget] = useState<{
     view: EditorView;
-    field: VideoCutLine['field'];
+    /** The show:: cut to tune first; none: the picker chooses. */
+    cut?: number;
     anchor: number;
     version: number;
     /** Changes with each Tune click, so the picker starts afresh. */
@@ -188,10 +189,20 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
   } | null>(null);
   const pastePromptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // The popover's width depends on the display name, so keep it on screen by
+  // measuring it rather than assuming a width when positioning
+  const pastePopoverRef = useRef<HTMLDivElement>(null);
+
+  // However the prompt closes (an answer, the dismiss button, the timer), the
+  // writer carries on where they were. The popover's buttons never take the
+  // focus on a click (onMouseDown below); if one got it anyway (Tab, a touch
+  // screen), it goes back to the editor, whose selection CodeMirror kept.
+  // Focus that is elsewhere (a comment box, the search) is left alone.
   const closePastePrompt = (pasteId: number) => {
     resolvePendingClassification(pasteId);
     if (pastePromptTimer.current) clearTimeout(pastePromptTimer.current);
     pastePromptTimer.current = null;
+    if (pastePopoverRef.current?.contains(document.activeElement)) viewRef.current?.focus();
     setPastePrompt((current) => (current?.pasteId === pasteId ? null : current));
   };
 
@@ -280,11 +291,20 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
       // Get CriticMarkup items at click position (accept/reject)
       const markupItems = getContextMenuItems(view, clickPos, e.target);
 
+      // A table cell is drawn as a widget, where clickPos is the table's edge
+      const inCell = e.target instanceof Element && e.target.closest('.cm-md-table [data-cell-from]');
+      const cellRange = inCell ? tableCommentRange(view, e.target) : null;
       // Always add "Add Comment" item
       const addCommentItem: ContextMenuItem = {
         label: 'Add Comment',
         shortcut: 'Ctrl+Shift+M',
         action: () => {
+          // In a table cell, the comment goes in that cell (markdownTable.ts)
+          if (cellRange) {
+            keepTableCommentRange(view, cellRange);
+            onRequestAddCommentRef.current?.();
+            return;
+          }
           // Right-clicked in a selection: the comment is on that text
           const sel = view.state.selection.main;
           if (sel.empty || clickPos < sel.from || clickPos > sel.to) {
@@ -505,8 +525,8 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
         codeBlockCopyButton(),
         videoCutButtons(),
         readAloud(),
-        videoCutCallback.of((line, view) =>
-          setCutTarget({ view, field: line.field, anchor: line.sectionFrom, version: 0, opened: Date.now() })),
+        videoCutCallback.of((line, view, cut) =>
+          setCutTarget({ view, cut, anchor: line.sectionFrom, version: 0, opened: Date.now() })),
         // Count the selected words and characters for the label at the bottom right
         EditorView.updateListener.of((u) => {
           if (!u.selectionSet && !u.docChanged) return;
@@ -640,9 +660,6 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
 
   const pasteOptions = pasteOriginOptions(displayName);
 
-  // The popover's width depends on the display name, so keep it on screen by
-  // measuring it rather than assuming a width when positioning
-  const pastePopoverRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = pastePopoverRef.current;
     if (!el || !pastePrompt) return;
@@ -672,7 +689,7 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
       {cutTarget && metadata && currentFilePath && (
         <VideoCutDock
           view={cutTarget.view}
-          field={cutTarget.field}
+          cut={cutTarget.cut}
           anchor={cutTarget.anchor}
           docVersion={cutTarget.version}
           opened={cutTarget.opened}
@@ -698,6 +715,8 @@ export function Editor({ readOnly, canAcceptReject, onEditorReady, onDocChange, 
           className="fixed z-50 flex max-w-[calc(100vw-16px)] items-center gap-2 whitespace-nowrap rounded-md border border-gray-200 bg-white px-3 py-1.5 shadow-lg text-sm"
           style={{ left: pastePrompt.x, top: pastePrompt.y }}
           data-testid="paste-classification-popover"
+          // Keep the editor's focus and cursor while a button is clicked
+          onMouseDown={(event) => event.preventDefault()}
         >
           <span className="min-w-0 truncate text-gray-600">
             {pastePrompt.partial ? 'Unmarked parts of the paste — who wrote them?' : 'Pasted text — who wrote it?'}

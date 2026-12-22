@@ -12,12 +12,12 @@ import { getCurrentAuthor } from '../components/Editor/extensions/criticmarkup';
 import { withLinkedComments, type CriticMarkupRange } from './criticmarkup-parser';
 
 /**
- * Encode user-supplied multi-line content for inline criticmarkup storage.
- * Mirrors the encoding in comment-utils.insertCommentAt so the same parser
- * round-trips it.
+ * Encode user-supplied multi-line content for inline criticmarkup storage, so
+ * decodeCommentContent round-trips it: on one line, and with `|` escaped, which
+ * in a table row would end the cell.
  */
 function encodeCommentContent(raw: string): string {
-  return raw.replace(/\\/g, '\\\\').replace(/\n/g, '\\n');
+  return raw.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\|/g, '\\|');
 }
 
 function buildCommentMarkup(content: string): string {

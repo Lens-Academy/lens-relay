@@ -9,9 +9,9 @@ import { normalize } from "./alignment";
  * a chunk, we detect it and keep the unpolished-but-faithful transcript.
  *
  * The comparison is a word multiset diff rather than an LCS, so it costs O(n)
- * and works at any transcript length -- the LCS aligner has an O(m*n) memory
- * ceiling, and the longest transcripts are exactly where a dropped chunk is
- * most likely and least visible.
+ * and works at any transcript length -- an LCS needs an m×n table, and the
+ * longest transcripts are exactly where a dropped chunk is most likely and
+ * least visible.
  */
 
 /**

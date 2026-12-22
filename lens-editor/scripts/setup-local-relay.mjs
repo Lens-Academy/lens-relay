@@ -41,6 +41,41 @@ const RELAY_URL = `http://localhost:${relayPort}`;
 // These produce 73-char compound IDs parseable by parse_doc_id().
 const RELAY_ID = 'a0000000-0000-4000-8000-000000000000';
 
+const WIDE_BOARD_PEOPLE = ['Ada', 'Ben', 'Chloe', 'Dev', 'Ema'];
+const WIDE_BOARD_DAYS = ['Mon 7', 'Tue 8', 'Wed 9', 'Thu 10', 'Fri 11', 'Mon 14', 'Tue 15', 'Wed 16', 'Thu 17', 'Fri 18'];
+const WIDE_BOARD_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="lens-sidebars" content="closed">
+<title>Wide Board</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1e293b; }
+  header { padding: 12px 16px; border-bottom: 1px solid #e2e8f0; }
+  h1 { font-size: 16px; margin: 0; }
+  .wrap { overflow: auto; }
+  table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; font-size: 13px; }
+  col.p { width: 110px; } col.d { width: 300px; }
+  th, td { border-bottom: 1px solid #e2e8f0; vertical-align: top; padding: 8px 10px; text-align: left; }
+  thead th { position: sticky; top: 0; background: white; color: #64748b; font-size: 12px; }
+  tbody th { position: sticky; left: 0; background: white; border-right: 1px solid #e2e8f0; }
+  .cell { background: #f1f5f9; border-radius: 6px; padding: 6px 8px; }
+</style>
+</head>
+<body>
+<header><h1>Wide board</h1> One row per person, one column per day. Scroll sideways for more days.</header>
+<div class="wrap"><table>
+<colgroup><col class="p">${WIDE_BOARD_DAYS.map(() => '<col class="d">').join('')}</colgroup>
+<thead><tr><th>Person</th>${WIDE_BOARD_DAYS.map(d => `<th>${d} Dec</th>`).join('')}</tr></thead>
+<tbody>
+${WIDE_BOARD_PEOPLE.map((name, i) => `<tr><th>${name}</th>${WIDE_BOARD_DAYS.map((d, j) => `<td><div class="cell">Start of day: ${['writing the next module', 'reviewing pull requests', 'calls with facilitators', 'fixing the signup form', 'planning next week'][(i + j) % 5]}.</div></td>`).join('')}</tr>`).join('\n')}
+</tbody>
+</table></div>
+</body>
+</html>
+`;
+
 const FOLDER_1_ID = 'b0000001-0000-4000-8000-000000000001';
 const FOLDER_2_ID = 'b0000002-0000-4000-8000-000000000002';
 
@@ -539,6 +574,59 @@ See [[../Course Notes]] for course material and [[../Syllabus]] for the schedule
 | [[Course Notes]] | plain |
 `,
       },
+      // A heading with several comments right above a table, to try comments
+      // on a heading (which keeps its size) and inside table cells.
+      {
+        path: '/Table Comments.md',
+        id: 'c0000097-0000-4000-8000-000000000097',
+        type: 'markdown',
+        version: 0,
+        content: `# Table comments
+
+We had good structure for launch but nothing for running the course week to week.
+
+## Areas and proposed DRIs {>>{"author":"Alice","timestamp":${T.old}}@@Should this be one table or two?<<}{>>{"author":"Bob","timestamp":${T.old2}}@@One is fine.<<} {>>{"author":"Alice","timestamp":${T.old2}}@@And who owns the last row?<<}
+| Area | Proposed DRI | Manages |
+|---|---|---|
+| 1. Sessions | Slava | Olga, Alex R |
+| 2. Level 1 | Slava | Alex R |
+| 3. Levels 2 and 3 | Elias | Steven, Luc |
+| 4. Facilitators | Turner | Olga, the 13 beta facilitators |
+
+## What each area covers
+
+| Area | Covers |
+|---|---|
+| Sessions | Cases, meeting docs, facilitator notes |
+| Level 1 | The Level 1 modules and exercises |
+`,
+      },
+      // A long page with commented tables far apart, to check that tables and
+      // their comments stay put while they scroll in and out of view.
+      {
+        path: '/Long Table Comments.md',
+        id: 'c0000098-0000-4000-8000-000000000098',
+        type: 'markdown',
+        version: 0,
+        content: (() => {
+          const filler = (from, n) => Array.from({ length: n }, (_, i) =>
+            `Paragraph ${from + i}. The weekly meeting covers sessions, levels and facilitators; this line is here so the page is long enough to scroll.`).join('\n\n');
+          const c = (who, body) => `{>>{"author":"${who}","timestamp":${T.old}}@@${body}<<}`;
+          const table = (name, n) => `| Area | Owner | Notes |\n|---|---|---|\n` + Array.from({ length: n }, (_, i) =>
+            i % 3 === 0
+              ? `| ${name} ${i + 1} | {==Slava==}${c('Alice', `Is Slava right for ${name} ${i + 1}?`)} | Weekly check-in |`
+              : i % 3 === 1
+                ? `| ${name} ${i + 1} | Elias | Covers level ${i}${c('Bob', `Which level exactly, row ${i + 1}?`)} |`
+                : `| ${name} ${i + 1} | Turner | No comments here |`).join('\n');
+          const list = (name, n) => Array.from({ length: n }, (_, i) =>
+            i % 3 === 0
+              ? `- ${name} ${i + 1}: {==Slava==}${c('Alice', `Is Slava right for ${name} ${i + 1}?`)}, weekly check-in`
+              : i % 3 === 1
+                ? `- ${name} ${i + 1}: Elias, covers level ${i}${c('Bob', `Which level exactly, item ${i + 1}?`)}`
+                : `- ${name} ${i + 1}: Turner, no comments here`).join('\n');
+          return `# Long table comments\n\n${filler(1, 40)}\n\n## First table\n\n${table('First', 9)}\n\n${filler(41, 50)}\n\nA {==sentence with a comment==}${c('Alice', 'Outside any table.')} between the tables.\n\n${filler(91, 30)}\n\n## Second table\n\n${table('Second', 12)}\n\n${filler(121, 50)}\n\n## Third table\n\n${table('Third', 6)}\n\n${filler(171, 30)}\n\n## Same comments in a list\n\n${list('Listed', 12)}\n\n${filler(201, 30)}\n`;
+        })(),
+      },
       // An HTML page taller than a phone screen, with a full-screen intro and a
       // sticky header, to try the preview's Phone mode (height and scrolling).
       {
@@ -585,6 +673,16 @@ See [[../Course Notes]] for course material and [[../Syllabus]] for the schedule
         type: 'file',
         version: 0,
         content: READ_ALOUD_HTML,
+      },
+      // A board many columns wide that asks to open with the editor's sidebars
+      // closed (<meta name="lens-sidebars" content="closed">), like the team's
+      // standup week board.
+      {
+        path: '/Wide Board.html',
+        id: 'c0000018-0000-4000-8000-000000000018',
+        type: 'file',
+        version: 0,
+        content: WIDE_BOARD_HTML,
       },
       // Provenance demo: paragraphs by Luc, Luc's AI and an unknown writer, so
       // the authorship gutter, moved lines and copy/paste have something to keep.

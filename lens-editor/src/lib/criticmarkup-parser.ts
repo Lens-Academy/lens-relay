@@ -55,11 +55,12 @@ function extractMetadata(rawContent: string): ParsedContent {
 }
 
 /**
- * Decode escaped newlines and backslashes in comment content.
- * Comments encode newlines as literal \n to stay single-line in the document.
+ * Decode escaped newlines, backslashes and pipes in comment content.
+ * Comments encode newlines as literal \n to stay single-line in the document,
+ * and `|` as \| so a comment in a table row does not end its cell.
  */
 export function decodeCommentContent(raw: string): string {
-  return raw.replace(/\\(\\|n)/g, (_, ch) => ch === 'n' ? '\n' : '\\');
+  return raw.replace(/\\([\\n|])/g, (_, ch) => ch === 'n' ? '\n' : ch);
 }
 
 const DELIM_LENGTHS = {

@@ -4843,6 +4843,7 @@ impl Server {
             .route("/doc/:doc_id/as-update", get(get_doc_as_update_deprecated))
             .route("/doc/:doc_id/update", post(update_doc_deprecated))
             .route("/d/:doc_id/as-update", get(get_doc_as_update))
+            .route("/d/:doc_id/filemeta", get(get_folder_filemeta))
             .route("/d/:doc_id/update", post(update_doc))
             .route("/d/:doc_id/versions", get(handle_doc_versions))
             .route(
@@ -5096,6 +5097,69 @@ async fn get_doc_as_update(
     let update = dwskv.as_update();
     tracing::debug!("update: {:?}", update);
     Ok(update.into_response())
+}
+
+/// `GET /d/:doc_id/filemeta`: a folder doc's file list, its `filemeta_v0`
+/// map, as JSON: `{"filemeta_v0": {"<path>": <entry>, ...}}`.
+///
+/// For relay-git-sync, which needs only this map of a folder doc. Reading it
+/// through `as-update` meant decoding the whole folder doc in Python, about
+/// 100 s for Lens Edu in December 2026, on the one worker every sync waits
+/// on. Same authorization as `as-update`. A doc without `filemeta_v0`, or
+/// with no entries in it, answers 404 with the JSON body
+/// `{"error": "not_a_folder"}`, so a caller can tell it from a relay that has
+/// no such route (a bare 404). An empty list is never sent: a git mirror would
+/// delete every file it holds for the folder, and `as-update` showed such a
+/// doc as having no `filemeta_v0` at all.
+async fn get_folder_filemeta(
+    State(server_state): State<Arc<Server>>,
+    Path(doc_id): Path<String>,
+    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+) -> Result<Response, AppError> {
+    // All authorization types allow reading the document (as in as-update).
+    let token = get_token_from_header(auth_header);
+    let _ = server_state.verify_doc_token(token.as_deref(), &doc_id)?;
+
+    server_state
+        .ensure_doc_loaded(&doc_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    // Arc out, shard ref dropped, before the blocking awareness lock.
+    let awareness = server_state
+        .docs
+        .get(&doc_id)
+        .map(|doc_ref| doc_ref.awareness())
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                anyhow!("Doc was unloaded while being read; try again"),
+            )
+        })?;
+
+    let filemeta = {
+        use yrs::types::ToJson;
+        let guard = awareness.read().unwrap_or_else(|e| e.into_inner());
+        let txn = guard.doc.transact();
+        txn.get_map("filemeta_v0").map(|map| {
+            map.iter(&txn)
+                .map(|(path, entry)| {
+                    let entry = serde_json::to_value(entry.to_json(&txn)).unwrap_or(Value::Null);
+                    (path.to_string(), entry)
+                })
+                .collect::<serde_json::Map<String, Value>>()
+        })
+    };
+
+    Ok(match filemeta {
+        Some(filemeta) if !filemeta.is_empty() => {
+            Json(json!({ "filemeta_v0": filemeta })).into_response()
+        }
+        _ => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "not_a_folder" })),
+        )
+            .into_response(),
+    })
 }
 
 async fn get_doc_as_update_deprecated(
@@ -6447,7 +6511,11 @@ struct CheckVideoIdsRequest {
 
 #[derive(Serialize)]
 struct CheckVideoIdsResponse {
+    /// The first file (in path order) that holds each video, or null.
     found: std::collections::HashMap<String, Option<String>>,
+    /// Every file that holds each video, in path order: marking a video
+    /// private has to reach each copy.
+    all: std::collections::HashMap<String, Vec<String>>,
 }
 
 async fn handle_check_video_ids(
@@ -6463,19 +6531,19 @@ async fn handle_check_video_ids(
     };
 
     let all_paths = server_state.doc_resolver().all_paths();
-    let matching_paths: Vec<String> = all_paths
+    let mut matching_paths: Vec<String> = all_paths
         .into_iter()
         .filter(|p| p.starts_with(&prefix) && p.ends_with(".md"))
         .collect();
+    matching_paths.sort();
 
-    let mut found: std::collections::HashMap<String, Option<String>> =
-        body.video_ids.iter().map(|id| (id.clone(), None)).collect();
+    let mut all: std::collections::HashMap<String, Vec<String>> = body
+        .video_ids
+        .iter()
+        .map(|id| (id.clone(), Vec::new()))
+        .collect();
 
     for path in &matching_paths {
-        if found.values().all(|v| v.is_some()) {
-            break;
-        }
-
         let doc_id = match server_state.doc_resolver().resolve_path(path) {
             Some(doc_info) => doc_info.doc_id,
             None => continue,
@@ -6492,17 +6560,20 @@ async fn handle_check_video_ids(
 
         let rel_path = format!("/{}", &path[body.folder.len()..].trim_start_matches('/'));
 
-        for (video_id, slot) in found.iter_mut() {
-            if slot.is_none()
-                && (content.contains(&format!("watch?v={}", video_id))
-                    || content.contains(&format!("/shorts/{}", video_id)))
+        for (video_id, paths) in all.iter_mut() {
+            if content.contains(&format!("watch?v={}", video_id))
+                || content.contains(&format!("/shorts/{}", video_id))
             {
-                *slot = Some(rel_path.clone());
+                paths.push(rel_path.clone());
             }
         }
     }
 
-    Ok(Json(CheckVideoIdsResponse { found }))
+    let found = all
+        .iter()
+        .map(|(id, paths)| (id.clone(), paths.first().cloned()))
+        .collect();
+    Ok(Json(CheckVideoIdsResponse { found, all }))
 }
 
 /// Read up to `max_bytes` (rounded down to a UTF-8 char boundary) of a loaded
@@ -9623,6 +9694,60 @@ mod test {
 
         assert_eq!(status, StatusCode::OK);
         assert!(body["found"]["GMTDrG3hYJ0"].is_null());
+        assert_eq!(body["all"]["GMTDrG3hYJ0"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn check_video_ids_lists_every_file_that_holds_the_video() {
+        let server = Server::new_for_test();
+        insert_test_folder_doc(
+            &server,
+            "Lens Edu",
+            &[
+                (
+                    "/video_transcripts/b-copy.md",
+                    "11111111-1111-4111-8111-111111111111",
+                    "markdown",
+                ),
+                (
+                    "/video_transcripts/a-lecture.md",
+                    "22222222-2222-4222-8222-222222222222",
+                    "markdown",
+                ),
+            ],
+        )
+        .await;
+        for id in [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+        ] {
+            insert_test_content_doc(
+                &server,
+                id,
+                "---\nurl: \"https://www.youtube.com/watch?v=5KVDDfAkRgc\"\n---\n",
+            )
+            .await;
+        }
+
+        let (status, body) = post_check_video_ids(
+            &server,
+            json!({
+                "folder": "Lens Edu",
+                "subfolder": "video_transcripts",
+                "video_ids": ["5KVDDfAkRgc"]
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["found"]["5KVDDfAkRgc"], "/video_transcripts/a-lecture.md");
+        assert_eq!(
+            body["all"]["5KVDDfAkRgc"],
+            json!([
+                "/video_transcripts/a-lecture.md",
+                "/video_transcripts/b-copy.md"
+            ])
+        );
     }
 
     async fn post_check_source_urls(
@@ -12136,6 +12261,129 @@ mod test {
         );
     }
 
+    // Prevents: an image renamed or deleted in the editor leaving the pages
+    // that embed it with a broken embed. `![[pic.png]]` was not a link, so
+    // the delete guard did not see it and the worker's rename rewrite
+    // skipped it. A bare name is in attachments/, and a leading ../ is
+    // dropped, as the course site reads embeds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn image_embeds_guard_the_delete_and_follow_a_rename() {
+        const FOLDER_UUID: &str = "f0f0f0f0-0000-4000-8000-000000000009";
+        const PIC_UUID: &str = "a0a0a0a0-0000-4000-8000-000000000009";
+        const LENS_UUID: &str = "a0a0a0a0-0000-4000-8000-000000000019";
+
+        let server = attachment_test_server("Lens").await;
+        let folder_doc_id = insert_test_folder_doc_with_uuid(
+            &server,
+            FOLDER_UUID,
+            "Notes",
+            &[
+                ("/attachments/pic.png", PIC_UUID, "image"),
+                ("/Lenses/L.md", LENS_UUID, "markdown"),
+            ],
+        )
+        .await;
+        insert_test_content_doc(
+            &server,
+            LENS_UUID,
+            "![[pic.png|A pic]]\n| ![[../attachments/pic.png\\|In a table]] |",
+        )
+        .await;
+        server.doc_resolver().rebuild(server.docs());
+        let indexer = server.link_indexer().clone().expect("link indexer");
+        indexer.seed_filemeta_cache(server.docs());
+        indexer.plan_reindex(server.docs());
+        tokio::time::timeout(Duration::from_secs(20), server.spawn_backlink_reindex())
+            .await
+            .expect("the reindex should finish")
+            .unwrap();
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        match server.trash_path("Notes/attachments/pic.png", false).await {
+            Err(trash::TrashError::InboundLinks { referencing, .. }) => {
+                assert_eq!(referencing.len(), 1);
+                assert_eq!(referencing[0].path, "Notes/Lenses/L.md");
+            }
+            other => panic!(
+                "expected the delete to be refused, got {:?}",
+                other.map(|_| ())
+            ),
+        }
+
+        // The test server runs no link indexer worker of its own.
+        let (_wake, mut rx) = tokio::sync::mpsc::channel::<String>(8);
+        let worker = {
+            let (indexer, docs, resolver) = (
+                indexer.clone(),
+                server.docs().clone(),
+                server.doc_resolver().clone(),
+            );
+            tokio::spawn(async move { indexer.run_worker(&mut rx, docs, resolver).await })
+        };
+        server
+            .move_path(
+                "Notes/attachments/pic.png",
+                "/attachments/renamed.png",
+                None,
+            )
+            .await
+            .expect("move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // An embed is read from the folder's root, wherever the page is: a
+        // page move leaves it as it is.
+        server
+            .move_path("Notes/Lenses/L.md", "/Lenses/sub/L2.md", None)
+            .await
+            .expect("page move");
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+        assert_eq!(
+            test_backlinks(&server, &folder_doc_id, PIC_UUID),
+            vec![LENS_UUID]
+        );
+
+        // Moved to another directory and renamed: swapping only the file
+        // name would point the embeds at attachments/fig.png, another file.
+        // They are left as they are.
+        server
+            .move_path("Notes/attachments/renamed.png", "/figures/fig.png", None)
+            .await
+            .expect("image move");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while indexer.has_pending(&folder_doc_id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker should get through the folder");
+        worker.abort();
+        assert_eq!(
+            test_doc_text(&server, LENS_UUID),
+            "![[renamed.png|A pic]]\n| ![[../attachments/renamed.png\\|In a table]] |"
+        );
+    }
+
     // Server code that changes filemeta queues the folder for the worker
     // while it still holds the folder's write lock, not after persisting the
     // folder doc: the startup reindex tells an unapplied rename by the
@@ -12687,6 +12935,189 @@ mod test {
             .store(false, std::sync::atomic::Ordering::Release);
         let (status, _body) = get_recent_changes(&server, &folder_doc_id, None).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // --- GET /d/:doc_id/filemeta (relay-git-sync's folder file list) ---
+
+    async fn get_filemeta(
+        server: &Arc<Server>,
+        doc_id: &str,
+        bearer: Option<&str>,
+    ) -> (StatusCode, Option<String>, JsonValue) {
+        let mut request = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/d/{}/filemeta", doc_id));
+        if let Some(token) = bearer {
+            request = request.header("Authorization", format!("Bearer {}", token));
+        }
+        let response = server
+            .routes()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = serde_json::from_slice(&bytes).unwrap_or(JsonValue::Null);
+        (status, content_type, body)
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_returns_every_entry_as_json() {
+        let server = Server::new_for_test();
+        let folder_doc_id = insert_test_folder_doc(
+            &server,
+            "Relay Folder 1",
+            &[
+                ("/Doc.md", SUGG_UUID, "markdown"),
+                ("/Sub", "33333333-3333-4333-8333-333333333333", "folder"),
+            ],
+        )
+        .await;
+
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        let filemeta = body["filemeta_v0"].as_object().unwrap();
+        assert_eq!(filemeta.len(), 2);
+        assert_eq!(
+            filemeta["/Doc.md"],
+            json!({ "id": SUGG_UUID, "type": "markdown", "version": 0 })
+        );
+        assert_eq!(filemeta["/Sub"]["type"], "folder");
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_flattens_entries_stored_as_y_maps() {
+        // Some writers store an entry as a nested Y.Map rather than a plain
+        // object; relay-git-sync read both as a dict, so both must come out
+        // as the same JSON object.
+        let server = Server::new_for_test();
+        let folder_doc_id = insert_test_folder_doc(&server, "Relay Folder 1", &[]).await;
+        {
+            let awareness = server.docs().get(&folder_doc_id).unwrap().awareness();
+            let guard = awareness.write().unwrap();
+            let mut txn = guard.doc.transact_mut();
+            let filemeta = txn.get_or_insert_map("filemeta_v0");
+            let entry = filemeta.insert(&mut txn, "/Image.png", yrs::MapPrelim::default());
+            entry.insert(&mut txn, "id", Any::String(SUGG_UUID.into()));
+            entry.insert(&mut txn, "type", Any::String("image".into()));
+            entry.insert(&mut txn, "hash", Any::String("abc123".into()));
+        }
+
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["filemeta_v0"]["/Image.png"],
+            json!({ "id": SUGG_UUID, "type": "image", "hash": "abc123" })
+        );
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_answers_json_404_for_a_doc_that_is_not_a_folder() {
+        // The JSON body is how relay-git-sync tells "not a folder" from a
+        // relay without this route (a bare 404), where it falls back to
+        // as-update.
+        let server = Server::new_for_test();
+        insert_test_content_doc(&server, SUGG_UUID, "Hello").await;
+        let doc_id = format!("{}-{}", TEST_RELAY_ID, SUGG_UUID);
+
+        let (status, content_type, body) = get_filemeta(&server, &doc_id, None).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(content_type.unwrap().starts_with("application/json"));
+        assert_eq!(body, json!({ "error": "not_a_folder" }));
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_never_answers_an_empty_file_list() {
+        // An empty list would make relay-git-sync delete every file of the
+        // folder; as-update showed such a doc as having no filemeta_v0.
+        let server = Server::new_for_test();
+        let folder_doc_id = insert_test_folder_doc(&server, "Relay Folder 1", &[]).await;
+
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({ "error": "not_a_folder" }));
+
+        // Emptied by deletions: the same.
+        let folder_doc_id = insert_test_folder_doc(
+            &server,
+            "Relay Folder 1",
+            &[("/Doc.md", SUGG_UUID, "markdown")],
+        )
+        .await;
+        {
+            let awareness = server.docs().get(&folder_doc_id).unwrap().awareness();
+            let guard = awareness.write().unwrap();
+            let mut txn = guard.doc.transact_mut();
+            txn.get_or_insert_map("filemeta_v0")
+                .remove(&mut txn, "/Doc.md");
+        }
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({ "error": "not_a_folder" }));
+    }
+
+    #[tokio::test]
+    async fn filemeta_endpoint_needs_a_token_that_may_read_the_folder() {
+        let mut authenticator = y_sweet_core::auth::Authenticator::gen_key().unwrap();
+        authenticator.set_expected_audience(Some("https://api.example.com".to_string()));
+        let server = Arc::new(
+            Server::new_without_workers(
+                None,
+                Duration::from_secs(60),
+                Some(authenticator.clone()),
+                None,
+                vec![],
+                CancellationToken::new(),
+                true,
+                None,
+            )
+            .await
+            .unwrap(),
+        );
+        let folder_doc_id = insert_test_folder_doc(
+            &server,
+            "Relay Folder 1",
+            &[("/Doc.md", SUGG_UUID, "markdown")],
+        )
+        .await;
+        let other_doc_token = authenticator
+            .gen_doc_token_auto(
+                &format!("{}-{}", TEST_RELAY_ID, SUGG_UUID),
+                Authorization::Full,
+                ExpirationTimeEpochMillis(u64::MAX),
+                None,
+            )
+            .unwrap();
+        let folder_read_token = authenticator
+            .gen_doc_token_auto(
+                &folder_doc_id,
+                Authorization::ReadOnly,
+                ExpirationTimeEpochMillis(u64::MAX),
+                None,
+            )
+            .unwrap();
+        let server_token = authenticator.server_token().unwrap();
+
+        let (status, _, _) = get_filemeta(&server, &folder_doc_id, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _, _) = get_filemeta(&server, &folder_doc_id, Some(&other_doc_token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // relay-git-sync calls it with its server token.
+        let (status, _, body) = get_filemeta(&server, &folder_doc_id, Some(&server_token)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["filemeta_v0"]["/Doc.md"]["id"], SUGG_UUID);
+        // Like as-update, a read-only token for the folder doc may read it.
+        let (status, _, _) = get_filemeta(&server, &folder_doc_id, Some(&folder_read_token)).await;
+        assert_eq!(status, StatusCode::OK);
     }
 
     #[tokio::test]

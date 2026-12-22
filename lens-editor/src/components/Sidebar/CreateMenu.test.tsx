@@ -9,6 +9,18 @@ import { CreateMenu } from './CreateMenu';
 const template = { path: '/Lens Edu/Lenses/Lens Template.md', name: 'Lens Template', docId: 't1' };
 
 describe('CreateMenu', () => {
+  it('names the folder New File goes into, when it is not this one', async () => {
+    const user = userEvent.setup();
+    const onCreateDocument = vi.fn();
+    render(<CreateMenu folderName="Lens" newFileFolderName="base" onCreateDocument={onCreateDocument} />);
+
+    await user.click(screen.getByRole('button', { name: 'Create in Lens' }));
+    const item = screen.getByRole('button', { name: /^New File \(\s*base\)$/ });
+    expect(item.title).toBe('New file in Lens/base');
+    await user.click(item);
+    expect(onCreateDocument).toHaveBeenCalledOnce();
+  });
+
   it('lists templates under "New from template" and creates from the chosen one', async () => {
     const user = userEvent.setup();
     const onCreateFromTemplate = vi.fn();

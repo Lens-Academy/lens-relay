@@ -4,11 +4,12 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemir
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { parseSections, type Section } from '../../SectionEditor/parseSections';
 import { parseFields } from '../../../lib/parseFields';
-import type { SegmentTimeField } from '../../../lib/segmentTime';
+import { cutIndexAt } from '../../../lib/segmentTime';
 
-/** A `from::` / `to::` line of a video segment. */
+/** The `show::` line of a video segment. */
 export interface VideoCutLine {
-  field: SegmentTimeField;
+  /** Start of the line. */
+  lineFrom: number;
   /** End of the line, where its button goes. */
   lineEnd: number;
   /** Start of the segment's heading: the segment's position in the file. */
@@ -34,38 +35,35 @@ export function videoSegments(text: string): Array<{ section: Section; source: s
   return out;
 }
 
-/** Every `from::` / `to::` line of the video segments in `text` that has a
- *  source to play. */
+/** The `show::` line of each video segment in `text` that has a source to
+ *  play (also when the line is a whole pending addition). */
 export function findVideoCutLines(text: string): VideoCutLine[] {
   const out: VideoCutLine[] = [];
   for (const { section, source } of videoSegments(text)) {
-    const re = /^(from|to)::.*$/gm;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(section.content))) {
-      out.push({
-        field: m[1] as SegmentTimeField,
-        lineEnd: section.from + m.index + m[0].length,
-        sectionFrom: section.from,
-        source,
-      });
-    }
+    const m = /^(?:\{\+\+(?:[^\n]*?@@)?)?show::.*$/m.exec(section.content);
+    if (!m) continue;
+    const lineFrom = section.from + m.index;
+    out.push({ lineFrom, lineEnd: lineFrom + m[0].length, sectionFrom: section.from, source });
   }
   return out;
 }
 
-/** Called when a line's Tune button is clicked (or Alt-T pressed on it). */
-export const videoCutCallback = Facet.define<(line: VideoCutLine, view: EditorView) => void>();
+/** Called when a line's Tune button is clicked (or Alt-T pressed on it), with
+ *  the cut to tune first (none: the picker chooses). */
+export const videoCutCallback = Facet.define<(line: VideoCutLine, view: EditorView, cut?: number) => void>();
 
-function openCutPicker(view: EditorView, line: VideoCutLine) {
-  view.state.facet(videoCutCallback).forEach((cb) => cb(line, view));
+function openCutPicker(view: EditorView, line: VideoCutLine, cut?: number) {
+  view.state.facet(videoCutCallback).forEach((cb) => cb(line, view, cut));
 }
 
-/** Alt-T on a `from::` / `to::` line of a video segment opens its picker. */
+/** Alt-T on a `show::` line opens its picker on the time at the cursor. */
 function tuneAtCursor(view: EditorView): boolean {
-  const lineEnd = view.state.doc.lineAt(view.state.selection.main.head).to;
+  const head = view.state.selection.main.head;
+  const lineEnd = view.state.doc.lineAt(head).to;
   const line = findVideoCutLines(view.state.doc.toString()).find((l) => l.lineEnd === lineEnd);
   if (!line) return false;
-  openCutPicker(view, line);
+  const text = view.state.doc.sliceString(line.lineFrom, line.lineEnd);
+  openCutPicker(view, line, cutIndexAt(text, head - line.lineFrom) ?? undefined);
   return true;
 }
 
@@ -75,15 +73,15 @@ class TuneButton extends WidgetType {
   }
 
   eq(other: TuneButton): boolean {
-    return other.line.field === this.line.field && other.line.source === this.line.source;
+    return other.line.source === this.line.source;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const btn = document.createElement('button');
     btn.className = 'cm-video-cut-btn';
     btn.textContent = '▶ Tune';
-    btn.title = `${this.line.field === 'to' ? 'Compare nearby end times by ear' : 'Compare nearby start times by ear'} (Alt-T)`;
-    btn.setAttribute('aria-label', `Tune ${this.line.field}::`);
+    btn.title = 'Compare nearby start and end times by ear (Alt-T on a time picks that one)';
+    btn.setAttribute('aria-label', 'Tune show::');
     btn.onmousedown = (e) => e.preventDefault();
     btn.onclick = (e) => {
       e.preventDefault();
@@ -142,7 +140,7 @@ const tuneTheme = EditorView.theme({
   '.cm-video-cut-btn:hover': { background: '#ccfbf1' },
 });
 
-/** A "▶ Tune" button after each `from::` / `to::` line of a video segment. */
+/** A "▶ Tune" button after the `show::` line of each video segment. */
 export function videoCutButtons(): Extension {
   return [tunePlugin, tuneTheme, keymap.of([{ key: 'Alt-t', run: tuneAtCursor }])];
 }

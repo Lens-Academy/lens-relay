@@ -16,6 +16,7 @@
 import { StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { PAGE_SOURCE, ReadAloudEngine, type ReadAloudHighlight } from '../../../lib/read-aloud/engine';
+import { bindMediaSession } from '../../../lib/read-aloud/media-session';
 import {
   buildMarkdownReading,
   docRangeOf,
@@ -82,10 +83,12 @@ export class ReadAloudController {
   private ownScrollUntil = 0;
   private unsubscribe: () => void;
   private unsubscribeHighlight: () => void;
+  private unbindMediaSession: () => void;
   private lastScrollPaused = false;
 
   constructor(private readonly view: EditorView) {
     this.unsubscribeHighlight = this.engine.onHighlight(h => this.highlight(h));
+    this.unbindMediaSession = bindMediaSession(this.engine);
     void readAloudAvailable().then(ok => { this.available = ok; });
 
     this.button = document.createElement('button');
@@ -161,6 +164,7 @@ export class ReadAloudController {
     this.unsubscribe();
     // Stopping clears the highlight; there is no view to dispatch to any more.
     this.unsubscribeHighlight();
+    this.unbindMediaSession();
     this.engine.destroy();
     this.button.remove();
     this.view.scrollDOM.removeEventListener('mousemove', this.onMouseMove);

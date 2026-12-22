@@ -20,6 +20,9 @@ import {
 import type { ViewUpdate, DecorationSet } from '@codemirror/view';
 import { criticMarkupKeymap, acceptChangeAtCursor, rejectChangeAtCursor, bulkChangeCount } from './criticmarkup-commands';
 import { parse, parseThreads, isAdjacentEditPair, type CriticMarkupRange } from '../../../lib/criticmarkup-parser';
+import { suggestionModeField, toggleSuggestionMode } from './suggestionMode';
+
+export { suggestionModeField, toggleSuggestionMode };
 
 export interface CriticMarkupCommentBadgeInfo {
   badgeNumber: number;
@@ -95,10 +98,6 @@ const LINE_CLASSES: Partial<Record<CriticMarkupRange['type'], string>> = {
   deletion: 'cm-deletion-line',
 };
 
-/**
- * StateEffect to toggle suggestion mode on/off.
- */
-export const toggleSuggestionMode = StateEffect.define<boolean>();
 
 export const setCommentBadgeMap = StateEffect.define<Map<number, CriticMarkupCommentBadgeInfo> | null>();
 
@@ -188,24 +187,6 @@ class CommentBadgesWidget extends WidgetType {
     return false; // Allow click events
   }
 }
-
-/**
- * StateField that tracks whether suggestion mode is active.
- * When true, edits are wrapped in CriticMarkup instead of being applied directly.
- */
-export const suggestionModeField = StateField.define<boolean>({
-  create() {
-    return false;
-  },
-  update(value, tr) {
-    for (const effect of tr.effects) {
-      if (effect.is(toggleSuggestionMode)) {
-        return effect.value;
-      }
-    }
-    return value;
-  },
-});
 
 /**
  * StateField that holds parsed CriticMarkup ranges from the document.
@@ -383,12 +364,12 @@ interface CommentBadge {
  * ({==text==}{>>…<<}) are in onHighlight (by each comment's from): their
  * number goes just after the highlight, not in the margin.
  */
-function commentBadges(state: EditorState, ranges: readonly CriticMarkupRange[]) {
+export function commentBadges(state: EditorState, ranges: readonly CriticMarkupRange[]) {
   const threads = parseThreads([...ranges]);
   const commentBadgeMap = new Map<number, CommentBadge>();
   // Translator from local CM positions to absolute Y.Text offsets
   const translateOffset = state.facet(commentOffsetTranslator);
-  const suppliedBadgeMap = state.field(commentBadgeMapField);
+  const suppliedBadgeMap = state.field(commentBadgeMapField, false) ?? null;
   if (suppliedBadgeMap) {
     for (const range of ranges) {
       if (range.type !== 'comment') continue;

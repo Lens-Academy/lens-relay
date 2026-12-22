@@ -43,6 +43,7 @@ import {
   resolveEventPosition,
 } from '../../../lib/activity';
 import type { DocActivityEvent } from '../../../lib/activity';
+import { visibleLineRanges } from './visibleLines';
 
 const AUTHORSHIP_MODES = ['hidden', 'gutter', 'expanded', 'inline'] as const;
 export type AuthorshipMode = (typeof AUTHORSHIP_MODES)[number];
@@ -657,7 +658,7 @@ class AuthorshipPlugin {
       return;
     }
 
-    for (const { from, to } of this.view.visibleRanges) {
+    for (const { from, to } of visibleLineRanges(this.view)) {
       const firstLine = this.view.state.doc.lineAt(from).number;
       const lastLine = this.view.state.doc.lineAt(to).number;
       // Expanded mode, blame-style: label only the first line of each
