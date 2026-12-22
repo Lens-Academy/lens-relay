@@ -107,4 +107,43 @@ describe("verifyCorrection", () => {
     const result = verifyCorrection(original, corrected);
     expect(result.stats.droppedNonFiller).toBe(2);
   });
+
+  // A talk on s-risks says the term dozens of times, and the captions write it
+  // as two words every time.
+  it("does not count joined words as inserted or dropped", () => {
+    const padding = Array(60).fill("padding").join(" ");
+    const original = words(
+      `reducing s risk and s risks from super intelligent ai in the data set ${padding}`,
+    );
+    const corrected = words(
+      `Reducing s-risk and s-risks from superintelligent AI in the dataset. ${padding}`,
+    );
+
+    const result = verifyCorrection(original, corrected);
+    expect(result.ok).toBe(true);
+    expect(result.stats.inserted).toBe(0);
+    expect(result.stats.droppedNonFiller).toBe(0);
+    expect(result.stats.lengthRatio).toBe(1);
+  });
+
+  it("still rejects joined words added beyond the ones spoken", () => {
+    const padding = Array(60).fill("padding").join(" ");
+    const original = words(`we discuss s risks ${padding}`);
+    const corrected = words(
+      `We discuss s-risks, s-risks, s-risks, s-risks. ${padding}`,
+    );
+
+    const result = verifyCorrection(original, corrected);
+    expect(result.ok).toBe(false);
+    expect(result.stats.inserted).toBe(3);
+  });
+
+  it("counts a joined word as inserted when its halves are still there", () => {
+    const padding = Array(60).fill("padding").join(" ");
+    const original = words(`we discuss s risks ${padding}`);
+    const corrected = words(`We discuss s risks, s-risks. ${padding}`);
+
+    // Split into its halves, the added "s-risks" is two words too many.
+    expect(verifyCorrection(original, corrected).stats.inserted).toBe(2);
+  });
 });

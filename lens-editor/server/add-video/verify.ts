@@ -77,6 +77,41 @@ function counts(words: string[]): Map<string, number> {
 }
 
 /**
+ * Count a word the cleanup joined ("s risks" → "s-risks", "data set" →
+ * "dataset") as the two words it came from; the prompt asks for such joins.
+ *
+ * Only copies the original does not hold as one word are split, each against
+ * its own adjacent pair in the original. The two halves are then compared like
+ * any other words, so a join added on top of the spoken ones still counts as
+ * inserted.
+ */
+function splitJoins(
+  original: string[],
+  corrCounts: Map<string, number>,
+): Map<string, number> {
+  const norm = original.map(normalize).filter((w) => w !== "");
+  const origCounts = counts(original);
+  const spare = new Map<string, number>();
+  for (const [word, n] of corrCounts) {
+    const extra = n - (origCounts.get(word) ?? 0);
+    if (extra > 0) spare.set(word, extra);
+  }
+
+  const result = new Map(corrCounts);
+  const add = (w: string, n: number) => result.set(w, (result.get(w) ?? 0) + n);
+  for (let i = 1; i < norm.length; i++) {
+    const joined = norm[i - 1] + norm[i];
+    const left = spare.get(joined) ?? 0;
+    if (!left) continue;
+    spare.set(joined, left - 1);
+    add(joined, -1);
+    add(norm[i - 1], 1);
+    add(norm[i], 1);
+  }
+  return result;
+}
+
+/**
  * How many of each word the cleanup may drop without it counting as content
  * loss, derived from where those words actually sit in the original.
  *
@@ -129,7 +164,7 @@ export function verifyCorrection(
   corrected: string[],
 ): VerificationResult {
   const origCounts = counts(original);
-  const corrCounts = counts(corrected);
+  const corrCounts = splitJoins(original, counts(corrected));
   const origTotal = [...origCounts.values()].reduce((a, b) => a + b, 0);
   const corrTotal = [...corrCounts.values()].reduce((a, b) => a + b, 0);
 
