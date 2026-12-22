@@ -4,6 +4,7 @@ import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { Defuddle } from "defuddle/node";
 import { extractHtmlMeta, dateFromUrl, fetchRawHtml, looksLikeBlockPage } from "./fetch";
+import { dateBesideHeading } from "./heading-date";
 import { assessExtraction, type Assessment } from "./confidence";
 import { findAdapter, adapterContext, type AdapterExtract } from "./adapters";
 import { normalizeArticleDom, isIntraWord, CELL_BREAK_ATTR, CELL_PIPE_ATTR } from "./normalize-dom";
@@ -17,7 +18,6 @@ import {
   stripSiteSuffix,
   splitAuthors,
   headingBesideTitle,
-  toIsoDate,
   isVideoEmbedUrl,
   videoEmbedMarker,
 } from "./adapters/util";
@@ -687,7 +687,6 @@ export async function extractArticle(
       bodyHtml: string;
       title: string;
       author: string[];
-      published: string;
       via: "defuddle" | "readability";
     }[] = [];
     try {
@@ -704,7 +703,6 @@ export async function extractArticle(
             siteName: htmlMeta.siteName,
           }),
           author: res.author ? splitAuthors(res.author) : [],
-          published: toIsoDate(res.published || ""),
           via: "defuddle",
         });
       }
@@ -724,7 +722,6 @@ export async function extractArticle(
             siteName: htmlMeta.siteName,
           }),
           author: article.byline ? splitAuthors(article.byline) : [],
-          published: toIsoDate(article.publishedTime || ""),
           via: "readability",
         });
       }
@@ -777,7 +774,9 @@ export async function extractArticle(
       chosen = {
         title: pick.c.title,
         author: pick.c.author,
-        published: pick.c.published,
+        // Not their own guess at a date: Defuddle takes the first <time> on the
+        // page, or any date just under the heading, whatever it is the date of.
+        published: "",
         via: pick.c.via,
         adapterAuthored: false,
       };
@@ -832,9 +831,11 @@ export async function extractArticle(
     : htmlMeta.author.length > 0
       ? htmlMeta.author
       : chosen.author;
-  const published = chosen.adapterAuthored
-    ? chosen.published || htmlMeta.published || dateFromUrl(url)
-    : htmlMeta.published || chosen.published || dateFromUrl(url);
+  const published =
+    chosen.published ||
+    htmlMeta.published ||
+    dateBesideHeading(html) ||
+    dateFromUrl(url);
   const siteName = chosen.siteName || htmlMeta.siteName;
 
   // Cite the canonical URL when one is declared. An adapter's own canonical (a

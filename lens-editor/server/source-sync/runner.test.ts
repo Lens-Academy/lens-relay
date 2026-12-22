@@ -42,9 +42,9 @@ function memoryFiles(initial: Record<string, string> = {}): SyncFiles & { files:
 const binding: SyncBinding = { source: DOC, target: "Lens Edu/Atlas/Chapter 1.md", author: ["Markov Grey"] };
 
 describe("syncBinding", () => {
-  it("writes a Lens article carrying the sync marker", async () => {
+  it("writes a Lens article carrying the sync marker, with no date nobody gave", async () => {
     const files = memoryFiles();
-    const outcome = await syncBinding(binding, { adapters: [fakeAdapter()], files, today: () => "2026-09-28" });
+    const outcome = await syncBinding(binding, { adapters: [fakeAdapter()], files });
     expect(outcome).toEqual({ target: binding.target, status: "written", warnings: [] });
     expect(files.files[binding.target]).toBe(
       [
@@ -53,7 +53,7 @@ describe("syncBinding", () => {
         "author:",
         '  - "Markov Grey"',
         `source_url: "${DOC}"`,
-        "published: 2026-09-28",
+        "published:",
         'description: "What AI can do."',
         "tags:",
         '  - "source-sync"',
@@ -73,14 +73,15 @@ describe("syncBinding", () => {
   it("leaves an up-to-date file alone and keeps its published date on later changes", async () => {
     const files = memoryFiles();
     const adapter = fakeAdapter();
-    await syncBinding(binding, { adapters: [adapter], files, today: () => "2026-09-28" });
+    await syncBinding(binding, { adapters: [adapter], files });
+    files.files[binding.target] = files.files[binding.target].replace("published:", "published: 2026-09-28");
 
-    const again = await syncBinding(binding, { adapters: [adapter], files, today: () => "2026-10-02" });
+    const again = await syncBinding(binding, { adapters: [adapter], files });
     expect(again.status).toBe("unchanged");
     expect(files.writes).toBe(1);
 
     adapter.body = "# One\n\nNew text.";
-    const changed = await syncBinding(binding, { adapters: [adapter], files, today: () => "2026-10-02" });
+    const changed = await syncBinding(binding, { adapters: [adapter], files });
     expect(changed.status).toBe("written");
     expect(publishedOf(files.files[binding.target])).toBe("2026-09-28");
   });
@@ -88,7 +89,7 @@ describe("syncBinding", () => {
   it("overwrites edits made to the synced copy", async () => {
     const files = memoryFiles();
     const adapter = fakeAdapter();
-    await syncBinding(binding, { adapters: [adapter], files, today: () => "2026-09-28" });
+    await syncBinding(binding, { adapters: [adapter], files });
     const synced = files.files[binding.target];
     files.files[binding.target] = synced.replace("Text.", "Edited in the editor.");
 
@@ -168,10 +169,21 @@ describe("publishedOf", () => {
     expect(publishedOf(file("sometime"))).toBeNull();
   });
 
-  it("reads a timestamp's date, and nothing from a malformed date", () => {
+  it("reads a date in another form as the same date", () => {
     const file = (date: string) => `---\ntitle: "T"\npublished: ${date}\n---\n\nBody\n`;
     expect(publishedOf(file("2024-03-15T10:00:00Z"))).toBe("2024-03-15");
-    expect(publishedOf(file("2024-3-5"))).toBeNull();
-    expect(publishedOf(file("2024-03-1"))).toBeNull();
+    for (const date of ["2024-3-5", "2024/03/05", "2024.03.05", "March 5, 2024", '"2024-03-05"']) {
+      expect(publishedOf(file(date)), date).toBe("2024-03-05");
+    }
+  });
+
+  // Prevents: a sync that erases the date because somebody suggested a change to it
+  it("ignores comments and suggestions that nobody accepted", () => {
+    const by = '{"author":"A","timestamp":1}@@';
+    const file = (date: string) => `---\ntitle: "T"\npublished: ${date}\n---\n\nBody\n`;
+    expect(publishedOf(file(`{--${by}2026-05-01--}{++${by}2025-01-02++}`))).toBe("2026-05-01");
+    expect(publishedOf(file(`{~~${by}2026-05-01~>2025-01-02~~}`))).toBe("2026-05-01");
+    expect(publishedOf(file(`2026-05-01 {>>${by}or 2025-01-02?<<}`))).toBe("2026-05-01");
+    expect(publishedOf(file(`{>>${by}2025-01-02?<<}`))).toBeNull();
   });
 });

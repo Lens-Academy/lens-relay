@@ -118,8 +118,6 @@ export interface FilesInput {
   /** The combined revision of the run (FilePlan.commit). */
   revision: string;
   syncRules: number;
-  /** YYYY-MM-DD, for a new article's `published`. */
-  today: string;
   newId: () => string;
 }
 
@@ -178,7 +176,7 @@ export function planAtlasFiles(input: FilesInput): FilePlan {
       title: text("title", plainTitle(planned.section.title)),
       author: list("author", own?.authors ?? config.authors),
       source_url: text("source_url", `${config.siteUrl}/${[chapter.facts.slug, planned.section.slug].filter(Boolean).join("/")}/`),
-      ...(data.published !== undefined && data.published !== null ? {} : { published: `published: ${input.today}` }),
+      ...(data.published === undefined ? { published: "published:" } : {}),
       tags: list("tags", [SYNC_TAG]),
       synced_from: marker(chapter.source.url),
     };

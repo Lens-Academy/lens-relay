@@ -11,8 +11,6 @@ export interface SyncOutcome {
 export interface SyncDeps {
   adapters: SourceAdapter[];
   files: SyncFiles;
-  /** Today's date as YYYY-MM-DD (injectable for tests). */
-  today?: () => string;
 }
 
 /**
@@ -29,8 +27,7 @@ export async function syncBinding(binding: SyncBinding, deps: SyncDeps): Promise
     const content = await adapter.pull(binding, (bytes) => deps.files.hostImage(binding.target, bytes));
     const { warnings } = content;
     const current = await deps.files.read(binding.target);
-    const today = deps.today?.() ?? new Date().toISOString().slice(0, 10);
-    const markdown = composeArticle(adapter.kind, content, binding, binding.published ?? publishedOf(current) ?? today);
+    const markdown = composeArticle(adapter.kind, content, binding, binding.published ?? publishedOf(current));
     if (markdown === current) return { target: binding.target, status: "unchanged", warnings };
 
     await deps.files.write(binding.target, markdown);

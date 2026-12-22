@@ -255,6 +255,13 @@ describe("direct source review", () => {
     expect(() => validateEditedArticle(article, article.replace("Original body text.\n", ""))).toThrow("body empty");
   });
 
+  it("lets the reviewer find a missing date or blank a wrong one, but not write anything else", () => {
+    const undated = article.replace("published: 2026-06-16", "published:");
+    expect(validateEditedArticle(undated, article).meta.published).toBe("2026-06-16");
+    expect(validateEditedArticle(article, undated).meta.published).toBe("");
+    expect(() => validateEditedArticle(article, article.replace("published: 2026-06-16", "published: unknown"))).toThrow("invalid date");
+  });
+
   it("preserves an intentionally absent source_url during retroactive review", () => {
     const withoutSourceUrl = article.replace('source_url: "https://example.com/source"\n', "");
     const result = validateEditedArticle(withoutSourceUrl, withoutSourceUrl);
@@ -264,7 +271,7 @@ describe("direct source review", () => {
 
 describe("buildMetadataNotice", () => {
   const plain = {
-    dateIsFallback: false,
+    dateMissing: false,
     authorIsFallback: false,
     forumAccounts: false,
     pdfProperties: false,
@@ -277,7 +284,7 @@ describe("buildMetadataNotice", () => {
 
   it("names each weak field", () => {
     const notice = (change: Partial<typeof plain>) => buildMetadataNotice({ ...plain, ...change });
-    expect(notice({ dateIsFallback: true })).toContain("`published` is only the import date");
+    expect(notice({ dateMissing: true })).toContain("`published` is blank");
     expect(notice({ authorIsFallback: true })).toContain("`author` is only the site's name");
     expect(notice({ forumAccounts: true })).toContain("forum accounts");
     expect(notice({ pdfProperties: true })).toContain("file properties");
@@ -297,7 +304,7 @@ describe("buildMetadataNotice", () => {
   });
 
   it("reaches the reviewer's prompt", () => {
-    const notice = buildMetadataNotice({ ...plain, dateIsFallback: true });
+    const notice = buildMetadataNotice({ ...plain, dateMissing: true });
     expect(buildVerifyPrompt("/tmp/review", 0, false, notice)).toContain(notice);
   });
 });

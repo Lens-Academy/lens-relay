@@ -159,7 +159,7 @@ async function processFormEmbed(
     signal?.throwIfAborted();
     console.warn(`[add-article] could not read the form's title, using "${form.provider} form": ${err}`);
   }
-  const meta = formEmbedMeta(form, title, createdDate);
+  const meta = formEmbedMeta(form, title);
   job.title = meta.title;
 
   const markdown = generateArticleMarkdown(meta, "", createdDate);
@@ -441,23 +441,16 @@ export function publisherFromUrl(url: string): string {
 }
 
 /**
- * The Lens Edu content schema requires non-empty title, author, source_url, and
- * published. Pages without a person byline or a publish date would otherwise
- * write empty fields that fail content validation. Fill them with real
- * fallbacks (never fabricated): the publication/site name for author, and the
- * import date as a last resort for published (a real timestamp the curator can
- * correct).
+ * The Lens Edu content schema requires a non-empty author. A page without a
+ * person's byline gets the publication or site name. A missing `published`
+ * stays blank, which the schema allows.
  */
-export function ensureRequiredMeta(
-  meta: ArticleMeta,
-  siteName: string,
-  createdDate: string,
-): ArticleMeta {
+export function ensureRequiredMeta(meta: ArticleMeta, siteName: string): ArticleMeta {
   const author =
     meta.author.length > 0
       ? meta.author
       : [siteName.trim() || publisherFromUrl(meta.source_url)].filter(Boolean);
-  return { ...meta, author, published: meta.published || createdDate };
+  return { ...meta, author };
 }
 
 /** The fragment of a submitted URL, unless it is a browser's text-highlight link. */
@@ -559,15 +552,15 @@ export async function processArticle(
   let ex = evidence.extraction;
   // Lets the queue grant a long article more time before its deadline.
   job.source_chars = Math.max(...availableExtractions.map((candidate) => candidate.body.length));
-  if (!ex.meta.title) {
-    const titledCandidate = availableExtractions.find((candidate) => !!candidate.meta.title);
-    if (titledCandidate) {
-      // Keep the preferred extraction's body as its own candidate. Metadata
-      // may be completed from the companion extraction without silently
-      // relabelling that companion body as the rendered candidate.
-      ex = { ...ex, meta: { ...ex.meta, title: titledCandidate.meta.title } };
-    }
-  }
+  // Keep the preferred extraction's body as its own candidate. Metadata may be
+  // completed from the companion extraction without silently relabelling that
+  // companion body as the rendered candidate.
+  const found = (field: "title" | "published") =>
+    availableExtractions.map((candidate) => candidate.meta[field]).find(Boolean) ?? "";
+  ex = {
+    ...ex,
+    meta: { ...ex.meta, title: ex.meta.title || found("title"), published: ex.meta.published || found("published") },
+  };
   if (evidence.manifest.linked_tables) {
     await reporter.programmatic({
       code: "programmatic.linked-tables-inlined",
@@ -605,7 +598,7 @@ export async function processArticle(
       `Extracted article suspiciously short (${ex.body.length} chars) — aborting`,
     );
   }
-  let meta = ensureRequiredMeta(ex.meta, ex.siteName, createdDate);
+  let meta = ensureRequiredMeta(ex.meta, ex.siteName);
   let body = ex.body;
   let requiredBodyPrefix = ex.requiredBodyPrefixMarkdown;
   job.title = meta.title;
@@ -910,9 +903,8 @@ export async function processArticle(
   const unrenderedExtraction = evidence.htmlCandidates?.unrendered;
   if (renderedExtraction && unrenderedExtraction) {
     const unrenderedMeta = ensureRequiredMeta(
-      unrenderedExtraction.meta,
+      { ...unrenderedExtraction.meta, published: unrenderedExtraction.meta.published || meta.published },
       unrenderedExtraction.siteName,
-      createdDate,
     );
     let unrenderedBody = unrenderedBodyResolved ?? unrenderedExtraction.body;
     const unrenderedFilenameBase = generateArticleFilenameBase(
@@ -980,8 +972,8 @@ export async function processArticle(
       reviewCandidates,
       [
         buildMetadataNotice({
+          dateMissing: !meta.published,
           // Either candidate may have found what the other missed.
-          dateIsFallback: availableExtractions.every((candidate) => !candidate.meta.published),
           authorIsFallback: availableExtractions.every((candidate) => candidate.meta.author.length === 0),
           forumAccounts: ex.via === "forum-adapter",
           pdfProperties: ex.via.startsWith("pdf"),

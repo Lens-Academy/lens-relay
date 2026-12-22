@@ -27,7 +27,6 @@ const reviewMocks = vi.hoisted(() => ({
 
 vi.mock("./fetch", () => ({ ...fetchMocks, MIN_ARTICLE_CHARS: 200 }));
 vi.mock("../add-video/relay-docs", () => relayMocks);
-vi.mock("./meta-normalize", () => ({ normalizeMetaWithLlm: vi.fn() }));
 vi.mock("./source-evidence", () => ({
   buildSourceEvidence: reviewMocks.buildSourceEvidence,
   writeSourceEvidence: reviewMocks.writeSourceEvidence,

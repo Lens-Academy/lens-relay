@@ -20,7 +20,6 @@ const relayMocks = vi.hoisted(() => ({
 }));
 const extractionMocks = vi.hoisted(() => ({
   extractArticle: vi.fn(),
-  normalizeMetaWithLlm: vi.fn(),
 }));
 const reviewMocks = vi.hoisted(() => ({
   buildSourceEvidence: vi.fn(),
@@ -39,9 +38,6 @@ function expectOnlyTheStub(): void {
 vi.mock("./fetch", () => ({ ...fetchMocks, MIN_ARTICLE_CHARS: 200 }));
 vi.mock("../add-video/relay-docs", () => relayMocks);
 vi.mock("./extract", () => ({ extractArticle: extractionMocks.extractArticle }));
-vi.mock("./meta-normalize", () => ({
-  normalizeMetaWithLlm: extractionMocks.normalizeMetaWithLlm,
-}));
 vi.mock("./source-evidence", () => ({
   buildSourceEvidence: reviewMocks.buildSourceEvidence,
   writeSourceEvidence: reviewMocks.writeSourceEvidence,
@@ -149,7 +145,7 @@ describe("processArticle table errors", () => {
     images: [],
   });
 
-  it("tells the reviewer which metadata is only a fallback", async () => {
+  it("tells the reviewer which metadata is missing or only a fallback", async () => {
     reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
     reviewMocks.buildSourceEvidence.mockResolvedValue({
       extraction: extractionOf({ author: [], published: "" }),
@@ -157,13 +153,23 @@ describe("processArticle table errors", () => {
     });
     await processArticle({ ...job(), url: "https://example.com/tables#theory-of-impact" });
     expect(noticeOf()).toEqual({
-      dateIsFallback: true,
+      dateMissing: true,
       authorIsFallback: true,
       forumAccounts: false,
       pdfProperties: false,
       urlFragment: "#theory-of-impact",
       title: meta.title,
     });
+  });
+
+  it("writes a blank date when nobody found one, never the import date", async () => {
+    reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
+    reviewMocks.buildSourceEvidence.mockResolvedValue({ extraction: extractionOf({ published: "" }), manifest });
+    await processArticle(job());
+    // Every write: the stub that is there while the import runs, then the article.
+    const written = relayMocks.createRelayDoc.mock.calls.map((call) => call[1] as string);
+    expect(written.length).toBeGreaterThan(0);
+    for (const markdown of written) expect(markdown).toMatch(/^published:$/m);
   });
 
   it("passes on a heading either candidate found", async () => {
@@ -176,7 +182,7 @@ describe("processArticle table errors", () => {
     expect(noticeOf()).toMatchObject({ pageHeading: "Table paper, in full", title: meta.title });
   });
 
-  it("does not call metadata a fallback when the other candidate found it", async () => {
+  it("uses the date the other candidate found, and does not call metadata a fallback then", async () => {
     reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
     const rendered = extractionOf({ author: [], published: "" });
     const unrendered = extractionOf({ published: "2020-05" });
@@ -195,7 +201,8 @@ describe("processArticle table errors", () => {
       originalMarkdown: markdown,
     }));
     await processArticle(job());
-    expect(noticeOf()).toMatchObject({ dateIsFallback: false, authorIsFallback: false });
+    expect(noticeOf()).toMatchObject({ dateMissing: false, authorIsFallback: false });
+    expect(relayMocks.createRelayDoc.mock.calls.at(-1)![1]).toMatch(/^published: 2020-05$/m);
   });
 
   it("flags forum accounts, PDF properties, and ignores a text-highlight link", async () => {

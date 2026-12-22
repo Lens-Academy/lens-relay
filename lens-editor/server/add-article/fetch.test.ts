@@ -110,7 +110,7 @@ describe("extractHtmlMeta", () => {
   // Prevents: wrong publication YEAR from edit timestamps — a 2021 post edited
   // in 2023 was imported as published 2023-05-31. Modified time is a
   // modification date, not a publication date; leave published empty instead
-  // (the pipeline falls back to the import date, which a curator can correct).
+  // (a curator can see that and fill it in).
   it("does NOT use modified time as the published date", () => {
     expect(
       extractHtmlMeta(
@@ -266,7 +266,7 @@ describe("normalizeDate hardening", () => {
     expect(extractHtmlMeta(html).published).toBe("2014-12-15");
   });
 
-  // Prevents: "2024 Spring" falling to the import date and "2020/12" gaining a
+  // Prevents: "2024 Spring" being dropped and "2020/12" gaining a
   // day the source never stated.
   it("keeps a partial date at the precision the source states", () => {
     const published = (content: string) =>
@@ -292,6 +292,14 @@ describe("normalizeDate hardening", () => {
     expect(extractHtmlMeta(ld).published).toBe("");
     const ld2 = `<script type="application/ld+json">{"@type":"BlogPosting","datePublished":"2021-04-07"}</script>`;
     expect(extractHtmlMeta(ld2).published).toBe("2021-04-07");
+  });
+
+  it("uses the date of a JSON-LD page only when no article has one", () => {
+    const page = '{"@type":["WebPage","FAQPage"],"datePublished":"2024-12-17T16:00:05+00:00"}';
+    const ld = (nodes: string) => `<script type="application/ld+json">{"@graph":[${nodes}]}</script>`;
+    expect(extractHtmlMeta(ld(page)).published).toBe("2024-12-17");
+    expect(extractHtmlMeta(ld(`${page},{"@type":"Article","datePublished":"2021-04-07"}`)).published).toBe("2021-04-07");
+    expect(extractHtmlMeta(ld('{"@type":"Event","datePublished":"2024-12-17"}')).published).toBe("");
   });
 });
 

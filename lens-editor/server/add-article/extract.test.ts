@@ -7,9 +7,10 @@ const FORUM_SHELL = (body: string, authorHref: string, authorText: string) => `
   <meta property="og:description" content="A test description." />
   <meta property="og:site_name" content="AI Alignment Forum" />
 </head><body>
+  <span>new comments since: <time datetime="2026-06-18T03:15:00Z">Today at 3:15 AM</time></span>
   <h1 class="PostsPageTitle-link">Test Post</h1>
   <span class="PostsAuthors-root">by <a class="UsersNameDisplay-noColor" href="${authorHref}">${authorText}</a></span>
-  <div class="PostsPageDate"><time datetime="2021-04-28T00:00:00Z">28th Apr 2021</time></div>
+  <span class="PostsPageDate-date"><time datetime="2021-04-28T00:00:00Z">28th Apr 2021</time></span>
   <div class="PostsPage-postContent instapaper_body ContentStyles-base content ContentStyles-postBody">
     ${body}
   </div>
@@ -40,6 +41,8 @@ describe("extractArticle — ForumMagnum adapter", () => {
     expect(ex.meta.author).toEqual(["Eliezer Yudkowsky"]);
     expect(ex.body).not.toContain("someone_else");
     expect(ex.meta.published).toBe("2021-04-28");
+    const revised = html.replace(/<time datetime="2021[^>]*>(.*?)<\/time>/, "<span>$1</span>");
+    expect((await extractArticle(revised, "https://www.lesswrong.com/posts/x/y")).meta.published).toBe("2021-04-28");
   });
 
   it("converts MathJax aria-label to LaTeX and markdown-it footnotes to [^n]", async () => {

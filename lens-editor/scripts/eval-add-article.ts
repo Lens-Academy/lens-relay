@@ -95,7 +95,7 @@ async function runEntry(
   const ex = await extractArticle(html, entry.url);
   const ms = Math.round(performance.now() - t0);
   const createdDate = new Date().toISOString().slice(0, 10);
-  const meta = ensureRequiredMeta(ex.meta, ex.siteName, createdDate);
+  const meta = ensureRequiredMeta(ex.meta, ex.siteName);
   const finalMd = generateArticleMarkdown(meta, ex.body, createdDate);
   await fs.writeFile(path.join(outDir, "body.md"), ex.body);
   await fs.writeFile(path.join(outDir, "final.md"), finalMd);

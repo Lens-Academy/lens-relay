@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getDocumentProxy, getMeta, extractText } from "unpdf";
 import { assessExtraction } from "./confidence";
-import { dateFromUrl, yearFromUrl, isValidYmd } from "./fetch";
+import { dateFromUrl, yearFromUrl, isValidYmd, settledDate } from "./fetch";
 import {
   extractPageImages,
   repeatedImageHashes,
@@ -499,10 +499,10 @@ export function derivePdfMeta(
   // (the authoring date). A year-only URL segment (e.g. a proceedings
   // ".../2017/...") also beats ModDate; ModDate is only the last resort.
   const published =
-    parsePdfDate(info.CreationDate) ||
+    settledDate(parsePdfDate(info.CreationDate)) ||
     dateFromUrl(sourceUrl) ||
     yearFromUrl(sourceUrl) ||
-    parsePdfDate(info.ModDate);
+    settledDate(parsePdfDate(info.ModDate));
 
   return { title, author, source_url: sourceUrl, published, description: "" };
 }

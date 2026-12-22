@@ -16,12 +16,16 @@ export interface MarkdownFile {
   body: string;
 }
 
-/** Split a file at its frontmatter. Throws on frontmatter that is not a YAML mapping. */
+/** `text` without its {>>comments<<}: one beside a blank field is not valid YAML. */
+export const withoutComments = (text: string): string => text.replace(/\{>>.*?<<\}/gs, "");
+
+/** Split a file at its frontmatter. Throws on frontmatter that is not a YAML
+ *  mapping once its comments are out; `head` keeps them. */
 export function splitFrontmatter(content: string): MarkdownFile {
   const text = content.replace(/\r\n/g, "\n");
   const match = text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
   if (!match) return { head: "", data: {}, body: text };
-  const data: unknown = parseYaml(match[1]) ?? {};
+  const data: unknown = parseYaml(withoutComments(match[1])) ?? {};
   if (typeof data !== "object" || Array.isArray(data)) throw new Error("frontmatter is not a list of fields");
   return { head: match[0], data: data as Record<string, unknown>, body: text.slice(match[0].length) };
 }

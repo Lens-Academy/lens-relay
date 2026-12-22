@@ -117,6 +117,7 @@ describe("importing a form URL", () => {
     const markdown = [...files.values()][0];
     expect(markdown).toContain('title: "Offboarding"');
     expect(markdown).toContain('source_url: "https://airtable.com/embed/appwUI4Pc2NJPOfmZ/pagHeZnPA3oHwu5Zc/form"');
+    expect(markdown).toMatch(/^published:$/m);
     expect(markdown).not.toContain("article-stub");
     expect(markdown).not.toContain("validator-ignore");
   });

@@ -31,27 +31,26 @@ describe("publisherFromUrl", () => {
 });
 
 describe("ensureRequiredMeta", () => {
-  // Prevents: empty author/published failing the Lens Edu content validator
+  // Prevents: empty author failing the Lens Edu content validator
   it("fills empty author with the site name", () => {
-    const out = ensureRequiredMeta(base, "BlueDot Impact", "2026-06-11");
+    const out = ensureRequiredMeta(base, "BlueDot Impact");
     expect(out.author).toEqual(["BlueDot Impact"]);
   });
 
   it("falls back author to the publisher from the URL when no site name", () => {
-    const out = ensureRequiredMeta(base, "", "2026-06-11");
+    const out = ensureRequiredMeta(base, "");
     expect(out.author).toEqual(["Bluedot"]);
   });
 
-  it("falls back empty published to the import date", () => {
-    const out = ensureRequiredMeta(base, "Site", "2026-06-11");
-    expect(out.published).toBe("2026-06-11");
+  // Prevents: an undated page imported as published today (221 articles by Dec 2026)
+  it("leaves a missing published date blank", () => {
+    expect(ensureRequiredMeta(base, "Site").published).toBe("");
   });
 
   it("keeps a real author and published untouched", () => {
     const out = ensureRequiredMeta(
       { ...base, author: ["Jane Doe"], published: "2020-01-02" },
       "Site",
-      "2026-06-11",
     );
     expect(out.author).toEqual(["Jane Doe"]);
     expect(out.published).toBe("2020-01-02");
