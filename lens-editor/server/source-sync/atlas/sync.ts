@@ -260,7 +260,7 @@ export async function syncAtlasCourse(config: AtlasCourseConfig, deps: AtlasSync
     if (value) revisions.set(docId, value);
   }
   const paths = await settledPaths(files, config, plan, state);
-  const filePlan = planAtlasFiles({ config, state, plan, paths, articles, revisions, charts: charts.kept, revision, syncRules: ATLAS_SYNC_RULES, today: now.toISOString().slice(0, 10), newId });
+  const filePlan = planAtlasFiles({ config, state, plan, paths, articles, revisions, charts: charts.kept, revision, syncRules: ATLAS_SYNC_RULES, newId });
   const { changed, written, moved, retired, warnings: applyWarnings } = await applyFilePlan(files, filePlan, { dryRun: options.dryRun });
   // What the run retired, each with its reason, first: it is what a person may need to act on.
   return done({ changed, written, moved, retired, warnings: [...filePlan.removes, ...applyWarnings, ...warnings] }, plan);

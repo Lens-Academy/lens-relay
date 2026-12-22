@@ -4,6 +4,7 @@ import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { Defuddle } from "defuddle/node";
 import { extractHtmlMeta, dateFromUrl, fetchRawHtml, looksLikeBlockPage } from "./fetch";
+import { dateBesideHeading } from "./heading-date";
 import { assessExtraction, type Assessment } from "./confidence";
 import { findAdapter, adapterContext, type AdapterExtract } from "./adapters";
 import { normalizeArticleDom, isIntraWord, CELL_BREAK_ATTR, CELL_PIPE_ATTR } from "./normalize-dom";
@@ -832,9 +833,12 @@ export async function extractArticle(
     : htmlMeta.author.length > 0
       ? htmlMeta.author
       : chosen.author;
-  const published = chosen.adapterAuthored
-    ? chosen.published || htmlMeta.published || dateFromUrl(url)
-    : htmlMeta.published || chosen.published || dateFromUrl(url);
+  const published =
+    (chosen.adapterAuthored
+      ? chosen.published || htmlMeta.published
+      : htmlMeta.published || chosen.published) ||
+    dateBesideHeading(html, url) ||
+    dateFromUrl(url);
   const siteName = chosen.siteName || htmlMeta.siteName;
 
   // Cite the canonical URL when one is declared. An adapter's own canonical (a

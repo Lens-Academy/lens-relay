@@ -13,13 +13,14 @@ function fileTitle(target: string): string {
 /**
  * A synced Lens article: the fields Lens Edu requires of an article (title,
  * author, source_url, published), then the sync marker the editor reads to
- * warn that edits here will be overwritten.
+ * warn that edits here will be overwritten. A null `published` is left blank:
+ * nobody has given the date.
  */
-export function composeArticle(kind: string, content: SourceContent, binding: SyncBinding, published: string): string {
+export function composeArticle(kind: string, content: SourceContent, binding: SyncBinding, published: string | null): string {
   const lines = ["---", `title: ${yamlQuote(binding.title ?? content.title ?? fileTitle(binding.target))}`, "author:"];
   for (const name of binding.author) lines.push(`  - ${yamlQuote(name)}`);
   lines.push(`source_url: ${yamlQuote(binding.sourceUrl ?? content.editUrl)}`);
-  lines.push(`published: ${published}`);
+  lines.push(published ? `published: ${published}` : "published:");
   if (content.description) lines.push(`description: ${yamlQuote(content.description)}`);
   lines.push("tags:", `  - ${yamlQuote(SYNC_TAG)}`);
   lines.push(`${SYNC_MARKER_KEY}:`, `  source: ${yamlQuote(kind)}`, `  url: ${yamlQuote(content.editUrl)}`);

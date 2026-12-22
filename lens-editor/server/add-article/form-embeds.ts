@@ -67,12 +67,12 @@ export function formTitleFromHtml(html: string, provider: string): string {
   return title.toLowerCase() === provider.toLowerCase() ? "" : title;
 }
 
-export function formEmbedMeta(form: FormEmbed, title: string, createdDate: string): ArticleMeta {
+export function formEmbedMeta(form: FormEmbed, title: string): ArticleMeta {
   return {
     title: title || `${form.provider} form`,
     author: [form.provider],
     source_url: form.embedUrl,
-    published: createdDate,
+    published: "", // a form states no date
     description: `An embedded ${form.provider} form. Show it in a lens with #### Embed and source:: this file.`,
   };
 }

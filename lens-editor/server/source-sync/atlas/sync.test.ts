@@ -105,7 +105,7 @@ describe("syncAtlasCourse: the first run", () => {
       title: "Introduction",
       author: ["Markov Grey", "Charbel-Raphaël Segerie"],
       source_url: "https://atlas.test/chapters/v1/capabilities/introduction/",
-      published: "2026-11-13",
+      published: null,
       tags: ["source-sync"],
       synced_from: { source: "atlas", url: link(DOC1) },
     });
@@ -162,9 +162,11 @@ describe("syncAtlasCourse: later runs", () => {
     expect(await syncAtlasCourse(config, { ...deps, now: () => minutes(20) })).toMatchObject({ upToDate: true });
   });
 
-  it("keeps a renamed section's id and moves its files", async () => {
+  it("keeps a renamed section's id and the date a person gave it, and moves its files", async () => {
     const { run, files, specs, data } = await course();
     const id = data(lensOf("Risks", "Misuse")).id;
+    const dated = articleOf("Risks", "Misuse");
+    files.files.set(dated, files.files.get(dated)!.replace(/^published:$/m, "published: 2025-05-01"));
     specs[1].sections[1].title = "Misuse Risks";
     const report = await run({}, minutes(10));
     expect(report.moved).toEqual([
@@ -175,7 +177,8 @@ describe("syncAtlasCourse: later runs", () => {
     expect(files.files.has(lensOf("Risks", "Misuse"))).toBe(false);
     expect(data(lensOf("Risks", "Misuse Risks"))).toMatchObject({ id, title: "Misuse Risks", upstream_key: "risks#misuse-risks" });
     expect(files.files.get(`${MODULES}/Chapter 2 - Risks.md`)).toContain("# Lens: Misuse Risks\nsource:: [[../../Lenses/Atlas Test/Atlas - Risks - Misuse Risks]]\n");
-    expect(data(articleOf("Risks", "Misuse Risks"))).toMatchObject({ title: "Misuse Risks", source_url: "https://atlas.test/chapters/v1/risks/misuse-risks/", published: "2026-11-13" });
+    expect(data(articleOf("Risks", "Misuse Risks"))).toMatchObject({ title: "Misuse Risks", source_url: "https://atlas.test/chapters/v1/risks/misuse-risks/" });
+    expect(files.files.get(articleOf("Risks", "Misuse Risks"))).toMatch(/^published: 2025-05-01$/m);
   });
 
   it("keeps a removed section for an hour, then retires it", async () => {

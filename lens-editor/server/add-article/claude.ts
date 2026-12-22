@@ -15,7 +15,7 @@ import type { ArticleMeta } from "./types";
 // hung Claude processes. Overridable for experiments.
 export const VERIFY_TIMEOUT_MS =
   (Number(process.env.CLAUDE_REVIEW_TIMEOUT_MINUTES) || 20) * 60_000;
-export const REVIEW_VERSION = "article-qc-v1.5";
+export const REVIEW_VERSION = "article-qc-v1.6";
 export const REVIEW_MODEL = "sonnet";
 export const MAX_REVIEW_ROUNDS = 3;
 export const DEFAULT_REVIEW_BUDGET_USD = 20;
@@ -203,8 +203,8 @@ The article.md you see already has the protected content restored; every other e
 
 /** Where the draft's metadata came from, when that is weaker than a stated byline or date. */
 export interface MetadataProvenance {
-  /** No date was found: `published` is the import date. */
-  dateIsFallback: boolean;
+  /** No date was found: `published` is blank. */
+  dateMissing: boolean;
   /** No byline was found: `author` is the site's name or a label from its domain. */
   authorIsFallback: boolean;
   /** `author` lists forum accounts. */
@@ -226,9 +226,9 @@ export interface MetadataProvenance {
  *  in the page but absent from its metadata. Empty when nothing needs saying. */
 export function buildMetadataNotice(provenance: MetadataProvenance): string {
   const notes: string[] = [];
-  if (provenance.dateIsFallback) {
+  if (provenance.dateMissing) {
     notes.push(
-      "`published` is only the import date, because the page's metadata gave none. Find the real date in the source: a dateline, the byline, a footer, JSON-LD or hydration data. A page dated only \"Updated <date>\" may use that date. If the source states no date at all, leave the field and say so in the discussion note.",
+      "`published` is blank, because the page's metadata gave no date. Find the real date in the source: a dateline, the byline, a footer, JSON-LD or hydration data. A page dated only \"Updated <date>\" may use that date. If the source states no date at all, leave `published` blank and say so in the discussion note. Never fill in the import date or a guess.",
     );
   }
   if (provenance.authorIsFallback) {

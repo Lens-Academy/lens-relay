@@ -358,7 +358,7 @@ function partialDate(s: string): string {
 
 /** Normalize a date string to YYYY-MM-DD (ISO, slashed, or parseable text), or
  *  to YYYY-MM / YYYY when that is all the source states. */
-function normalizeDate(s: string): string {
+export function normalizeDate(s: string): string {
   if (!s) return "";
   const m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if (m && isValidYmd(m[1], m[2], m[3])) {
@@ -486,8 +486,7 @@ export function extractHtmlMeta(html: string): HtmlMeta {
   // Publication-date tags only. article:modified_time / og:updated_time are
   // deliberately NOT in this chain — a modification date can trail publication
   // by years (a 2021 post edited in 2023 was imported as published 2023), and a
-  // wrong year is worse than an empty date (which falls back to the import date
-  // that a curator can correct).
+  // wrong year is worse than an empty date (which a curator can see and fill in).
   const published =
     metaContent(html, "article:published_time") ||
     metaContent(html, "datePublished") ||

@@ -314,7 +314,9 @@ export function revertProtectedEdits(
   if (!meta.title) throw new Error("reviewer left title empty");
   if (!meta.author.length) throw new Error("reviewer left author empty");
   // A source may state only a month or a year: Lens takes those as they are.
-  if (!/^\d{4}(-(0[1-9]|1[0-2])(-\d{2})?)?$/.test(meta.published)) {
+  // Blank means the source states no date; a date that was found stays.
+  const stillBlank = !meta.published && !scalar(original.attributes.published);
+  if (!stillBlank && !/^\d{4}(-(0[1-9]|1[0-2])(-\d{2})?)?$/.test(meta.published)) {
     throw new Error("reviewer left published as an invalid date");
   }
   if (!parseFrontmatter(markdown).body.replace(/%%[\s\S]*?%%/g, "").trim()) {

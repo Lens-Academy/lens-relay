@@ -149,7 +149,7 @@ describe("processArticle table errors", () => {
     images: [],
   });
 
-  it("tells the reviewer which metadata is only a fallback", async () => {
+  it("tells the reviewer which metadata is missing or only a fallback", async () => {
     reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
     reviewMocks.buildSourceEvidence.mockResolvedValue({
       extraction: extractionOf({ author: [], published: "" }),
@@ -157,13 +157,23 @@ describe("processArticle table errors", () => {
     });
     await processArticle({ ...job(), url: "https://example.com/tables#theory-of-impact" });
     expect(noticeOf()).toEqual({
-      dateIsFallback: true,
+      dateMissing: true,
       authorIsFallback: true,
       forumAccounts: false,
       pdfProperties: false,
       urlFragment: "#theory-of-impact",
       title: meta.title,
     });
+  });
+
+  it("writes a blank date when nobody found one, never the import date", async () => {
+    reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
+    reviewMocks.buildSourceEvidence.mockResolvedValue({ extraction: extractionOf({ published: "" }), manifest });
+    await processArticle(job());
+    // Every write: the stub that is there while the import runs, then the article.
+    const written = relayMocks.createRelayDoc.mock.calls.map((call) => call[1] as string);
+    expect(written.length).toBeGreaterThan(0);
+    for (const markdown of written) expect(markdown).toMatch(/^published:$/m);
   });
 
   it("passes on a heading either candidate found", async () => {
@@ -195,7 +205,7 @@ describe("processArticle table errors", () => {
       originalMarkdown: markdown,
     }));
     await processArticle(job());
-    expect(noticeOf()).toMatchObject({ dateIsFallback: false, authorIsFallback: false });
+    expect(noticeOf()).toMatchObject({ dateMissing: false, authorIsFallback: false });
   });
 
   it("flags forum accounts, PDF properties, and ignores a text-highlight link", async () => {
