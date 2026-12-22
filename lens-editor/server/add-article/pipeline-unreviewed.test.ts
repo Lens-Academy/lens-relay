@@ -20,7 +20,6 @@ const relayMocks = vi.hoisted(() => ({
 }));
 const extractionMocks = vi.hoisted(() => ({
   extractArticle: vi.fn(),
-  normalizeMetaWithLlm: vi.fn(),
 }));
 const reviewMocks = vi.hoisted(() => ({
   buildSourceEvidence: vi.fn(),
@@ -39,9 +38,6 @@ function expectOnlyTheStub(): void {
 vi.mock("./fetch", () => ({ ...fetchMocks, MIN_ARTICLE_CHARS: 200 }));
 vi.mock("../add-video/relay-docs", () => relayMocks);
 vi.mock("./extract", () => ({ extractArticle: extractionMocks.extractArticle }));
-vi.mock("./meta-normalize", () => ({
-  normalizeMetaWithLlm: extractionMocks.normalizeMetaWithLlm,
-}));
 vi.mock("./source-evidence", () => ({
   buildSourceEvidence: reviewMocks.buildSourceEvidence,
   writeSourceEvidence: reviewMocks.writeSourceEvidence,
