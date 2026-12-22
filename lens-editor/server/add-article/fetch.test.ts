@@ -293,6 +293,14 @@ describe("normalizeDate hardening", () => {
     const ld2 = `<script type="application/ld+json">{"@type":"BlogPosting","datePublished":"2021-04-07"}</script>`;
     expect(extractHtmlMeta(ld2).published).toBe("2021-04-07");
   });
+
+  it("uses the date of a JSON-LD page only when no article has one", () => {
+    const page = '{"@type":["WebPage","FAQPage"],"datePublished":"2024-12-17T16:00:05+00:00"}';
+    const ld = (nodes: string) => `<script type="application/ld+json">{"@graph":[${nodes}]}</script>`;
+    expect(extractHtmlMeta(ld(page)).published).toBe("2024-12-17");
+    expect(extractHtmlMeta(ld(`${page},{"@type":"Article","datePublished":"2021-04-07"}`)).published).toBe("2021-04-07");
+    expect(extractHtmlMeta(ld('{"@type":"Event","datePublished":"2024-12-17"}')).published).toBe("");
+  });
 });
 
 describe("isValidYmd — real-calendar validation (adversarial probe)", () => {

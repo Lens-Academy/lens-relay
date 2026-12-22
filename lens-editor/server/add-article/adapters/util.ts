@@ -104,12 +104,6 @@ export function splitAuthors(s: string): string[] {
     .filter(Boolean);
 }
 
-/** Pull a YYYY-MM-DD out of an arbitrary date-ish string ("" if none). */
-export function toIsoDate(s: string): string {
-  const m = String(s || "").match(/(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : "";
-}
-
 // Exact hostnames whose iframes we treat as embeddable video players. We only
 // ever pass these through as raw HTML — never arbitrary iframes. Matching is on
 // the PARSED hostname: a substring check would let "vimeo.com.evil.com",

@@ -1,4 +1,6 @@
+import { normalizeDate } from "../add-article/fetch";
 import { yamlQuote } from "../yaml";
+import { withoutComments, withoutSuggestions } from "./iliad/module-file";
 import { SYNC_MARKER_KEY } from "../../shared/source-sync";
 import type { SourceContent, SyncBinding } from "./types";
 
@@ -28,8 +30,10 @@ export function composeArticle(kind: string, content: SourceContent, binding: Sy
   return `${lines.join("\n")}\n\n${content.body.trim()}\n`;
 }
 
-/** The `published` date already in a file's frontmatter, so re-syncs keep it. */
+/** The `published` date already in a file's frontmatter, so re-syncs keep it.
+ *  A suggested change to it is not the date until somebody accepts it. */
 export function publishedOf(markdown: string | null): string | null {
-  const frontmatter = markdown?.match(/^---\n([\s\S]*?)\n---/)?.[1];
-  return frontmatter?.match(/^published:\s*["']?(\d{4}(?:-\d{2}-\d{2}|-\d{2})?)(?![\d-])/m)?.[1] ?? null;
+  const frontmatter = withoutComments(withoutSuggestions(markdown ?? "")).match(/^---\n([\s\S]*?)\n---/)?.[1];
+  const value = frontmatter?.match(/^published:[ \t]*["']?([^"'\n]*)/m)?.[1] ?? "";
+  return value.match(/^\d{4}(?:-\d{2}-\d{2}|-\d{2})?(?![\d./-])/)?.[0] ?? (normalizeDate(value) || null);
 }

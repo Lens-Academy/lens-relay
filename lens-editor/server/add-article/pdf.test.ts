@@ -327,6 +327,17 @@ describe("ocrSuspectWords", () => {
   });
 });
 
+describe("derivePdfMeta dates", () => {
+  // Prevents: the import date from a PDF that the site makes on request
+  it("ignores a file date of today", () => {
+    const today = `D:${new Date().toISOString().slice(0, 10).replace(/-/g, "")}120000Z`;
+    const published = (info: Record<string, string>, url: string) => derivePdfMeta(info, "# T", url).published;
+    expect(published({ CreationDate: today, ModDate: today }, "https://x.org/a.pdf")).toBe("");
+    expect(published({ CreationDate: today }, "https://x.org/2017/02/14/a.pdf")).toBe("2017-02-14");
+    expect(published({ CreationDate: "D:20240115120000Z" }, "https://x.org/a.pdf")).toBe("2024-01-15");
+  });
+});
+
 describe("isJunkInfoAuthor / derivePdfMeta junk authors", () => {
   const titlePage = "A Study\n\nJames Connell and Anne Kubisch\n\nAbstract\nText.";
 

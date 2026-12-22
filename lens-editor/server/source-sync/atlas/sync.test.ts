@@ -181,6 +181,17 @@ describe("syncAtlasCourse: later runs", () => {
     expect(files.files.get(articleOf("Risks", "Misuse Risks"))).toMatch(/^published: 2025-05-01$/m);
   });
 
+  // Prevents: a question on one article's blank date stopping the whole course
+  it("reads a file with a comment on its blank date, and keeps the comment", async () => {
+    const { run, files, specs } = await course();
+    const path = articleOf("Risks", "Misuse");
+    const commented = 'published: {>>{"author":"A","timestamp":1}@@which year?<<}';
+    files.files.set(path, files.files.get(path)!.replace(/^published:$/m, commented));
+    specs[1].sections[1].title = "Misuse Risks";
+    await run({}, minutes(10));
+    expect(files.files.get(articleOf("Risks", "Misuse Risks"))).toContain(commented);
+  });
+
   it("keeps a removed section for an hour, then retires it", async () => {
     const { run, files, specs, data } = await course();
     const gone = specs[0].sections.splice(2, 1)[0];

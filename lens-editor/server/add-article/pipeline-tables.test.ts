@@ -182,7 +182,7 @@ describe("processArticle table errors", () => {
     expect(noticeOf()).toMatchObject({ pageHeading: "Table paper, in full", title: meta.title });
   });
 
-  it("does not call metadata a fallback when the other candidate found it", async () => {
+  it("uses the date the other candidate found, and does not call metadata a fallback then", async () => {
     reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
     const rendered = extractionOf({ author: [], published: "" });
     const unrendered = extractionOf({ published: "2020-05" });
@@ -202,6 +202,7 @@ describe("processArticle table errors", () => {
     }));
     await processArticle(job());
     expect(noticeOf()).toMatchObject({ dateMissing: false, authorIsFallback: false });
+    expect(relayMocks.createRelayDoc.mock.calls.at(-1)![1]).toMatch(/^published: 2020-05$/m);
   });
 
   it("flags forum accounts, PDF properties, and ignores a text-highlight link", async () => {

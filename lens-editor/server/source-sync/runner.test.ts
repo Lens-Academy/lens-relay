@@ -169,10 +169,21 @@ describe("publishedOf", () => {
     expect(publishedOf(file("sometime"))).toBeNull();
   });
 
-  it("reads a timestamp's date, and nothing from a malformed date", () => {
+  it("reads a date in another form as the same date", () => {
     const file = (date: string) => `---\ntitle: "T"\npublished: ${date}\n---\n\nBody\n`;
     expect(publishedOf(file("2024-03-15T10:00:00Z"))).toBe("2024-03-15");
-    expect(publishedOf(file("2024-3-5"))).toBeNull();
-    expect(publishedOf(file("2024-03-1"))).toBeNull();
+    for (const date of ["2024-3-5", "2024/03/05", "2024.03.05", "March 5, 2024", '"2024-03-05"']) {
+      expect(publishedOf(file(date)), date).toBe("2024-03-05");
+    }
+  });
+
+  // Prevents: a sync that erases the date because somebody suggested a change to it
+  it("ignores comments and suggestions that nobody accepted", () => {
+    const by = '{"author":"A","timestamp":1}@@';
+    const file = (date: string) => `---\ntitle: "T"\npublished: ${date}\n---\n\nBody\n`;
+    expect(publishedOf(file(`{--${by}2026-05-01--}{++${by}2025-01-02++}`))).toBe("2026-05-01");
+    expect(publishedOf(file(`{~~${by}2026-05-01~>2025-01-02~~}`))).toBe("2026-05-01");
+    expect(publishedOf(file(`2026-05-01 {>>${by}or 2025-01-02?<<}`))).toBe("2026-05-01");
+    expect(publishedOf(file(`{>>${by}2025-01-02?<<}`))).toBeNull();
   });
 });

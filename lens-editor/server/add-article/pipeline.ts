@@ -439,11 +439,8 @@ export function publisherFromUrl(url: string): string {
 
 /**
  * The Lens Edu content schema requires a non-empty author. A page without a
- * person's byline gets the publication or site name.
- *
- * A missing `published` stays blank, which the schema allows. It used to become
- * the import date, which nobody could tell from a real one: learners and the
- * tutor were given it as the article's date.
+ * person's byline gets the publication or site name. A missing `published`
+ * stays blank, which the schema allows.
  */
 export function ensureRequiredMeta(meta: ArticleMeta, siteName: string): ArticleMeta {
   const author =
@@ -552,15 +549,15 @@ export async function processArticle(
   let ex = evidence.extraction;
   // Lets the queue grant a long article more time before its deadline.
   job.source_chars = Math.max(...availableExtractions.map((candidate) => candidate.body.length));
-  if (!ex.meta.title) {
-    const titledCandidate = availableExtractions.find((candidate) => !!candidate.meta.title);
-    if (titledCandidate) {
-      // Keep the preferred extraction's body as its own candidate. Metadata
-      // may be completed from the companion extraction without silently
-      // relabelling that companion body as the rendered candidate.
-      ex = { ...ex, meta: { ...ex.meta, title: titledCandidate.meta.title } };
-    }
-  }
+  // Keep the preferred extraction's body as its own candidate. Metadata may be
+  // completed from the companion extraction without silently relabelling that
+  // companion body as the rendered candidate.
+  const found = (field: "title" | "published") =>
+    availableExtractions.map((candidate) => candidate.meta[field]).find(Boolean) ?? "";
+  ex = {
+    ...ex,
+    meta: { ...ex.meta, title: ex.meta.title || found("title"), published: ex.meta.published || found("published") },
+  };
   if (evidence.manifest.linked_tables) {
     await reporter.programmatic({
       code: "programmatic.linked-tables-inlined",
@@ -899,7 +896,7 @@ export async function processArticle(
   const unrenderedExtraction = evidence.htmlCandidates?.unrendered;
   if (renderedExtraction && unrenderedExtraction) {
     const unrenderedMeta = ensureRequiredMeta(
-      unrenderedExtraction.meta,
+      { ...unrenderedExtraction.meta, published: unrenderedExtraction.meta.published || meta.published },
       unrenderedExtraction.siteName,
     );
     let unrenderedBody = unrenderedBodyResolved ?? unrenderedExtraction.body;
@@ -968,8 +965,8 @@ export async function processArticle(
       reviewCandidates,
       [
         buildMetadataNotice({
+          dateMissing: !meta.published,
           // Either candidate may have found what the other missed.
-          dateMissing: availableExtractions.every((candidate) => !candidate.meta.published),
           authorIsFallback: availableExtractions.every((candidate) => candidate.meta.author.length === 0),
           forumAccounts: ex.via === "forum-adapter",
           pdfProperties: ex.via.startsWith("pdf"),

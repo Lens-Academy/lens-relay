@@ -255,11 +255,11 @@ describe("direct source review", () => {
     expect(() => validateEditedArticle(article, article.replace("Original body text.\n", ""))).toThrow("body empty");
   });
 
-  it("lets a blank date stay blank or be found, but not a found date be blanked", () => {
+  it("lets the reviewer find a missing date or blank a wrong one, but not write anything else", () => {
     const undated = article.replace("published: 2026-06-16", "published:");
-    expect(validateEditedArticle(undated, undated).meta.published).toBe("");
     expect(validateEditedArticle(undated, article).meta.published).toBe("2026-06-16");
-    expect(() => validateEditedArticle(article, undated)).toThrow("invalid date");
+    expect(validateEditedArticle(article, undated).meta.published).toBe("");
+    expect(() => validateEditedArticle(article, article.replace("published: 2026-06-16", "published: unknown"))).toThrow("invalid date");
   });
 
   it("preserves an intentionally absent source_url during retroactive review", () => {

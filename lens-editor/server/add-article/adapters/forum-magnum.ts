@@ -1,4 +1,5 @@
 import type { AdapterContext, AdapterExtract, SiteAdapter } from "./types";
+import { normalizeDate } from "../fetch";
 import { cleanAuthorName, markLiteralDollars, stripSiteSuffix } from "./util";
 
 /**
@@ -7,7 +8,7 @@ import { cleanAuthorName, markLiteralDollars, stripSiteSuffix } from "./util";
  * server-rendered, differently-structured HTML. One adapter covers the family:
  * `extract` branches on which DOM it is looking at. For ForumMagnum we select
  * the post body, scope the byline to the post header (never commenters), and
- * read the publish date from the header <time>. For GreaterWrong we use its
+ * read the publish date from the header. For GreaterWrong we use its
  * own classes and also recover the canonical ForumMagnum URL from the page's
  * "LW link", so a mirror import cites (and dedups against) the real post.
  * LessWrong and Alignment Forum posts and wiki pages are read through the
@@ -517,8 +518,10 @@ export const forumMagnumAdapter: SiteAdapter = {
       .map((a) => cleanAuthorName(a.textContent || ""))
       .filter(Boolean);
 
-    const dateEl = doc.querySelector(".PostsPageDate time, time[datetime]");
-    const published = (dateEl?.getAttribute("datetime") || "").slice(0, 10);
+    // The post's own date only: other <time>s are its comments', or the page's.
+    // A post with revisions has it as text ("7th Nov 2025").
+    const dateEl = doc.querySelector(".PostsPageDate-date");
+    const published = normalizeDate(dateEl?.querySelector("time")?.getAttribute("datetime") || dateEl?.textContent || "");
 
     return {
       bodyHtml: bodyEl.innerHTML,

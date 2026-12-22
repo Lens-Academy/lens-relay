@@ -372,7 +372,7 @@ export function normalizeDate(s: string): string {
   // components: date-only text parses as local midnight, so UTC components
   // would be off by one east of Greenwich.
   if (!/\b(19|20)\d{2}\b/.test(s)) return "";
-  const t = Date.parse(s);
+  const t = Date.parse(s.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/i, "$1"));
   if (Number.isNaN(t)) return "";
   const d = new Date(t);
   const y = String(d.getFullYear());
@@ -380,6 +380,13 @@ export function normalizeDate(s: string): string {
   const day = String(d.getDate());
   if (!isValidYmd(y, mo, day)) return "";
   return `${y}-${mo.padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+
+/** `date`, or "" when it is yesterday or later: more likely a page's clock, a
+ *  file made on request or a coming event than the date of publication.
+ *  Yesterday counts because the page may be in another time zone. */
+export function settledDate(date: string, today = new Date()): string {
+  return date < new Date(today.getTime() - 86_400_000).toISOString().slice(0, 10) ? date : "";
 }
 
 /** Date embedded in a URL path, e.g. /2017/02/14/ or /2016/09/. */
@@ -512,7 +519,9 @@ export function extractHtmlMeta(html: string): HtmlMeta {
     metaContent(html, "og:site_name") ||
     metaContent(html, "application-name");
 
-  // JSON-LD often has the most reliable author/date info
+  // JSON-LD often has the most reliable author/date info. Many sites describe
+  // only the page, not an article; its date is used when nothing else has one.
+  let pageDate = "";
   const jsonLdBlocks = html.matchAll(
     /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
   );
@@ -523,6 +532,11 @@ export function extractHtmlMeta(html: string): HtmlMeta {
       for (const node of nodes) {
         if (!node || typeof node !== "object") continue;
         const type = String(node["@type"] ?? "");
+        // datePublished ONLY — dateModified is an edit stamp, and using it
+        // reintroduces the wrong-year bug the meta-tag chain above documents
+        // (a 2021 post edited in 2023 importing as published 2023).
+        const ldDate = typeof node.datePublished === "string" ? normalizeDate(node.datePublished) : "";
+        if (/Page\b/.test(type)) pageDate ||= ldDate;
         if (!/Article|BlogPosting|NewsArticle/i.test(type)) continue;
         if (meta.author.length === 0 && node.author) {
           const authors = Array.isArray(node.author)
@@ -536,14 +550,7 @@ export function extractHtmlMeta(html: string): HtmlMeta {
             )
             .filter(Boolean);
         }
-        // datePublished ONLY — dateModified is an edit stamp, and using it
-        // reintroduces the wrong-year bug the meta-tag chain above documents
-        // (a 2021 post edited in 2023 importing as published 2023).
-        const ldDate =
-          typeof node.datePublished === "string" ? node.datePublished : "";
-        if (!meta.published && ldDate) {
-          meta.published = normalizeDate(ldDate);
-        }
+        meta.published ||= ldDate;
         if (!meta.siteName && node.publisher) {
           const pub =
             typeof node.publisher === "string"
@@ -559,6 +566,7 @@ export function extractHtmlMeta(html: string): HtmlMeta {
       // ignore malformed JSON-LD
     }
   }
+  meta.published ||= pageDate;
 
   return meta;
 }
