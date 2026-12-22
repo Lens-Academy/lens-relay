@@ -19,6 +19,7 @@
 import { extractVideoInput } from "../../add-video/video-url";
 import { uniqueAnchors } from "./anchor";
 import { readSyncMarker, SYNC_MARKER_KEY } from "../../../shared/source-sync";
+import { chooseTagsToHeadings } from "../../../shared/lens-tags";
 import { LAYOUT, linkTarget, sourceLink, type Layout } from "./layout";
 import { ILIAD_SOURCE, readLensBody, type Card } from "./lens-file";
 import { blockFile, field, parseBlocks, splitFrontmatter, withoutSuggestions, type Block, type MarkdownFile } from "./module-file";
@@ -245,7 +246,8 @@ export async function readCourseState(files: CourseFiles, layout: Layout = LAYOU
 
   const readModule = async (path: string): Promise<ModuleState> => {
     const { content, published, file } = await readOwn(path, `The course file "${layout.course}" lists the module "${path}", which does not exist. To do: correct the "# Module:" link in the course file, or restore the module from the folder's trash (_trash/).`);
-    const blocks = await mapLimit(parseBlocks(file.body), 6, async (block): Promise<ModuleBlock> => {
+    // The sync works on choice groups as headings (course-files.ts writes them back as tags).
+    const blocks = await mapLimit(parseBlocks(chooseTagsToHeadings(file.body)), 6, async (block): Promise<ModuleBlock> => {
       const file = blockFile(block, path);
       if (!file) return block;
       if (!lensFiles.has(file)) lensFiles.set(file, readLens(file, path, block.title));

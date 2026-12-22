@@ -31,7 +31,7 @@ function atom(heading: string, words: number, text = prose(heading)): Atom {
 
 /** An atom that starts at an exercise: no heading, and the exercise's id as its anchor. */
 function exercise(id: string, words: number): Atom {
-  return { anchor: id, level: 5, title: "", words, parts: [{ kind: "text", markdown: `:::callout {title="Exercise" tone="amber"}\n${prose(id)}\n:::` }], links: [] };
+  return { anchor: id, level: 5, title: "", words, parts: [{ kind: "text", markdown: `<callout title="Exercise" tone="amber">\n\n${prose(id)}\n\n</callout>` }], links: [] };
 }
 
 const sheet = (slug: string, ...atoms: Atom[]) => ({ slug, atoms });
@@ -713,7 +713,8 @@ describe("fingerprint", () => {
 
   it("reads the same text the same as MDX and as Lens markdown", () => {
     const mdx = atom("", 40, '<Exercise id="ex-1">\n\n**Exercise 1.** Show that $G^\\Phi = G - \\Phi(s_0)$ holds for [every policy](/agency/rl#policies) in the class.\n\n</Exercise>');
-    const lensMarkdown = atom("", 40, ':::callout {title="Exercise" tone="amber"}\n**Exercise 3.** Show that $$G^\\Phi = G - \\Phi(s_0)$$ holds for [every policy](https://iliad-intensive.org/agency/rl#policies) in the class.\n:::');
+    // The callout's tag lines are left out, even with a title that holds a `>`.
+    const lensMarkdown = atom("", 40, '<callout title="Exercise > Task" tone="amber">\n\n**Exercise 3.** Show that $$G^\\Phi = G - \\Phi(s_0)$$ holds for [every policy](https://iliad-intensive.org/agency/rl#policies) in the class.\n\n</callout>');
     expect(print([mdx]).split("/")[3]).toBe(print([lensMarkdown]).split("/")[3]);
   });
 

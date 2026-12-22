@@ -43,6 +43,7 @@ import {
   resolveEventPosition,
 } from '../../../lib/activity';
 import type { DocActivityEvent } from '../../../lib/activity';
+import { visibleLineRanges } from './visibleLines';
 
 const AUTHORSHIP_MODES = ['hidden', 'gutter', 'expanded', 'inline'] as const;
 export type AuthorshipMode = (typeof AUTHORSHIP_MODES)[number];
@@ -448,10 +449,11 @@ class AuthorshipPlugin {
 
   /**
    * Hover tooltip. CodeMirror's `hoverTooltip` guards on
-   * `coordsAtPos(posAtCoords(mouse))`, and `posAtCoords` snaps to the end of
-   * the zero-width hidden-syntax spans of pending suggestions, so no text
-   * after a `{++…++}` on the same line ever got a tooltip. Resolve the DOM
-   * caret position ourselves (exact) and map it with `posAtDOM`.
+   * `coordsAtPos(posAtCoords(mouse))`, and `posAtCoords` can snap to the
+   * zero-size `.cm-hidden-syntax` spans livePreview hides markdown syntax with
+   * (bold markers, link brackets; CriticMarkup delimiters were such spans
+   * until they were replaced), so text beside them got no tooltip. Resolve
+   * the DOM caret position ourselves (exact) and map it with `posAtDOM`.
    */
   private handleTooltipHover(e: MouseEvent) {
     // Nothing to show: neither the author box nor the recent-changes note.
@@ -656,7 +658,7 @@ class AuthorshipPlugin {
       return;
     }
 
-    for (const { from, to } of this.view.visibleRanges) {
+    for (const { from, to } of visibleLineRanges(this.view)) {
       const firstLine = this.view.state.doc.lineAt(from).number;
       const lastLine = this.view.state.doc.lineAt(to).number;
       // Expanded mode, blame-style: label only the first line of each

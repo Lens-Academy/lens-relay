@@ -980,6 +980,11 @@ async fn validate_adhoc(
     }
 }
 
+/// The client for platform calls, shared with `meeting_doc_preview`.
+pub(super) fn platform_client() -> &'static reqwest::Client {
+    client()
+}
+
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {

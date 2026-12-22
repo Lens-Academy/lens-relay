@@ -5,7 +5,6 @@
 
 import { posix } from "node:path";
 import { createRelayDoc, readRelayDocText, resolveRelayDocIdByPath } from "../add-video/relay-docs";
-import { attachmentPublicUrl } from "../attachments/public-url";
 import { defaultAttachmentRouteDeps, importAttachment } from "../attachments/routes";
 import { PermanentImageError, type SyncFiles } from "./types";
 
@@ -14,14 +13,12 @@ function stemOf(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).replace(/-$/, "") || "synced";
 }
 
-/** Folders already reported as having no public attachment URL. */
-const unpublishedFolders = new Set<string>();
+const LENS_EDU_RAW = "https://raw.githubusercontent.com/Lens-Academy/lens-edu-staging/staging";
 
 /**
  * Host image bytes in the top-level `folder`, in a file named after `name`
- * and the bytes' hash; resolves to the URL to embed. That is the folder's
- * public mirror; a folder without one gets the path from the in-folder
- * directory `fromDir`, which only a local test folder should ever need.
+ * and the bytes' hash; resolves to the URL to embed. Outside Lens Edu (only
+ * a local test folder) that is the path from the in-folder directory `fromDir`.
  */
 export async function hostRelayImage(folder: string, name: string, bytes: Uint8Array, fromDir = "/"): Promise<string> {
   let path: string;
@@ -39,14 +36,10 @@ export async function hostRelayImage(folder: string, name: string, bytes: Uint8A
     throw new Error(`Relay: hosting an image failed: ${(err as Error).message}`);
   }
 
-  // Lens (and the editor preview) render only absolute image URLs.
-  const publicUrl = attachmentPublicUrl(folder, path);
-  if (publicUrl) return publicUrl;
-  if (!unpublishedFolders.has(folder)) {
-    unpublishedFolders.add(folder);
-    console.warn(`[source-sync] "${folder}" has no public attachment URL (ATTACHMENT_PUBLIC_URLS); images will not display`);
-  }
-  return posix.relative(fromDir, path);
+  // The converters write `![alt](url "chart id")`, which has no `![[...]]`
+  // form, so a synced image keeps the raw URL Lens Edu is published at.
+  if (folder !== "Lens Edu") return posix.relative(fromDir, path);
+  return `${LENS_EDU_RAW}${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** Relay failures named as the relay's (not Google's), with the path. */

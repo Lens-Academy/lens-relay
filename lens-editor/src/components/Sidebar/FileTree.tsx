@@ -1,6 +1,6 @@
-import { useState, useRef, useCallback, useEffect, useMemo, createContext, useContext } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, createContext, useContext } from 'react';
 import { Tree, TreeApi, type NodeApi } from 'react-arborist';
-import { createDragDropManager } from 'dnd-core';
+import { createDragDropManager, type DragDropManager } from 'dnd-core';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import { FileTreeNode } from './FileTreeNode';
 import { StickyScrollOverlay } from './StickyScrollOverlay';
@@ -10,8 +10,6 @@ import type { TreeNode } from '../../lib/tree-utils';
 
 const DragTargetCtx = createContext<string | null>(null);
 export const useDragTarget = () => useContext(DragTargetCtx);
-
-const sharedDndManager = createDragDropManager(HTML5Backend);
 
 /** Find the tree node ID whose docId matches the compound activeDocId. */
 function findNodeIdByDocId(nodes: TreeNode[], activeDocId: string): string | null {
@@ -72,6 +70,17 @@ export function FileTree({ data, onSelect, onMove, openAll, activeDocId }: FileT
     const ro = new ResizeObserver(([entry]) => setTreeHeight(entry.contentRect.height));
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // The drag backend listens on this tree's container, not the window: on the
+  // window it cancels every file drop, so the editor never sees a dropped image.
+  const dndManagerRef = useRef<DragDropManager | null>(null);
+  const [dndManager, setDndManager] = useState<DragDropManager | null>(null);
+  useLayoutEffect(() => { // before paint: the tree never shows empty
+    if (!dndManagerRef.current && containerRef.current) {
+      dndManagerRef.current = createDragDropManager(HTML5Backend, window, { rootElement: containerRef.current });
+    }
+    setDndManager(dndManagerRef.current);
   }, []);
 
   // Compute initial open state: top-level folders + ancestors of active doc
@@ -167,7 +176,7 @@ export function FileTree({ data, onSelect, onMove, openAll, activeDocId }: FileT
         </div>
       )}
       <DragTargetCtx.Provider value={dragTarget}>
-      <Tree<TreeNode>
+      {dndManager && <Tree<TreeNode>
         ref={treeRef}
         data={data}
         openByDefault={!!openAll}
@@ -177,7 +186,7 @@ export function FileTree({ data, onSelect, onMove, openAll, activeDocId }: FileT
         width="100%"
         height={treeHeight}
         overscanCount={5}
-        dndManager={sharedDndManager}
+        dndManager={dndManager}
         disableDrag={(data: TreeNode) => !onMove || !data || data.isFolder}
         disableDrop={({ parentNode, dragNodes }) => {
           if (!onMove) return true;
@@ -209,7 +218,7 @@ export function FileTree({ data, onSelect, onMove, openAll, activeDocId }: FileT
         }}
       >
         {FileTreeNode}
-      </Tree>
+      </Tree>}
       </DragTargetCtx.Provider>
       {treeRef.current && <StickyScrollOverlay treeApi={treeRef.current} />}
     </div>

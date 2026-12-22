@@ -18,6 +18,7 @@ import { Autolink, Emoji, Strikethrough, Subscript, Superscript, TaskList } from
 import type { BlockContext, Element, LeafBlock, LeafBlockParser, Line, MarkdownConfig } from '@lezer/markdown';
 import { tags as t } from '@lezer/highlight';
 import { WikilinkExtension } from './wikilinkParser';
+import { LensTagBlock } from './lensTagBlocks';
 
 const PIPE = 124;
 const BACKSLASH = 92;
@@ -141,10 +142,11 @@ export const WikilinkTable: MarkdownConfig = {
 /**
  * The editor's Markdown: `markdownLanguage`'s extensions (GFM, sub/superscript,
  * emoji, table folding) with WikilinkTable in place of GFM's Table, plus
- * wikilinks. Pass with `base: commonmarkLanguage`.
+ * wikilinks and Lens tag lines. Pass with `base: commonmarkLanguage`.
  */
 export const lensMarkdownExtensions: MarkdownConfig[] = [
   WikilinkExtension,
+  LensTagBlock,
   WikilinkTable,
   TaskList,
   Strikethrough,

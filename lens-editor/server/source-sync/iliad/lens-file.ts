@@ -6,16 +6,16 @@
  * a link to the video's transcript). Two things in a lens do not come from
  * the source and are carried from the old file into the new one:
  *
- *   - reading cards (`::card[[lens|title]]`, alone or inside a
- *     `:::require_x_optional_lenses{x=1}` list), which a person adds below
- *     the text that names the readings. A card whose reading is in a
+ *   - reading cards (`<card>[[lens|title]]</card>`), which a person adds
+ *     below the text that names the readings. A card whose reading is in a
  *     choice group of the module leaves the lens (course-files.ts);
  *   - which transcript a video belongs to.
  */
 
 import { yamlQuote } from "../../yaml";
+import { lensTagLine } from "../../../shared/lens-tags";
 import { SYNC_MARKER_KEY } from "../../../shared/source-sync";
-import { inert, linkTargets, linkTo, plainTitle, sourceLink } from "./layout";
+import { inert, linkTo, plainTitle, sourceLink } from "./layout";
 import { setFrontmatter, splitFrontmatter } from "./module-file";
 import type { Atom, AtomPart } from "./types";
 
@@ -27,8 +27,8 @@ export const ILIAD_SOURCE = "iliad";
 /**
  * Where a card stands: below the lines `after`, the `nth` time those lines
  * occur under its heading (0 for the first). `after` is the last line of
- * text before the card with the container fences (`:::`) that follow it:
- * a fence alone repeats too often to say where the card was. Empty lines
+ * text before the card with the tag lines (`</callout>`) that follow it:
+ * a tag line alone repeats too often to say where the card was. Empty lines
  * do not count. Null when the card opens a segment.
  */
 export interface CardPlace {
@@ -40,7 +40,7 @@ export interface CardPlace {
 export interface FoundCard extends CardPlace {
   /** Index in `headings` of the heading it follows; -1 when it stands before the lens's first heading. */
   heading: number;
-  /** The card line(s), or the whole `:::require_x_optional_lenses` list, as written. */
+  /** The card line(s), as written. */
   block: string;
 }
 
@@ -64,11 +64,16 @@ export interface LensBody {
 const SEGMENT = /^####\s+([^:\n]+?)(?::.*)?\s*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^[\\!]?#{2,4}\s+(\S.*?)\s*$/;
-const CARD = /^::card\[\[/;
-/** A card list of the hand import, `:::require_x_optional_lenses{x=k}`: k of its cards. */
-const CARD_LIST = /^:{3,}\s*require_x_optional_lenses\b(?:\{[^}]*?\bx\s*=\s*(\d+)[^}]*\})?/;
-const CONTAINER_OPEN = /^:{3,}\s*[\w-]/;
-const CONTAINER_CLOSE = /^:{3,}\s*$/;
+/**
+ * The start of a card line, up to its link: `<card>[[`, with attributes as
+ * the platform reads them (`<card allow-external>`, `<card x="y">`).
+ */
+const CARD_START = String.raw`<card(?:\s+[\w-]+(?:\s*=\s*"[^"]*")?)*\s*>\[\[`;
+const CARD = new RegExp(`^${CARD_START}`);
+/** Each card of a block: the link target, and its title if it has one. */
+const CARD_LINKS = new RegExp(`^${CARD_START}([^\\]|]+)(?:\\|([^\\]]*))?\\]\\]`, "gm");
+/** Whether `line` is a card. */
+export const isCard = (line: string): boolean => CARD.test(line);
 
 /** Marks the lines of `lines` that are code: a fence line or a line inside one (the CommonMark rule Lens uses). */
 function codeLines(lines: string[]): boolean[] {
@@ -110,16 +115,16 @@ function contentLines(segment: Segment): string[] {
 /** Without the empty lines around it. Spaces that end its last line stay: the text is a copy. */
 const trimBlankLines = (text: string): string => text.replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
 
-const FENCE_LINE = /^\s*:{3,}/;
+const isTagLine = (line: string): boolean => lensTagLine(line) !== null;
 
-/** The lines a card that follows `lines` is placed below: the last line of text and the fences after it. */
+/** The lines a card that follows `lines` is placed below: the last line of text and the tag lines after it. */
 function contextOf(lines: string[]): string[] | null {
   const context: string[] = [];
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trimEnd();
     if (!line) continue;
     context.unshift(line);
-    if (!FENCE_LINE.test(line)) break;
+    if (!isTagLine(line)) break;
   }
   return context.length ? context : null;
 }
@@ -171,13 +176,7 @@ export function readLensBody(body: string): LensBody {
       }
 
       let end = -1; // last line of the card block that starts here
-      if (!code[i] && CARD_LIST.test(line)) {
-        for (let j = i, depth = 0; j < lines.length; j++) {
-          if (CONTAINER_OPEN.test(lines[j])) depth++;
-          else if (CONTAINER_CLOSE.test(lines[j]) && --depth === 0) end = j;
-          if (end !== -1) break;
-        }
-      } else if (!code[i] && CARD.test(line)) {
+      if (!code[i] && CARD.test(line)) {
         end = i;
         for (let j = i + 1; j < lines.length && (CARD.test(lines[j]) || !lines[j].trim()); j++) {
           if (CARD.test(lines[j])) end = j;
@@ -294,15 +293,9 @@ function placeAtEnd(parts: Part[], card: Card): void {
   else parts.push({ text: card.block });
 }
 
-/** A card list as a choice: k, and the files of its cards (full paths). Null for cards that are not in a list. */
-export function cardChoice(block: string, lensPath: string): { pick: number; readings: string[] } | null {
-  const list = block.match(CARD_LIST);
-  return list ? { pick: Number(list[1] ?? 1), readings: linkTargets(block, lensPath) } : null;
-}
-
 /** The titles of the cards in a card block, for a person to recognise it: "CEV", "Corrigibility". */
 export function cardNames(block: string): string {
-  return [...block.matchAll(/^::card\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/gm)].map((m) => `"${(m[2] ?? m[1]).trim()}"`).join(", ");
+  return [...block.matchAll(CARD_LINKS)].map((m) => `"${(m[2] ?? m[1]).trim()}"`).join(", ");
 }
 
 /**

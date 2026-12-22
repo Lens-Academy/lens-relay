@@ -21,6 +21,7 @@ import type { AnchorCapture, PageProblem, Rect } from './bridge/protocol';
 import { SCRIPT_HOSTS } from './runtime/page-runtime';
 import { ReadAloudEngine } from '../../lib/read-aloud/engine';
 import { readAloudAvailable } from '../../lib/read-aloud/api';
+import { bindMediaSession } from '../../lib/read-aloud/media-session';
 import { ListenButton } from '../ReadAloud/ListenButton';
 import { ReadAloudBar } from '../ReadAloud/ReadAloudBar';
 
@@ -34,6 +35,9 @@ interface HtmlEditorProps {
   readOnly?: boolean;
   /** Stable document id; keys the page's per-viewer localStorage. */
   storageKey?: string;
+  /** The page asked for its sidebars closed: open it without the comments
+   *  column when it has no open comments (the reader's setting is kept). */
+  hideEmptyComments?: boolean;
 }
 
 const SCRIPT_HOST_NAMES = SCRIPT_HOSTS.map(host => host.replace('https://', '')).join(', ');
@@ -116,6 +120,7 @@ export function HtmlEditor({
   currentUser: currentUserProp,
   readOnly = false,
   storageKey,
+  hideEmptyComments = false,
 }: HtmlEditorProps) {
   const { displayName } = useDisplayName();
   const openQuickSwitcher = useContext(NavigationContext)?.openQuickSwitcher;
@@ -144,7 +149,13 @@ export function HtmlEditor({
   const previewRef = useRef<HtmlPreviewHandle>(null);
   // Read-aloud plays here; the preview frame supplies the sentences and highlights.
   const [readAloud] = useState(() => new ReadAloudEngine());
-  useEffect(() => () => readAloud.destroy(), [readAloud]);
+  useEffect(() => {
+    const unbind = bindMediaSession(readAloud);
+    return () => {
+      unbind();
+      readAloud.destroy();
+    };
+  }, [readAloud]);
   const [readAloudOn, setReadAloudOn] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -173,6 +184,15 @@ export function HtmlEditor({
     }
   }, []);
   const handleToggleComments = useCallback(() => setCommentsShown(!commentsVisible), [commentsVisible, setCommentsShown]);
+
+  // Once, when the page turns out to ask for its sidebars closed: hide the
+  // column for this visit only, without saving it as the reader's choice
+  const emptyCommentsHiddenRef = useRef(false);
+  useEffect(() => {
+    if (!hideEmptyComments || emptyCommentsHiddenRef.current) return;
+    emptyCommentsHiddenRef.current = true;
+    if (!comments.threads.some(t => t.status === 'open')) setCommentsVisible(false);
+  }, [hideEmptyComments, comments.threads]);
 
   // On a phone the desktop comment margin would leave the page a sliver of the
   // screen; comments open in a bottom sheet instead, as in the Markdown editor.

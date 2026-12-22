@@ -1,5 +1,10 @@
 import * as path from "node:path";
-import { checkRelayVideoIds, relayTranscriptFolder } from "../add-video/relay-docs";
+import {
+  checkRelayVideoIds,
+  readRelayDocAtPath,
+  relayArticleFolder,
+  relayTranscriptFolder,
+} from "../add-video/relay-docs";
 import { extractVideoInput } from "../add-video/video-url";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
@@ -7,7 +12,7 @@ import { importVideo } from "../add-video/pipeline";
 /**
  * Resolve the `__lensvideo:<url>__` markers that extraction emits for video
  * embeds (see adapters/util.ts videoEmbedMarker) into the platform's canonical
- * `::video[[../video_transcripts/…]]` directive:
+ * `<clip>[[../video_transcripts/…]]</clip>` tag (once `::video[[…]]`):
  *
  *   - a video that already has a transcript document on the relay is linked;
  *   - a YouTube video without one is imported first (transcript document, no
@@ -47,6 +52,49 @@ export function transcriptWikilinkTarget(transcriptPath: string): string {
     .replace(/\.md$/, "");
 }
 
+/** The transcripts the resolved embeds link to, keyed by their path in the
+ * content repo ("video_transcripts/x.md"), for the platform's validation: it
+ * sees only the files it is sent. */
+export async function readTranscriptFiles(
+  resolutions: VideoEmbedResolution[],
+  signal?: AbortSignal,
+  log: (message: string) => void = () => {},
+): Promise<Record<string, string>> {
+  const root = path.posix.dirname(relayArticleFolder());
+  const files: Record<string, string> = {};
+  for (const transcriptPath of new Set(resolutions.map((r) => r.transcriptPath))) {
+    if (!transcriptPath) continue;
+    try {
+      const text = await readRelayDocAtPath(transcriptPath, signal);
+      if (text === null) log(`transcript ${transcriptPath} not found for validation`);
+      else files[path.posix.relative(root, transcriptPath)] = text;
+    } catch (err) {
+      signal?.throwIfAborted();
+      log(`could not read transcript ${transcriptPath} for validation: ${err}`);
+    }
+  }
+  return files;
+}
+
+/** Content paths ("video_transcripts/x.md") of the transcripts the `<clip>`
+ * tags of the article at `articlePath` ("articles/a.md") reference. */
+export function clipTranscriptPaths(markdown: string, articlePath: string): string[] {
+  const paths = new Set<string>();
+  for (const m of markdown.matchAll(/<clip\b[^>]*>\[\[([^\]|#]+)[^\]]*\]\]<\/clip>/g)) {
+    const target = path.posix.join(path.posix.dirname(articlePath), m[1].trim());
+    // The platform takes transcripts from video_transcripts/ only.
+    if (target.startsWith("video_transcripts/")) {
+      paths.add(target.endsWith(".md") ? target : `${target}.md`);
+    }
+  }
+  return [...paths];
+}
+
+/** The embed of a transcript's video, alone on its line. */
+function clipTag(transcriptPath: string): string {
+  return `<clip>[[${transcriptWikilinkTarget(transcriptPath)}]]</clip>`;
+}
+
 /** Prefer the canonical watch URL over an embed/player URL for plain links,
  * preserving a timestamp (`t`/`start`) when the source link carried one. */
 function displayUrl(raw: string): string {
@@ -76,10 +124,10 @@ function displayUrl(raw: string): string {
 }
 
 /** Whether the marker at `offset` stands alone on an unindented line — the
- * only position where a `::video` directive is valid and renders. Markers
+ * only position where a `<clip>` tag is valid and renders. Markers
  * inside footnote definitions, list items, or other indented/inline contexts
  * must degrade to a plain link: the platform only resolves own-line top-level
- * imports, and a directive inside a footnote would break its continuation. */
+ * imports, and a clip inside a footnote would break its continuation. */
 function isTopLevelMarker(body: string, offset: number, length: number): boolean {
   const lineStart = body.lastIndexOf("\n", offset - 1) + 1;
   const prefix = body.slice(lineStart, offset);
@@ -122,15 +170,18 @@ export async function resolveVideoEmbeds(
     [...videoByUrl.values()].filter((v) => v !== null).map((v) => v!.video_id),
   )];
 
-  // Existing transcripts. A failed check degrades to "none found": importing
-  // an apparent duplicate converges on the same upserted document.
+  // Existing transcripts. A failed check links the videos instead of
+  // importing them: an import that cannot see the library could write a
+  // public second copy of a private video.
   let existing: Record<string, string | null> = {};
+  let lookupError: string | null = null;
   if (videoIds.length > 0) {
     try {
       existing = await checkRelayVideoIds(videoIds, signal);
     } catch (err) {
       signal?.throwIfAborted();
-      log(`video dedup check failed, importing without it: ${err}`);
+      lookupError = `could not look up whether the video is already in the library: ${err instanceof Error ? err.message : err}`;
+      log(`video dedup check failed, linking the videos instead: ${err}`);
     }
   }
 
@@ -155,13 +206,18 @@ export async function resolveVideoEmbeds(
         replacementByUrl.set(url, `<${displayUrl(url)}>`);
         return;
       }
+      if (lookupError) {
+        resolutions.push({ url, outcome: "import-failed", error: lookupError });
+        replacementByUrl.set(url, `<${displayUrl(url)}>`);
+        return;
+      }
       const existingPath = existing[video.video_id];
       if (existingPath) {
         const transcriptPath = (topFolder + existingPath).replace(/^\/+/, "");
         resolutions.push({ url, outcome: "linked-existing", transcriptPath });
         replacementByUrl.set(
           url,
-          `::video[[${transcriptWikilinkTarget(transcriptPath)}]]`,
+          clipTag(transcriptPath),
         );
         return;
       }
@@ -185,7 +241,7 @@ export async function resolveVideoEmbeds(
         resolutions.push({ url, outcome: "imported", transcriptPath });
         replacementByUrl.set(
           url,
-          `::video[[${transcriptWikilinkTarget(transcriptPath)}]]`,
+          clipTag(transcriptPath),
         );
       } catch (err) {
         signal?.throwIfAborted();
@@ -199,7 +255,7 @@ export async function resolveVideoEmbeds(
 
   const resolved = bodies.map((body) =>
     body.replace(VIDEO_MARKER_RE, (whole, url: string, offset: number) => {
-      // A `::video` directive is only valid alone on an unindented line; any
+      // A `<clip>` tag is only valid alone on an unindented line; any
       // other occurrence (footnote definition, list item, inline) degrades to
       // a plain link even when the video was imported for a top-level embed.
       if (!isTopLevelMarker(body, offset, whole.length)) return `<${displayUrl(url)}>`;

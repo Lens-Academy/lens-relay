@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseSections, calloutDepths } from "./parseSections";
+import { parseSections, calloutDepths, calloutTagAttributes } from "./parseSections";
 
 describe("parseSections", () => {
   it("returns empty for empty string", () => {
@@ -295,43 +295,96 @@ describe("parseSections", () => {
 });
 
 describe("callout headers", () => {
-  it("classifies Callout and End Callout headers at any level and keeps the title", () => {
-    const text = [
-      "#### Callout: Exercise",
-      "tone:: blue",
-      "#### Text",
-      "content:: Inside.",
-      "#### End Callout",
-      "#### Callout",
-      "#### End Callout",
-    ].join("\n");
-    const sections = parseSections(text);
-    expect(sections.map((s) => [s.type, s.label])).toEqual([
-      ["callout", "Callout: Exercise"],
-      ["text", "Text"],
-      ["end-callout", "End Callout"],
-      ["callout", "Callout"],
-      ["end-callout", "End Callout"],
-    ]);
-  });
-
   it("reports how deep each section sits in callout boxes", () => {
     const text = [
       "#### Text",
       "content:: Top.",
-      "#### Callout: Outer",
+      '<callout title="Outer">',
       "#### Text",
       "content:: One deep.",
-      "#### Callout: Inner",
+      '<callout title="Inner">',
       "#### Text",
       "content:: Two deep.",
-      "#### End Callout",
-      "#### End Callout",
+      "</callout>",
+      "</callout>",
       "#### Text",
       "content:: Top again.",
     ].join("\n");
     expect(calloutDepths(parseSections(text))).toEqual([
       0, 1, 1, 2, 2, 1, 0, 0,
     ]);
+  });
+
+  it("reads a <callout> pair around whole segments as the same box, title and attributes from the tag", () => {
+    const text = [
+      "#### Text",
+      "content:: Top.",
+      '<callout title="Outer" tone="blue" collapse="closed">',
+      "#### Text",
+      "content:: One deep.",
+      '<callout title="Inner">',
+      "#### Text",
+      "content:: Two deep.",
+      "</callout>",
+      "</callout>",
+      "<callout>",
+      "",
+      "#### Text",
+      "content:: Untitled box.",
+      "",
+      "</callout>",
+      "#### Text",
+      "content:: Top again.",
+    ].join("\n");
+    const sections = parseSections(text);
+    expect(sections.map((s) => [s.type, s.label, s.level])).toEqual([
+      ["text", "Text", 4],
+      ["callout", "Callout: Outer", 4],
+      ["text", "Text", 4],
+      ["callout", "Callout: Inner", 4],
+      ["text", "Text", 4],
+      ["end-callout", "End Callout", 4],
+      ["end-callout", "End Callout", 4],
+      ["callout", "Callout", 4],
+      ["text", "Text", 4],
+      ["end-callout", "End Callout", 4],
+      ["text", "Text", 4],
+    ]);
+    expect(calloutDepths(sections)).toEqual([0, 1, 1, 2, 2, 1, 0, 1, 1, 0, 0]);
+    expect(sections[1].content).toBe('<callout title="Outer" tone="blue" collapse="closed">\n');
+    expect(sections.map((s) => s.content).join("")).toBe(text);
+    expect(calloutTagAttributes(sections[1])).toEqual({ title: "Outer", tone: "blue", collapse: "closed" });
+    expect(calloutTagAttributes(sections[3])).toEqual({ title: "Inner" });
+    expect(calloutTagAttributes(sections[2])).toBeNull();
+  });
+
+  it("leaves a <callout> inside a segment's text as text", () => {
+    const text = [
+      "#### Text",
+      "content::",
+      '<callout title="Hint" collapse="closed">',
+      "",
+      "Try n = 2.",
+      "",
+      "</callout>",
+      "<callout>",
+      "#### Text",
+      "content:: An opening line with no closing one is text too.",
+    ].join("\n");
+    expect(parseSections(text).map((s) => s.type)).toEqual(["text", "text"]);
+  });
+
+  it("boxes segments only under the platform's rule: a segment header or a question embed between the tags", () => {
+    const types = (inner: string[]) =>
+      parseSections(["#### Text", "content:: Before.", "<callout>", ...inner, "</callout>"].join("\n")).map((s) => s.type);
+    // A `#### ` heading that is no segment type is text, the box with it.
+    expect(types(["#### Background", "Words."])).toEqual(["text", "heading"]);
+    // A lone question embed is a segment: the box holds it.
+    expect(types(["![[../Questions/q1]]"])).toEqual(["text", "callout", "end-callout"]);
+    expect(types(["#### Chat: Discuss", "instructions:: Talk."])).toEqual(["text", "callout", "chat", "end-callout"]);
+    // Single-quoted attributes are no tag for the platform, so the lines are text.
+    expect(
+      parseSections(["<callout title='x'>", "#### Text", "content:: In.", "</callout>"].join("\n")).map((s) => s.type),
+    ).toEqual(["body", "text"]);
   });
 });

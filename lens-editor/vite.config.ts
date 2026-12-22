@@ -75,7 +75,7 @@ export default defineConfig(() => {
       configureServer(server) {
         // Validate share token on /api/relay/ proxy requests
         server.middlewares.use('/api/relay', async (req, res, next) => {
-          const { validateProxyToken, checkProxyAccessWithBody, isBodyCheckedRequest } = await import('./server/relay-proxy-auth.ts');
+          const { validateProxyToken, checkProxyAccessWithBody, isBodyCheckedRequest, scopeRelayPath, relayBodyFor } = await import('./server/relay-proxy-auth.ts');
 
           const shareToken = req.headers['x-share-token'] as string | undefined;
           const auth = validateProxyToken(shareToken);
@@ -112,6 +112,13 @@ export default defineConfig(() => {
             res.writeHead(403, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: access.reason || 'Access denied' }));
             return;
+          }
+
+          req.url = scopeRelayPath(req.method || 'GET', fullUrl, auth);
+
+          const forwardBody = (req as any).relayProxyBody as Buffer | undefined;
+          if (forwardBody) {
+            (req as any).relayProxyBody = relayBodyFor(req.method || 'GET', pathOnly, auth, parsedBody, forwardBody, allowedFolderName);
           }
 
           delete req.headers['x-share-token'];
@@ -271,6 +278,18 @@ export default defineConfig(() => {
       loadApp: async () => {
         const { createHistoryRoutes } = await import('./server/history/routes.ts');
         return createHistoryRoutes();
+      },
+    });
+  }
+
+  /** Dev /api/meeting-doc-preview ("Create Google Doc" on meeting docs; LENS_PLATFORM_URL, ADHOC_VALIDATION_SECRET). */
+  function meetingDocPlugin(): Plugin {
+    return honoDevPlugin({
+      name: 'meeting-doc-api',
+      path: '/api/meeting-doc-preview',
+      loadApp: async () => {
+        const { createMeetingDocRoutes } = await import('./server/meeting-doc/routes.ts');
+        return createMeetingDocRoutes();
       },
     });
   }
@@ -470,7 +489,7 @@ export default defineConfig(() => {
   }
 
   return {
-    plugins: [react(), tailwindcss(), basicSsl(), bridgeBundlePlugin(), relayProxyAuthPlugin(), shareTokenAuthPlugin(), addArticlePlugin(), attachmentsPlugin(), promotionPlugin(), contentStatusPlugin(), ttsPlugin(), jevPlugin(), historyPlugin(), blobFetchPlugin(), blobUploadPlugin(), ...(useLocalRelay ? [blobServePlugin(), sourceSyncPlugin()] : [])],
+    plugins: [react(), tailwindcss(), basicSsl(), bridgeBundlePlugin(), relayProxyAuthPlugin(), shareTokenAuthPlugin(), addArticlePlugin(), attachmentsPlugin(), promotionPlugin(), contentStatusPlugin(), meetingDocPlugin(), ttsPlugin(), jevPlugin(), historyPlugin(), blobFetchPlugin(), blobUploadPlugin(), ...(useLocalRelay ? [blobServePlugin(), sourceSyncPlugin()] : [])],
     server: {
       port: parseInt(process.env.VITE_PORT || String(defaultVitePort), 10),
       host: true,

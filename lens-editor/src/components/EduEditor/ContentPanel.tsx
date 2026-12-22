@@ -2,7 +2,11 @@ import { useEffect, useState, useRef, type ReactNode } from "react";
 import type { Section } from "../SectionEditor/parseSections";
 import { findOrphanCommentOffsets } from "./orphan-comments";
 import { OrphanCommentAnchors } from "./OrphanCommentAnchors";
-import { parseSections, calloutDepths } from "../SectionEditor/parseSections";
+import {
+  parseSections,
+  calloutDepths,
+  calloutTagAttributes,
+} from "../SectionEditor/parseSections";
 import {
   parseFields,
   parseFrontmatterFields,
@@ -160,7 +164,7 @@ export function ContentPanel({
   const { getOrConnect } = useDocConnection();
   const { metadata, folderNames } = useNavigation();
   const [sections, setSections] = useState<Section[]>([]);
-  // How deep each section sits in `#### Callout:` boxes (indented below)
+  // How deep each section sits in callout boxes (indented below)
   const depths = calloutDepths(sections);
   const [synced, setSynced] = useState(false);
   const [frontmatter, setFrontmatter] = useState<Map<string, string>>(
@@ -308,7 +312,7 @@ export function ContentPanel({
     const clickPos = view.posAtCoords({ x: e.clientX, y: e.clientY });
     if (clickPos == null) return;
 
-    const markupItems = getContextMenuItems(view, clickPos);
+    const markupItems = getContextMenuItems(view, clickPos, e.target);
     const items: ContextMenuItem[] = [...markupItems];
     if (onRequestAddComment) {
       items.push({
@@ -938,8 +942,7 @@ export function ContentPanel({
             // Video segment — source inherits from previous video segment
             if (section.type === "video") {
               let videoSource = fields.get("source")?.trim();
-              const from = fields.get("from") ?? undefined;
-              const to = fields.get("to") ?? undefined;
+              const show = fields.get("show") ?? undefined;
 
               if (!videoSource) {
                 for (let j = i - 1; j >= 0; j--) {
@@ -969,8 +972,7 @@ export function ContentPanel({
               return (
                 <VideoRenderer
                   key={i}
-                  fromTime={from}
-                  toTime={to}
+                  show={show}
                   videoSourceWikilink={videoSource}
                   lensSourcePath={lensPath}
                 />
@@ -983,12 +985,14 @@ export function ContentPanel({
               const title = section.label.startsWith("Callout:")
                 ? section.label.slice("Callout:".length).trim()
                 : undefined;
+              // `<callout tone="..." collapse="...">`
+              const tag = calloutTagAttributes(section);
               return (
                 <CalloutRenderer
                   key={i}
                   title={title}
-                  tone={fields.get("tone")}
-                  collapse={fields.get("collapse")}
+                  tone={tag?.tone}
+                  collapse={tag?.collapse}
                   onStartEdit={() => startEditingSection(i)}
                 />
               );

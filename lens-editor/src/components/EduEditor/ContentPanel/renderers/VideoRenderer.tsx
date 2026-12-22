@@ -1,8 +1,7 @@
 import { VideoExcerptEmbed } from '../../VideoExcerptEmbed';
 
 interface VideoRendererProps {
-  fromTime?: string;
-  toTime?: string;
+  show?: string;
   videoSourceWikilink: string;
   lensSourcePath: string;
 }

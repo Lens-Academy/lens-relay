@@ -8,7 +8,7 @@ import {
   type Word,
 } from '../../lib/videoCuts';
 import { loadYouTubeApi, type YouTubePlayer } from '../../lib/youtubeApi';
-import type { SegmentTimeField } from '../../lib/segmentTime';
+import type { CutEdge } from '../../lib/segmentTime';
 
 const STEPS = [0.1, 0.25, 0.5, 1];
 const LEADS = [1.5, 2.5, 4];
@@ -16,19 +16,27 @@ const POLL_MS = 20;
 const GAP_BETWEEN_MS = 450;
 const START_TIMEOUT_MS = 8000;
 
+/** One cut of a `show::` line: a part's start or end. */
+export interface Cut {
+  edge: CutEdge;
+  /** As written: a time, or the keyword `start` / `end`. */
+  text: string;
+  /** In seconds; null when unknown (`end` of a transcript without `to:`). */
+  time: number | null;
+}
+
 interface CutPickerProps {
   videoId: string;
   /** Word timings from the transcript's sidecar; null when it has none. */
   words: Word[] | null;
-  /** Current `from::` / `to::` in seconds (`to` may be missing). */
-  from: number;
-  to: number | null;
-  /** Writes the chosen time into the segment; absent when the viewer may
-   *  not edit. */
-  onUse?: (field: SegmentTimeField, value: string) => void;
+  /** The `show::` line's cuts, in order. */
+  cuts: Cut[];
+  /** Writes the chosen time as cut `index`; absent when the viewer may not
+   *  edit. */
+  onUse?: (index: number, value: string) => void;
   onClose: () => void;
-  /** Which time to tune first. */
-  initialField?: SegmentTimeField;
+  /** Which cut to tune first; default the first with a known time. */
+  initialCut?: number;
   title?: string;
 }
 
@@ -37,9 +45,14 @@ interface CutPickerProps {
  * the current one, each playing the seconds that lead up to it (end) or
  * follow it (start), stopped the way the platform stops a clip.
  */
-export function CutPicker({ videoId, words, from, to, onUse, onClose, initialField, title }: CutPickerProps) {
-  const [field, setField] = useState<SegmentTimeField>(initialField ?? (to !== null ? 'to' : 'from'));
-  const current = field === 'to' ? to : from;
+export function CutPicker({ videoId, words, cuts, onUse, onClose, initialCut, title }: CutPickerProps) {
+  const [index, setIndex] = useState<number>(() =>
+    initialCut !== undefined && cuts[initialCut]?.time != null
+      ? initialCut
+      : Math.max(0, cuts.findIndex((c) => c.time !== null)),
+  );
+  const current = cuts[index]?.time ?? null;
+  const edge: CutEdge = cuts[index]?.edge ?? 'start';
   const [step, setStep] = useState(0.25);
   const [lead, setLead] = useState(2.5);
   const [centre, setCentre] = useState<number>(current ?? 0);
@@ -132,8 +145,8 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
         volumeRef.current = player.getVolume() || volumeRef.current;
       }
       stop();
-      const startAt = field === 'to' ? Math.max(0, cut - lead) : cut;
-      const stopAt = field === 'to' ? cut : cut + lead;
+      const startAt = edge === 'end' ? Math.max(0, cut - lead) : cut;
+      const stopAt = edge === 'end' ? cut : cut + lead;
       const volume = volumeRef.current;
       setPlaying(cut);
       player.seekTo(startAt, true);
@@ -179,7 +192,7 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
         }, POLL_MS);
       });
     },
-    [field, lead, stop],
+    [edge, lead, stop],
   );
 
   const row = useMemo(() => candidates(centre, step), [centre, step]);
@@ -239,7 +252,7 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
     return out;
   }, [words, centre]);
 
-  const label = field === 'to' ? 'End' : 'Start';
+  const label = edge === 'end' ? 'End' : 'Start';
   const unchanged = current !== null && Math.abs(selected - current) < 0.005;
 
   return (
@@ -255,23 +268,30 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
       <div className="flex flex-wrap items-center gap-3 mb-3">
         {title && <div className="font-medium text-gray-800 truncate max-w-[320px]" title={title}>{title}</div>}
         <div className="inline-flex rounded-md border border-gray-200 overflow-hidden" role="tablist">
-          {(['from', 'to'] as const).map((f) => (
+          {cuts.map((c, i) => (
             <button
-              key={f}
+              key={i}
               role="tab"
-              aria-selected={field === f}
+              aria-selected={index === i}
+              disabled={c.time === null}
+              title={
+                c.time === null
+                  ? /^end$/i.test(c.text)
+                    ? 'The transcript has no to: time, so this end is not known'
+                    : `${c.text} is not a time the platform reads`
+                  : undefined
+              }
               onClick={() => {
                 stop();
-                setField(f);
-                // Switching between start and end re-centres on that time
-                const t = (f === 'to' ? to : from) ?? 0;
-                setCentre(t);
-                setSelected(t);
+                setIndex(i);
+                // Switching cuts re-centres on that time
+                setCentre(c.time ?? 0);
+                setSelected(c.time ?? 0);
               }}
-              className={`px-3 py-1 text-xs font-medium ${field === f ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+              className={`px-3 py-1 text-xs font-medium tabular-nums disabled:opacity-40 ${i > 0 ? (c.edge === 'start' ? 'border-l-2 border-gray-300' : 'border-l border-gray-200') : ''} ${index === i ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
             >
-              {f === 'from' ? 'Start' : 'End'} ({f}::{' '}
-              {(f === 'to' ? to : from) !== null ? formatTime((f === 'to' ? to : from)!) : 'none'})
+              {c.edge === 'start' ? 'Start' : 'End'} {c.time === null ? c.text : formatTime(c.time)}
+              {c.time !== null && /^(start|end)$/i.test(c.text) && ` (${c.text})`}
             </button>
           ))}
         </div>
@@ -298,7 +318,7 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
           >
             {LEADS.map((s) => (
               <option key={s} value={s}>
-                {s} s {field === 'to' ? 'before' : 'after'}
+                {s} s {edge === 'end' ? 'before' : 'after'}
               </option>
             ))}
           </select>
@@ -320,7 +340,7 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
         <div className="flex-1 min-w-0">
           {(loadError || playError) && <div className="text-red-600 text-xs mb-2">{loadError ?? playError}</div>}
           <div className="text-xs text-gray-500 mb-2">
-            {field === 'to'
+            {edge === 'end'
               ? `Each button plays the ${lead} s before that end time and stops there, as on the platform.`
               : `Each button plays ${lead} s from that start time.`}{' '}
             ← → move and play, Space replays, Esc closes.
@@ -384,13 +404,13 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
                 disabled={unchanged}
                 onClick={() => {
                   stop();
-                  onUse(field, formatTime(selected));
+                  onUse(index, formatTime(selected));
                   // The button now disables itself: keep the keys in the picker
                   rootRef.current?.focus();
                 }}
                 className="ml-auto px-3 py-1 rounded bg-teal-600 text-white text-xs font-medium hover:bg-teal-700 disabled:opacity-40"
               >
-                {unchanged ? `${field}:: is ${formatTime(selected)}` : `Use ${formatTime(selected)} as ${field}::`}
+                {unchanged ? `show:: has ${formatTime(selected)}` : `Use ${formatTime(selected)} in show::`}
               </button>
             ) : (
               <span className="ml-auto text-xs text-gray-500">
@@ -404,7 +424,7 @@ export function CutPicker({ videoId, words, from, to, onUse, onClose, initialFie
       {nearby.length > 0 && (
         <div className="mt-3 text-[13px] leading-7 text-gray-700" data-testid="cut-words">
           <div className="text-[10px] uppercase tracking-wider text-gray-400 mb-0.5">
-            Transcript around the cut — click a word to {field === 'to' ? 'end just before' : 'start just before'} it
+            Transcript around the cut — click a word to {edge === 'end' ? 'end just before' : 'start just before'} it
           </div>
           {nearby.map(({ word, index }) => {
             const prev = index > 0 ? words![index - 1].start : -Infinity;

@@ -16,7 +16,7 @@
  *     definition, noteBox, callout, section-description; and Lens's own
  *     `chart`, an interactive figure drawn from data (../charts/definition.ts).
  * Components map onto what Lens articles already render: images with an
- * italic "Figure N.M: caption" line, `:::callout` boxes, blockquotes and
+ * italic "Figure N.M: caption" line, `<callout>` boxes, blockquotes and
  * `**Definition: term**` paragraphs, matching the Atlas's earlier import.
  * An interactive figure (an iframe, or a chart table) whose chart has a file
  * gets the title "chart:<id>" on its still image, and lens-platform draws
@@ -38,6 +38,7 @@ import type {
   TextStyle,
 } from "./docs-types";
 import { typstMathToTex } from "./typst-math";
+import { calloutOpen, escapeLensTags, isLensTagStart } from "../../../shared/lens-tags";
 
 export interface ConvertOptions {
   /** URL to embed for an inline object (image), or null if it has none. */
@@ -116,17 +117,18 @@ export function escapeInline(text: string): string {
 }
 
 function escapeText(text: string): string {
-  return (
+  return escapeLensTags(
     text
       // `^` after `[`: "[^x]" typed as text must not read as a footnote.
-      .replace(/[\\`*[\]~$<>]|(?<=\[)\^/g, "\\$&")
+      // The `<` of a Lens tag is written `&lt;` (last): the one escape every reader of course files honours.
+      .replace(/[\\`*[\]~$<>]|(?<=\[)\^/g, (c, at: number, all: string) => (c === "<" && isLensTagStart(all, at) ? c : `\\${c}`))
       .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
       // `:name` is a remark-directive; "Note:important" would lose its second word.
       .replace(/:(?=[A-Za-z])/g, "\\:")
       .replace(/&(?=#?\w+;)/g, "\\&")
       // CriticMarkup ({++ ++}, {-- --}, {== ==}): the editor and publishing act on it.
       .replace(/\{(?=\+\+|--|==)/g, "\\{")
-      .replace(/%%/g, "\\%\\%")
+      .replace(/%%/g, "\\%\\%"),
   );
 }
 
@@ -403,11 +405,6 @@ function cellLink(elements: StructuralElement[] | undefined): string | null {
     }
   }
   return null;
-}
-
-/** Double quotes and braces would end a directive attribute early. */
-function attrValue(text: string): string {
-  return text.replace(/"/g, "'").replace(/[{}]/g, "");
 }
 
 /** Prefix every line of a block (for blockquotes and list continuations). */
@@ -863,7 +860,7 @@ class Converter {
     const label = this.opts.numberDefinitions ? this.label("Definition") : "Definition";
     const source = this.cellInline(attrs.get("source"));
     // Only running text can follow the term on its line; a list or box starts below it.
-    const blocksFirst = /^([-*>|#]|\d+\.|:{3}|!\[|\$\$)/.test(first);
+    const blocksFirst = /^([-*>|#]|\d+\.|<callout\b|!\[|\$\$)/.test(first);
     const lead = `**${label}${term ? `: ${term}` : ""}**` + (first && !blocksFirst ? ` — ${first}` : "");
     const body = first && blocksFirst ? [first, ...rest] : rest;
     if (!body.length) return [source ? `${lead} ${source}` : lead];
@@ -882,13 +879,9 @@ class Converter {
     return this.box(this.blocks(attrs.get("content") ?? []), null, CALLOUT_TONES[flavor] ?? "neutral", false);
   }
 
-  /** A `:::callout` container; its fence outgrows any fence nested inside. */
+  /** A `<callout>` box; one nested inside is just a tag pair between its tags. */
   private box(inner: string[], title: string | null, tone: string, collapsed: boolean): string[] {
-    const nested = Math.max(2, ...inner.flatMap((b) => [...b.matchAll(/^(:{3,})/gm)].map((m) => m[1].length)));
-    const fence = ":".repeat(nested + 1);
-    const titled = title ? `title="${attrValue(title)}" ` : "";
-    const collapse = collapsed ? ` collapse="closed"` : "";
-    return [`${fence}callout{${titled}tone="${tone}"${collapse}}`, ...inner, fence];
+    return [calloutOpen({ title, tone, collapse: collapsed ? "closed" : null }), ...inner, "</callout>"];
   }
 
   private gfmTable(cells: StructuralElement[][][]): string {

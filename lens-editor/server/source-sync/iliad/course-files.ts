@@ -38,10 +38,11 @@ import { arxivAbsUrl } from "../../add-article/adapters/arxiv";
 import { dedupUrlVariants } from "../../add-article/url-normalize";
 import { extractVideoInput } from "../../add-video/video-url";
 import { yamlQuote } from "../../yaml";
+import { chooseHeadingsToTags } from "../../../shared/lens-tags";
 import { choicesIn, countOf } from "./choices";
 import type { CourseState, LensState, ModuleBlock, ModuleState, Reading } from "./course-state";
 import { LAYOUT, lensFileName, linkTargets, linkTo, plainTitle, relink, safeName, withFullLinks, type Layout } from "./layout";
-import { cardChoice, cardNames, composeLens, type Card } from "./lens-file";
+import { cardNames, composeLens, isCard, type Card } from "./lens-file";
 import { atLevel, headingLevel, lensEntry, moduleLine, setFrontmatter, spaced, submoduleHeading } from "./module-file";
 import { lensKey, type CourseFiles, type PlannedLens, type SyncReport, type Worksheet } from "./types";
 
@@ -327,11 +328,9 @@ interface PlacedCard {
   /** The lens it was in, and the block as it was there. */
   lens: LensState;
   block: string;
-  /** For a card list of the hand import (`:::require_x_optional_lenses{x=k}`): k, and the files of its cards (full paths). */
-  pick?: number;
   readings: string[];
-  /** The lens that holds it after the run, and the card there; none for a list whose lens is retired with its heading. */
-  holder?: { lens: LensAfter; card: Card };
+  /** The lens that holds it after the run, and the card there. */
+  holder: { lens: LensAfter; card: Card };
 }
 
 /**
@@ -350,16 +349,15 @@ function placeCards(state: CourseState, after: LensAfter[], moved: ReadonlyMap<s
   for (const old of state.lenses) {
     for (const card of old.cards) {
       const lens = holder.get(lensKey(old.slug, card.anchor)) ?? continues.get(old);
-      const list = cardChoice(card.block, old.path);
-      if (!lens && !list) {
+      if (!lens) {
         removes.push(...cardsDropped(card.block, old));
         continue;
       }
       const readings = linkTargets(card.block, old.path);
       for (const reading of readings) carded.add(reading);
-      const at = lens && { ...card, block: relink(card.block, old.path, lens.path, moved) };
-      if (lens && at) lens.cards.push(at);
-      placed.push({ lens: old, block: card.block, readings, ...(list ? { pick: list.pick } : {}), ...(lens && at ? { holder: { lens, card: at } } : {}) });
+      const at = { ...card, block: relink(card.block, old.path, lens.path, moved) };
+      lens.cards.push(at);
+      placed.push({ lens: old, block: card.block, readings, holder: { lens, card: at } });
     }
   }
   return { carded, placed };
@@ -368,29 +366,21 @@ function placeCards(state: CourseState, after: LensAfter[], moved: ReadonlyMap<s
 const cardsDropped = (block: string, lens: LensState): string[] =>
   block
     .split("\n")
-    .filter((line) => line.startsWith("::card"))
+    .filter(isCard)
     .map((line) => `Card dropped: ${cardNames(line)} in the lens "${lens.title}" (${lens.path}). Why: the lens is retired, and the heading the card stood under is gone from the source.`);
 
 /**
  * Once the modules have their groups, a card whose reading a group holds
  * leaves its lens: the module offers the reading, in the group (the form of
- * the groups made by hand on 27 Oct 2026). A card list leaves only when a
- * group holds every reading it names, as the group then asks what the list
- * asked; a list that stays, of a lens retired with its heading, is dropped
- * like any card.
+ * the groups made by hand on 27 Oct 2026).
  */
-function settleCards(placed: PlacedCard[], grouped: ReadonlySet<string>, removes: string[]): void {
+function settleCards(placed: PlacedCard[], grouped: ReadonlySet<string>): void {
   for (const card of placed) {
-    if (card.pick !== undefined && !card.readings.every((path) => grouped.has(path))) {
-      if (!card.holder) removes.push(...cardsDropped(card.block, card.lens));
-      continue;
-    }
-    if (!card.holder) continue;
     const { lens, card: at } = card.holder;
     // The relinked block has the old block's lines, one for one.
     const was = card.block.split("\n");
-    const kept = at.block.split("\n").filter((_, i) => card.pick === undefined && !(was[i].startsWith("::card") && grouped.has(linkTargets(was[i], card.lens.path)[0])));
-    if (kept.some((line) => line.startsWith("::card"))) at.block = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    const kept = at.block.split("\n").filter((_, i) => !(isCard(was[i]) && grouped.has(linkTargets(was[i], card.lens.path)[0])));
+    if (kept.some(isCard)) at.block = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     else lens.cards.splice(lens.cards.indexOf(at), 1);
   }
 }
@@ -544,7 +534,10 @@ const isChoice = (group: Group): boolean => group.members.length >= 2 && group.m
 const REFUSED_IN_GROUP = /^(?:optional|hide)::.*(?:\n|$)/gm;
 
 /**
- * Choice groups in an Iliad module (choices.ts says what they are).
+ * Choice groups in an Iliad module (choices.ts says what they are). The
+ * files hold `<choose count="k">` tags; between reading (course-state.ts)
+ * and writing (planCourseFiles) the sync works on them as `Choose: k`
+ * headings (chooseTagsToHeadings, chooseHeadingsToTags).
  *
  * Which readings: those after an Iliad lens go into a group when the hand
  * import's card list in that lens asked for k of them, or when the lens's
@@ -592,7 +585,6 @@ function arrangeChoices(draft: Draft, cards: PlacedCard[], reread: boolean, grou
     const markdown = lens.input.planned.atoms.flatMap((atom) => atom.parts.flatMap((part) => (part.kind === "text" ? [part.markdown] : []))).join("\n\n");
     // A card list becomes a group only whole: else it stays in the lens, and asks there what it asked.
     const proposals = [
-      ...cards.flatMap(({ pick, readings, holder }) => (pick !== undefined && holder?.lens === lens ? [{ pick, takes: (reading: Reading) => readings.includes(reading.path), all: new Set(readings).size }] : [])),
       ...(changed ? choicesIn(markdown) : []).map(({ pick, options }) => {
         const spellings = new Set(options.flatMap(sameWork));
         return { pick, takes: (reading: Reading) => reading.url !== null && sameWork(reading.url).some((spelling) => spellings.has(spelling)), all: 0 };
@@ -722,7 +714,7 @@ export function planCourseFiles(state: CourseState, input: SyncInput, options: P
     draft.entries = draft.entries.filter((entry, i, all) => !(entry.lostEntry && (i + 1 === all.length || all[i + 1].kind === "submodule")));
     if (draft.entries.some((entry) => entry.lens)) arrangeChoices(draft, placed, state.rules !== SYNC_RULES, grouped, warnings);
   }
-  settleCards(placed, grouped, removes);
+  settleCards(placed, grouped);
 
   // A worksheet the schedule still lists, of which no lens is left: its page is empty, or all of it is hidden.
   const emptied = input.worksheets.flatMap(({ worksheet }) => {
@@ -782,7 +774,7 @@ export function planCourseFiles(state: CourseState, input: SyncInput, options: P
           `To do: delete the module's "# Module:" line from the course file "${state.path}", then delete the module file. The sync does neither by itself.`,
       );
     }
-    put(draft.path, render(draft.head, draft.entries, draft.path), draft.from, suggestionsGone(`the module "${draft.title}" (${draft.path})`));
+    put(draft.path, chooseHeadingsToTags(render(draft.head, draft.entries, draft.path)), draft.from, suggestionsGone(`the module "${draft.title}" (${draft.path})`));
   }
 
   for (const old of retired) steps.push({ do: "trash", path: old.path, expects: old.content });

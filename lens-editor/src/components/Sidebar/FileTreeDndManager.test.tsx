@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { FileTree } from './FileTree';
 import type { TreeNode } from '../../lib/tree-utils';
+import type { DragDropManager } from 'dnd-core';
 
 const capturedTreeProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 
@@ -24,7 +25,9 @@ describe('FileTree DnD manager', () => {
     cleanup();
   });
 
-  it('passes one shared DnD manager to every react-arborist Tree instance', () => {
+  it('scopes each Tree\'s drag backend to its own container, not the window', () => {
+    // On the window the backend cancels every file drop, so the editor never
+    // got a dropped image. Two trees side by side need two roots.
     const data: TreeNode[] = [
       {
         id: '/Lens',
@@ -42,9 +45,14 @@ describe('FileTree DnD manager', () => {
       </>
     );
 
-    expect(capturedTreeProps).toHaveLength(2);
-    expect(capturedTreeProps[0].dndManager).toBeTruthy();
-    expect(capturedTreeProps[1].dndManager).toBe(capturedTreeProps[0].dndManager);
+    const managers = [...new Set(capturedTreeProps.map(p => p.dndManager))] as DragDropManager[];
+    expect(managers).toHaveLength(2);
+    const roots = managers.map(m => (m.getBackend() as unknown as { rootElement: unknown }).rootElement);
+    for (const root of roots) {
+      expect(root).toBeInstanceOf(HTMLElement);
+      expect((root as HTMLElement).querySelector('[role="tree"]')).not.toBeNull();
+    }
+    expect(roots[0]).not.toBe(roots[1]);
   });
 
   it('disables file dragging when no move handler is provided', () => {

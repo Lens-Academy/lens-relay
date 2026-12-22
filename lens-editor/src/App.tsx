@@ -54,6 +54,7 @@ import { pickEditor } from './lib/editor-selector';
 import { EduEditor } from './components/EduEditor/EduEditor';
 import { useContainerWidth } from './hooks/useContainerWidth';
 import { usePanelManager, type PanelConfig } from './hooks/usePanelManager';
+import { usePageClosesSidebars } from './hooks/usePageSidebars';
 import { useHeaderBreakpoints } from './hooks/useHeaderBreakpoints';
 import { MobileProvider, useMobile } from './contexts/MobileContext';
 import { MobileNavBar } from './components/Mobile/MobileNavBar';
@@ -302,7 +303,7 @@ function DocumentView() {
     const expectedUrl = urlForDoc(activeDocId, metadata);
     const currentPath = `/${docUuid}${splatPath ? `/${splatPath}` : ''}`;
     if (currentPath !== expectedUrl) {
-      // Keep query/hash (?pos= navigation targets, #L line anchors) — they are
+      // Keep query/hash (?comment= and ?pos= navigation targets, #L line anchors) — they are
       // consumed and cleaned up by EditorArea once the editor has synced
       navigate(expectedUrl + window.location.search + window.location.hash, { replace: true });
     }
@@ -381,9 +382,10 @@ function HtmlEditorMount({ docId }: { docId: string }) {
   const provider = useYjsProvider();
   const { canWrite } = useAuth();
   const ytext = ydoc.getText('contents');
+  const closesSidebars = usePageClosesSidebars(ytext);
   return (
-    <HtmlDocumentLayout docId={docId}>
-      <HtmlEditor ytext={ytext} awareness={provider.awareness} readOnly={!canWrite} storageKey={docId} />
+    <HtmlDocumentLayout docId={docId} closeSidebars={closesSidebars === true}>
+      <HtmlEditor ytext={ytext} awareness={provider.awareness} readOnly={!canWrite} storageKey={docId} hideEmptyComments={closesSidebars === true} />
     </HtmlDocumentLayout>
   );
 }
@@ -644,8 +646,10 @@ function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role
                       title="Open sidebar"
                       className="lens-icon-button"
                     >
+                      {/* The right sidebar's panel icon, mirrored */}
                       <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M4 6h16M4 12h16M4 18h16" />
+                        <rect x="3" y="3" width="18" height="18" rx="2" />
+                        <path d="M9 3v18" />
                       </svg>
                     </button>}
                     <div id="header-breadcrumb" className="flex min-w-0" />

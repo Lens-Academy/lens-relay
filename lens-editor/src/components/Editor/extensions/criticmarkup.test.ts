@@ -5,8 +5,14 @@ import { EditorView } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { createCriticMarkupEditor, createCriticMarkupEditorWithSelection, createCriticMarkupEditorWithSourceMode, hasClass, moveCursor } from '../../../test/codemirror-helpers';
-import { criticMarkupExtension, criticMarkupField, toggleSuggestionMode, suggestionModeField, commentClickCallback } from './criticmarkup';
+import { criticMarkupExtension, criticMarkupField, toggleSuggestionMode, suggestionModeField, commentClickCallback, setFocusedComment } from './criticmarkup';
 import { toggleSourceMode } from './livePreview';
+
+/** No CriticMarkup delimiter is on the page (they are replaced, leaving no element). */
+function delimitersHidden(view: EditorView): boolean {
+  const text = view.contentDOM.textContent ?? '';
+  return !/\{\+\+|\+\+\}|\{--|--\}|\{~~|~~\}|\{==|==\}/.test(text);
+}
 
 describe('CriticMarkup Extension', () => {
   let cleanup: (() => void) | undefined;
@@ -143,7 +149,7 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       // The {++ and ++} should be hidden
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('always hides markup syntax regardless of cursor position', () => {
@@ -154,7 +160,7 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       // Delimiters are always hidden, even when cursor is inside
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('keeps syntax hidden when cursor moves in and out', () => {
@@ -165,19 +171,26 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       // Outside - syntax hidden
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
 
       // Move cursor inside
       moveCursor(view, 10);
 
       // Still hidden - delimiters always hidden in live preview
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
 
       // Move cursor back outside
       moveCursor(view, 21);
 
       // Still hidden
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
+    });
+
+    it('keeps a delimiter that spans a line break as a hidden span (a plugin cannot replace a line break)', () => {
+      const { view, cleanup: c } = createCriticMarkupEditor('{++{"author":"A"\n}@@x++} end', 0);
+      cleanup = c;
+      expect(view.contentDOM.querySelector('.cm-hidden-syntax')).not.toBeNull();
+      expect(view.contentDOM.querySelector('.cm-addition')?.textContent).toBe('x');
     });
 
     it('hides metadata and @@ when cursor is outside (metadata-aware)', () => {
@@ -190,8 +203,8 @@ describe('CriticMarkup Extension', () => {
 
       // The entire {++{"author":"alice"}@@ prefix and ++} suffix should be hidden
       // Only "hello" should be visible with cm-addition styling
-      const hiddenElements = view.contentDOM.querySelectorAll('.cm-hidden-syntax');
-      expect(hiddenElements.length).toBeGreaterThan(0);
+      expect(delimitersHidden(view)).toBe(true);
+      expect(view.contentDOM.textContent).not.toContain('alice');
 
       // The visible content should just be "hello"
       const additionElements = view.contentDOM.querySelectorAll('.cm-addition');
@@ -688,6 +701,17 @@ describe('CriticMarkup Extension', () => {
 
       expect(view.state.doc.toString()).toBe('hello  end');
     });
+
+    it('the ✓ of a suggestion right after a comment accepts the suggestion, not the comment', () => {
+      const doc = 'a {>>a note<<}{++x++} b';
+      const { view, cleanup: c } = createCriticMarkupEditor(doc, doc.indexOf('{++'));
+      cleanup = c;
+
+      const buttons = view.contentDOM.querySelectorAll<HTMLElement>('.cm-criticmarkup-buttons');
+      expect(buttons).toHaveLength(1);
+      buttons[0].querySelector<HTMLButtonElement>('.cm-criticmarkup-accept')!.click();
+      expect(view.state.doc.toString()).toBe('a {>>a note<<}x b');
+    });
   });
 
   describe('Adjacent Deletion+Addition Pairs', () => {
@@ -766,6 +790,82 @@ describe('CriticMarkup Extension', () => {
     });
   });
 
+  describe('Bulk Accept/Reject Buttons', () => {
+    // Two suggestions (a deletion+addition pair, an addition), a highlighted comment with a reply, a comment
+    const DOC = 'a {--old--}{++new++} b {++x++} c {==seen==}{>>a note<<}{>>a reply<<} d {>>more<<} e';
+    const NOTES = '{==seen==}{>>a note<<}{>>a reply<<} d {>>more<<}';
+
+    const bulkButton = (view: EditorView, kind: 'accept' | 'reject') =>
+      view.contentDOM.querySelector<HTMLButtonElement>(`.cm-criticmarkup-bulk .cm-criticmarkup-${kind}`);
+
+    it('counts the suggestions in the selection, a deletion+addition pair as one, and no comments or highlights', () => {
+      const { view, cleanup: c } = createCriticMarkupEditorWithSelection(DOC, 0, DOC.length);
+      cleanup = c;
+
+      expect(bulkButton(view, 'accept')?.textContent).toBe('✓ 2');
+      expect(bulkButton(view, 'reject')?.textContent).toBe('✗ 2');
+      expect(bulkButton(view, 'accept')?.title).toBe('Accept 2 changes (Ctrl+Enter)');
+    });
+
+    it('its ✓ accepts them and leaves the comments, replies and highlight as they are', () => {
+      const { view, cleanup: c } = createCriticMarkupEditorWithSelection(DOC, 0, DOC.length);
+      cleanup = c;
+
+      bulkButton(view, 'accept')!.click();
+
+      expect(view.state.doc.toString()).toBe(`a new b x c ${NOTES} e`);
+    });
+
+    it('its ✗ rejects them and leaves the comments too', () => {
+      const { view, cleanup: c } = createCriticMarkupEditorWithSelection(DOC, 0, DOC.length);
+      cleanup = c;
+
+      bulkButton(view, 'reject')!.click();
+
+      expect(view.state.doc.toString()).toBe(`a old b  c ${NOTES} e`);
+    });
+
+    it('a selection over one suggestion and a comment offers just that one', () => {
+      const doc = 'a {++x++} b {>>a note<<} c';
+      const { view, cleanup: c } = createCriticMarkupEditorWithSelection(doc, 0, doc.length);
+      cleanup = c;
+
+      expect(bulkButton(view, 'accept')?.textContent).toBe('✓ 1');
+      expect(bulkButton(view, 'accept')?.title).toBe('Accept 1 change (Ctrl+Enter)');
+      bulkButton(view, 'accept')!.click();
+      expect(view.state.doc.toString()).toBe('a x b {>>a note<<} c');
+    });
+
+    it('a selection over a deletion+addition pair counts it once', () => {
+      const doc = 'a {--old--}{++new++} b';
+      const { view, cleanup: c } = createCriticMarkupEditorWithSelection(doc, 0, doc.length);
+      cleanup = c;
+
+      expect(bulkButton(view, 'accept')?.textContent).toBe('✓ 1');
+      bulkButton(view, 'accept')!.click();
+      expect(view.state.doc.toString()).toBe('a new b');
+    });
+
+    it('no buttons for a selection with only comments and highlights in it', () => {
+      const doc = `a ${NOTES} b`;
+      const { view, cleanup: c } = createCriticMarkupEditorWithSelection(doc, 0, doc.length);
+      cleanup = c;
+
+      expect(view.contentDOM.querySelector('.cm-criticmarkup-buttons')).toBeNull();
+    });
+
+    it('counts the same in source mode', () => {
+      const { view, cleanup: c } = createCriticMarkupEditorWithSourceMode(DOC, 0);
+      cleanup = c;
+      toggleSourceMode(view, true);
+      view.dispatch({ selection: { anchor: 0, head: DOC.length } });
+
+      expect(bulkButton(view, 'accept')?.textContent).toBe('✓ 2');
+      bulkButton(view, 'accept')!.click();
+      expect(view.state.doc.toString()).toBe(`a new b x c ${NOTES} e`);
+    });
+  });
+
   describe('Source Mode Integration', () => {
     it('suppresses Markdown strikethrough inside substitutions but preserves standalone strikethrough', () => {
       const { view, cleanup: c } = createCriticMarkupEditorWithSourceMode(
@@ -793,14 +893,14 @@ describe('CriticMarkup Extension', () => {
 
       // Initially in live preview mode - decorations should be applied
       expect(hasClass(view, 'cm-addition')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
 
       // Enable source mode
       toggleSourceMode(view, true);
 
       // In source mode - color classes still applied (entire range), but syntax not hidden
       expect(hasClass(view, 'cm-addition')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(false);
+      expect(delimitersHidden(view)).toBe(false);
     });
 
     it('restores hidden syntax when source mode is OFF', () => {
@@ -812,13 +912,13 @@ describe('CriticMarkup Extension', () => {
 
       // Enable source mode — no hidden syntax
       toggleSourceMode(view, true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(false);
+      expect(delimitersHidden(view)).toBe(false);
 
       // Disable source mode — hidden syntax restored
       toggleSourceMode(view, false);
 
       expect(hasClass(view, 'cm-addition')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(true);
+      expect(delimitersHidden(view)).toBe(true);
     });
 
     it('shows color-coded deletion markup in source mode', () => {
@@ -833,7 +933,7 @@ describe('CriticMarkup Extension', () => {
 
       // Color class applied to entire range, but delimiters visible (not hidden)
       expect(hasClass(view, 'cm-deletion')).toBe(true);
-      expect(hasClass(view, 'cm-hidden-syntax')).toBe(false);
+      expect(delimitersHidden(view)).toBe(false);
     });
   });
 
@@ -969,7 +1069,7 @@ describe('CriticMarkup Extension', () => {
       expect(calls).toEqual([[doc.indexOf('{>>'), { fromText: true }]]);
     });
 
-    it('marks a comment on highlighted text by its highlight alone, and a comment on a point in the margin', () => {
+    it('numbers a comment on highlighted text just after its highlight, and a comment on a point in the margin', () => {
       const { view, cleanup: c } = createCriticMarkupEditor(
         'see {==this part==}{>>on the text<<}{>>a reply<<} and here{>>on a point<<} end',
         0
@@ -977,13 +1077,53 @@ describe('CriticMarkup Extension', () => {
       cleanup = c;
 
       const badges = [...view.contentDOM.querySelectorAll('.cm-comment-badge')];
-      expect(badges).toHaveLength(1);
-      expect(badges[0].classList.contains('is-margin')).toBe(true);
-      expect(badges[0].textContent).toBe('2');
+      expect(badges.map((b) => b.textContent)).toEqual(['1', '2']);
+      // The highlight's number sits right after it, in the text; the point's in the margin
+      expect(badges[0].parentElement?.classList.contains('is-on-highlight')).toBe(true);
+      expect(view.contentDOM.querySelector('.cm-line')?.textContent).toMatch(/this part1 and here2/);
+      expect(badges[1].parentElement?.classList.contains('cm-comment-badges')).toBe(true);
+      expect(badges[1].parentElement?.classList.contains('is-on-highlight')).toBe(false);
       expect(view.contentDOM.querySelector('.cm-comment-target')?.textContent).toBe('this part');
       // The comments' text stays hidden
       expect(view.contentDOM.textContent).not.toContain('on the text');
       expect(view.contentDOM.textContent).not.toContain('a reply');
+    });
+
+    it('draws the badges of one line side by side, each opening its own thread', () => {
+      const doc = 'one{>>first<<} two{>>second<<} end\nnext{>>third<<}';
+      const calls: unknown[][] = [];
+      const state = EditorState.create({
+        doc,
+        extensions: [
+          criticMarkupExtension(),
+          commentClickCallback.of((...args) => calls.push(args)),
+        ],
+      });
+      const view = new EditorView({ state, parent: document.body });
+      cleanup = () => view.destroy();
+
+      const groups = [...view.contentDOM.querySelectorAll('.cm-comment-badges')];
+      expect(groups.map((g) => [...g.children].map((b) => b.textContent))).toEqual([['1', '2'], ['3']]);
+      (groups[0].children[1] as HTMLElement).click();
+      expect(calls).toEqual([[doc.indexOf('{>>second')]]);
+    });
+
+    it('draws the open thread open, and keeps it so through edits before it', () => {
+      const doc = 'see {==this part==}{>>on the text<<} and here{>>on a point<<} end';
+      const { view, cleanup: c } = createCriticMarkupEditor(doc, 0);
+      cleanup = c;
+      const focused = () => [...view.contentDOM.querySelectorAll('[data-comment-focused]')].map((el) => el.textContent);
+
+      view.dispatch({ effects: setFocusedComment.of(doc.indexOf('{>>on the text')) });
+      expect(focused()).toEqual(['this part', '1']);
+      // Someone types before it: the editor redraws the line, still open
+      view.dispatch({ changes: { from: 0, insert: 'You ' } });
+      expect(focused()).toEqual(['this part', '1']);
+
+      view.dispatch({ effects: setFocusedComment.of(view.state.doc.toString().indexOf('{>>on a point')) });
+      expect(focused()).toEqual(['2']);
+      view.dispatch({ effects: setFocusedComment.of(null) });
+      expect(focused()).toEqual([]);
     });
 
     it('hides a comment over several lines whole, its line breaks too, with its badge', () => {

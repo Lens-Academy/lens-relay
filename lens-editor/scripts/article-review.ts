@@ -20,6 +20,7 @@ import {
   validateArticleDraft,
   type ArticleValidationResult,
 } from "../server/add-article/platform-validation";
+import { clipTranscriptPaths } from "../server/add-article/video-embeds";
 import type { ArticleMeta } from "../server/add-article/types";
 import { buildRelayReviewEdits } from "../server/add-article/review-diff";
 import { normalizeReviewScaffolding } from "../server/add-article/review-scaffolding";
@@ -341,7 +342,20 @@ async function execute(): Promise<void> {
         published: reviewFrontmatter.published ?? "",
         description: reviewFrontmatter.description ?? "",
       };
-      let validation = await validateArticleDraft(item.article_path, reviewBase);
+      // The transcripts the article's <clip> tags reference, sent with every
+      // validation; one that cannot be read is reported as not found.
+      const files: Record<string, string> = {};
+      const relayRoot = item.relay_path.slice(0, -item.article_path.length);
+      for (const transcript of clipTranscriptPaths(reviewBase, item.article_path)) {
+        try {
+          files[transcript] = await client.read(relayRoot + transcript, true);
+        } catch (error) {
+          console.log(`  could not read ${transcript}: ${String(error).slice(0, 120)}`);
+        }
+      }
+      const validate = (logicalPath: string, content: string) =>
+        validateArticleDraft(logicalPath, content, { files });
+      let validation = await validate(item.article_path, reviewBase);
       const runReviewPass = async (
         round: number,
         markdown: string,
@@ -389,7 +403,7 @@ async function execute(): Promise<void> {
       if (outcome.markdown === reviewBase) {
         outcome = { ...outcome, markdown: reviewBase };
       }
-      validation = await validateArticleDraft(item.article_path, outcome.markdown);
+      validation = await validate(item.article_path, outcome.markdown);
       reviewPassDetails.at(-1)!.validation_after = validation.counts;
       let pendingRevertNotice = outcome.reverted.length > 0 ? buildRevertNotice(outcome.reverted) : "";
       if (pendingRevertNotice) console.log(`  reverted ${outcome.reverted.length} protected edit(s); scheduling confirmation pass`);
@@ -403,7 +417,7 @@ async function execute(): Promise<void> {
         if (outcome.markdown === repairBase) {
           outcome = { ...outcome, markdown: repairBase };
         }
-        validation = await validateArticleDraft(item.article_path, outcome.markdown);
+        validation = await validate(item.article_path, outcome.markdown);
         reviewPassDetails.at(-1)!.validation_after = validation.counts;
         pendingRevertNotice = outcome.reverted.length > 0 ? buildRevertNotice(outcome.reverted) : "";
         if (pendingRevertNotice) console.log(`  reverted ${outcome.reverted.length} protected edit(s); scheduling confirmation pass`);
@@ -414,7 +428,7 @@ async function execute(): Promise<void> {
       if (!validation.valid) throw new Error(`Reviewed article remains invalid (${validation.counts.errors} errors)`);
       const evidenceManifest = JSON.parse(await fs.readFile(path.join(item.bundle, "evidence/manifest.json"), "utf-8"));
       const reviewed = withReviewProvenance(outcome.markdown, evidenceManifest, itemReviewer.model);
-      const reviewedValidation = await validateArticleDraft(item.article_path, reviewed);
+      const reviewedValidation = await validate(item.article_path, reviewed);
       if (!reviewedValidation.valid) {
         throw new Error(`Reviewed article provenance is invalid (${reviewedValidation.counts.errors} errors)`);
       }

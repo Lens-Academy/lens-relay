@@ -3,12 +3,13 @@ import { EditorState } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { Autolink, TaskList } from '@lezer/markdown';
 import { WikilinkExtension } from '../../components/Editor/extensions/wikilinkParser';
+import { LensTagBlock } from '../../components/Editor/extensions/lensTagBlocks';
 import { buildMarkdownReading, docRangeOf, unitAtPos, unitForLine } from './markdown-reading';
 
 function reading(doc: string) {
   const state = EditorState.create({
     doc,
-    extensions: [markdown({ extensions: [WikilinkExtension, TaskList, Autolink] })],
+    extensions: [markdown({ extensions: [WikilinkExtension, LensTagBlock, TaskList, Autolink] })],
   });
   return { doc, r: buildMarkdownReading(state) };
 }
@@ -35,6 +36,19 @@ describe('buildMarkdownReading', () => {
     expect(texts(doc)).toEqual(['See the paper and now.', 'Done.']);
   });
 
+  it('skips Lens tag lines and colon fences, and reads what they hold', () => {
+    const doc = [
+      '<callout title="Hint" collapse="closed">', '', 'Try two.', '', '</callout>', '',
+      ':::callout {title="Old hint"}', 'Try three.', ':::', '',
+      'A <note>side note</note> here.',
+    ].join('\n');
+    expect(texts(doc)).toEqual(['Try two.', 'Try three.', 'A side note here.']);
+  });
+
+  it('reads the text right after a tag line, without the tags', () => {
+    expect(texts('<callout title="Hint">\nTry **two**,\nsee [this](https://x.test) and [[Page|that]].\n</callout>\n\nAfter.')).toEqual(['Try two, see this and that.', 'After.']);
+  });
+
   it('reads list items and quotes without their marks, each as its own unit', () => {
     expect(texts('- First item\n- Second item\n\n> A quote that\n> spans lines.\n')).toEqual([
       'First item',
@@ -52,6 +66,16 @@ describe('buildMarkdownReading', () => {
   it('reads pending additions and the new side of substitutions, not deletions or comments', () => {
     const doc = 'Keep {++{"author":"AI"}@@this ++}{--gone --}text{>>a note<<} {~~old~>new~~} here.';
     expect(texts(doc)).toEqual(['Keep this text new here.']);
+  });
+
+  it('reads the text of %% comments without the marks, but not HTML comments', () => {
+    const doc = 'Start here. %%A note for the reader.%% Then <!-- hidden --> go on.\n\n%%\nA block comment.\n%%';
+    expect(texts(doc)).toEqual(['Start here.', 'A note for the reader.', 'Then go on.', 'A block comment.']);
+  });
+
+  it('reads every %% comment, including the discussion-note scaffold and directives', () => {
+    const doc = '%%\nAdd discussion note here:\n\nAsk the group.\n\n%%\n\nBefore. %% validator-ignore-next-line %%\nAfter.';
+    expect(texts(doc)).toEqual(['Add discussion note here:', 'Ask the group.', 'Before.', 'validator-ignore-next-line After.']);
   });
 
   it('keeps abbreviations inside one sentence', () => {

@@ -3,10 +3,15 @@
  * live preview, split into sentences, with every character mapped back to its
  * position in the document so highlights and clicks work on the source.
  *
- * Skipped: frontmatter, `key:: value` field lines, code blocks, HTML blocks,
- * tables, images, URLs, comments (`%%…%%`, `<!-- -->`, CriticMarkup
- * comments), pending deletions, and the syntax marks themselves (`#`, `**`,
- * `[`, `](…)`, `>` and list bullets). Pending additions are read.
+ * Skipped: frontmatter, `key:: value` field lines, `:::` fence lines (old
+ * notes outside the course still have them), code blocks, HTML blocks,
+ * tables, images, URLs, comments (`<!-- -->`, CriticMarkup comments), pending
+ * deletions, and the syntax marks themselves (`#`, `**`, `[`, `](…)`, `>`,
+ * list bullets and the `%%` around Obsidian comments). Pending additions and
+ * the text of `%%…%%` comments are read: authors keep notes there that are
+ * worth hearing. Lens's tag
+ * lines (`<callout …>`, `</callout>`) are not read, but the text in their box
+ * is.
  *
  * Works from the whole document (not CodeMirror's visible ranges), so it is
  * independent of what is scrolled into view.
@@ -30,7 +35,7 @@ export interface MarkdownReading {
 
 /** Nodes whose whole text is never read. */
 const SKIP_NODES = new Set([
-  'FencedCode', 'CodeBlock', 'HTMLBlock', 'CommentBlock', 'ProcessingInstructionBlock',
+  'FencedCode', 'CodeBlock', 'HTMLBlock', 'LensTag', 'CommentBlock', 'ProcessingInstructionBlock',
   'LinkReference', 'Table', 'HorizontalRule', 'Image', 'URL', 'LinkTitle', 'Autolink',
   'HTMLTag', 'Comment', 'Entity',
 ]);
@@ -64,9 +69,16 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
   // Frontmatter at the very top.
   const fm = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(doc);
   if (fm) hide(0, fm[0].length);
-  for (const m of doc.matchAll(/%%[\s\S]*?%%|<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
+  for (const m of doc.matchAll(/<!--[\s\S]*?-->/g)) hide(m.index, m.index + m[0].length);
+  // Obsidian comments: read the text, not the `%%` around it.
+  for (const m of doc.matchAll(/%%[\s\S]*?%%/g)) {
+    hide(m.index, m.index + 2);
+    hide(m.index + m[0].length - 2, m.index + m[0].length);
+  }
   // Dataview-style fields (`id:: …`) and callout markers (`[!tip]`).
   for (const m of doc.matchAll(/^[ \t>]*[\w-]+::.*$/gm)) hide(m.index, m.index + m[0].length);
+  // Colon fences (`:::callout {…}`, `:::`), still in some notes outside the course.
+  for (const m of doc.matchAll(/^[ \t>]*:{3,}.*$/gm)) hide(m.index, m.index + m[0].length);
   for (const m of doc.matchAll(/\[![\w-]+\][+-]?/g)) hide(m.index, m.index + m[0].length);
   for (const r of parseCriticMarkup(doc)) {
     if (r.type === 'deletion' || r.type === 'comment') {
@@ -82,8 +94,9 @@ export function buildMarkdownReading(state: EditorState, complete = true): Markd
   }
 
   tree.iterate({
-    enter(node) {
-      const name = node.name;
+    enter(at) {
+      const name = at.name;
+      const node = { from: at.from, to: at.to };
       if (SKIP_NODES.has(name)) {
         hide(node.from, node.to);
         return false;

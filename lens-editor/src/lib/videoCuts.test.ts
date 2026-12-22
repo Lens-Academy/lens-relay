@@ -9,6 +9,7 @@ import {
   suggestCut,
   toWords,
   youtubeId,
+  showParts,
 } from './videoCuts';
 
 describe('parseTime / formatTime', () => {
@@ -101,5 +102,21 @@ describe('youtubeId', () => {
     expect(youtubeId('https://youtu.be/9i1WlcCudpU?t=10')).toBe('9i1WlcCudpU');
     expect(youtubeId('https://www.youtube.com/embed/9i1WlcCudpU')).toBe('9i1WlcCudpU');
     expect(youtubeId('https://vimeo.com/123')).toBeNull();
+  });
+});
+
+describe('showParts', () => {
+  it('reads each part, keywords included', () => {
+    expect(showParts('start-1:05, 2:10.5 – END')).toEqual({
+      parts: [
+        { from: 'start', to: '1:05' },
+        { from: '2:10.5', to: 'end' },
+      ],
+    });
+  });
+
+  it('refuses what is not a range', () => {
+    expect(showParts('1:05')).toHaveProperty('error');
+    expect(showParts('start-soon')).toHaveProperty('error');
   });
 });

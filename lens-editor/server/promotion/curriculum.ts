@@ -59,6 +59,36 @@ export function resolveCurriculumTarget(fromPath: string, rawTarget: string, pat
   return markdownPath;
 }
 
+// An image the course site embeds: content_processor/src/image-embeds.ts in
+// lens-platform (EMBED_RE, IMAGE_FILE). In a table row the bar is escaped.
+const IMAGE_EMBED = /!\[\[([^\]|\n]+?\.(?:png|jpe?g|gif|webp|svg))(?:\\?\|[^\]\n]*)?\]\]/gi;
+const FENCE = /^[ \t]*(```|~~~)/;
+
+/**
+ * The repository paths of the images `markdown` embeds outside code, as the
+ * course site resolves them: a bare name is in attachments/, a path starts at
+ * the content root. An image travels with the file that embeds it.
+ */
+export function embeddedImagePaths(markdown: string): string[] {
+  const paths = new Set<string>();
+  let fence: string | null = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    const fenceMatch = FENCE.exec(line);
+    if (fenceMatch) {
+      if (fence === null) fence = fenceMatch[1];
+      else if (fence === fenceMatch[1]) fence = null;
+      continue;
+    }
+    if (fence !== null || !line.includes('![[')) continue;
+    for (const match of line.matchAll(IMAGE_EMBED)) {
+      if ((line.slice(0, match.index).split('`').length - 1) % 2 === 1) continue; // inline code
+      const target = match[1].trim().replace(/^(?:\.{0,2}\/)+/, '');
+      paths.add(target.includes('/') ? target : `attachments/${target}`);
+    }
+  }
+  return [...paths];
+}
+
 function addMembership(
   memberships: Map<string, { coursePaths: Set<string>; modulePaths: Set<string> }>,
   filePath: string,
@@ -84,6 +114,9 @@ function buildScopeGraph(snapshot: PromotionTreeSnapshot): ScopeGraph {
         const timestampsPath = target.replace(/\.md$/i, '.timestamps.json');
         if (snapshot.paths.has(timestampsPath)) targets.add(timestampsPath);
       }
+    }
+    for (const image of embeddedImagePaths(markdown)) {
+      if (snapshot.paths.has(image)) targets.add(image);
     }
     edges.set(filePath, targets);
   }

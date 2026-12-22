@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clipTranscriptPaths,
+  readTranscriptFiles,
   resolveVideoEmbeds,
   transcriptWikilinkTarget,
 } from "./video-embeds";
-import { checkRelayVideoIds } from "../add-video/relay-docs";
+import { checkRelayVideoIds, readRelayDocAtPath } from "../add-video/relay-docs";
 import { fetchYouTubeTranscript } from "../add-video/fetch-transcript";
 import { importVideo } from "../add-video/pipeline";
 
 vi.mock("../add-video/relay-docs", () => ({
   checkRelayVideoIds: vi.fn(),
+  readRelayDocAtPath: vi.fn(),
+  relayArticleFolder: () => "Lens Edu/articles",
   relayTranscriptFolder: () => "Lens Edu/video_transcripts",
 }));
 vi.mock("../add-video/fetch-transcript", () => ({
@@ -37,6 +41,48 @@ describe("transcriptWikilinkTarget", () => {
   });
 });
 
+// Prevents: validation seeing the draft without the transcripts its <clip>
+// tags reference, failing every video import as video-import-not-found.
+describe("readTranscriptFiles", () => {
+  it("reads each linked transcript once, keyed by its content path", async () => {
+    const mockRead = vi.mocked(readRelayDocAtPath);
+    mockRead.mockImplementation(async (p) => {
+      if (p.endsWith("down.md")) throw new Error("relay 502");
+      return p.endsWith("gone.md") ? null : `text of ${p}`;
+    });
+    const log = vi.fn();
+    const files = await readTranscriptFiles([
+      { url: "a", outcome: "imported", transcriptPath: "Lens Edu/video_transcripts/new.md" },
+      { url: "b", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/new.md" },
+      { url: "c", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/gone.md" },
+      { url: "d", outcome: "linked-existing", transcriptPath: "Lens Edu/video_transcripts/down.md" },
+      { url: "e", outcome: "external-link" },
+    ], undefined, log);
+    expect(files).toEqual({
+      "video_transcripts/new.md": "text of Lens Edu/video_transcripts/new.md",
+    });
+    // A transcript that cannot be read is logged; validation then names it.
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(mockRead).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("clipTranscriptPaths", () => {
+  it("lists each clip's transcript by content path", () => {
+    const md = [
+      "<clip>[[../video_transcripts/a]]</clip>",
+      '<clip from="1:30" to="4:10">[[../video_transcripts/b.md|B]]</clip>',
+      "<clip>[[../video_transcripts/a]]</clip>",
+      "[[../video_transcripts/not-a-clip]]",
+      "<clip>[[../../../etc/passwd]]</clip>",
+    ].join("\n\n");
+    expect(clipTranscriptPaths(md, "articles/x.md")).toEqual([
+      "video_transcripts/a.md",
+      "video_transcripts/b.md",
+    ]);
+  });
+});
+
 describe("resolveVideoEmbeds", () => {
   it("returns bodies unchanged when there are no markers", async () => {
     const bodies = ["Just prose.", "More prose."];
@@ -53,7 +99,7 @@ describe("resolveVideoEmbeds", () => {
       OPTS,
     );
     expect(result.bodies[0]).toBe(
-      "Before\n\n::video[[../video_transcripts/existing-video]]\n\nAfter",
+      "Before\n\n<clip>[[../video_transcripts/existing-video]]</clip>\n\nAfter",
     );
     expect(result.resolutions).toEqual([
       {
@@ -73,7 +119,7 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("::video[[../video_transcripts/fresh-video]]");
+    expect(result.bodies[0]).toBe("<clip>[[../video_transcripts/fresh-video]]</clip>");
     expect(result.resolutions[0]).toMatchObject({ outcome: "imported" });
     expect(mockImport).toHaveBeenCalledWith(
       "job1-video-abc123XYZ_1",
@@ -92,8 +138,8 @@ describe("resolveVideoEmbeds", () => {
     const result = await resolveVideoEmbeds([marker, embedMarker], OPTS);
     expect(mockImport).toHaveBeenCalledTimes(1);
     expect(result.bodies).toEqual([
-      "::video[[../video_transcripts/shared]]",
-      "::video[[../video_transcripts/shared]]",
+      "<clip>[[../video_transcripts/shared]]</clip>",
+      "<clip>[[../video_transcripts/shared]]</clip>",
     ]);
   });
 
@@ -120,7 +166,9 @@ describe("resolveVideoEmbeds", () => {
     });
   });
 
-  it("treats a failed dedupe check as not-found and still imports", async () => {
+  // Prevents: an import that cannot see the library writing a public second
+  // copy of a private video.
+  it("links the video instead of importing it when the library cannot be checked", async () => {
     mockCheck.mockRejectedValue(new Error("relay down"));
     mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/v.md" });
@@ -128,7 +176,12 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=abc123XYZ_1__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("::video[[../video_transcripts/v]]");
+    expect(result.bodies[0]).toBe("<https://www.youtube.com/watch?v=abc123XYZ_1>");
+    expect(result.resolutions[0]).toMatchObject({
+      outcome: "import-failed",
+      error: expect.stringContaining("relay down"),
+    });
+    expect(mockImport).not.toHaveBeenCalled();
   });
 
   it("keeps a video id containing double underscores intact", async () => {
@@ -138,7 +191,7 @@ describe("resolveVideoEmbeds", () => {
       ["__lensvideo:https://www.youtube.com/watch?v=ab__c123XYZ__"],
       OPTS,
     );
-    expect(result.bodies[0]).toBe("::video[[../video_transcripts/u]]");
+    expect(result.bodies[0]).toBe("<clip>[[../video_transcripts/u]]</clip>");
     expect(mockImport).toHaveBeenCalledWith(
       "job1-video-ab__c123XYZ",
       expect.anything(),
@@ -174,13 +227,13 @@ describe("resolveVideoEmbeds — inline/footnote contexts", () => {
       OPTS,
     );
     expect(result.bodies[0]).toContain("    <https://www.youtube.com/watch?v=JJSxe7ytfgY&t=4100>");
-    expect(result.bodies[0]).not.toContain("::video");
+    expect(result.bodies[0]).not.toContain("<clip>");
     expect(result.resolutions[0]).toMatchObject({ outcome: "inline-link" });
     expect(mockImport).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("keeps the directive for a top-level occurrence while linking an indented one", async () => {
+  it("keeps the clip for a top-level occurrence while linking an indented one", async () => {
     mockFetch.mockResolvedValue({ video_id: "abc123XYZ_1" } as never);
     mockImport.mockResolvedValue({ mdPath: "Lens Edu/video_transcripts/v.md" });
     const result = await resolveVideoEmbeds(
@@ -196,7 +249,7 @@ describe("resolveVideoEmbeds — inline/footnote contexts", () => {
       OPTS,
     );
     const lines = result.bodies[0].split("\n");
-    expect(lines[0]).toBe("::video[[../video_transcripts/v]]");
+    expect(lines[0]).toBe("<clip>[[../video_transcripts/v]]</clip>");
     expect(lines[4]).toBe("    <https://www.youtube.com/watch?v=abc123XYZ_1>");
     expect(mockImport).toHaveBeenCalledTimes(1);
   });

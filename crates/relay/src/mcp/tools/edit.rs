@@ -201,11 +201,23 @@ pub(crate) async fn execute_checked(
         .ok_or_else(|| format!("Error: Document not found: {}", file_path))?;
 
     let raw_ytext_file = blob::is_raw_ytext_file(file_path);
+    // Delimiters in old_string can only name a stray fragment to delete
+    // (stray_removal_hunks checks that against the document).
+    let stray_removal = !raw_ytext_file
+        && !blob::is_blob_file(file_path)
+        && critic_markup::contains_markup(old_string);
 
     if !raw_ytext_file {
         // Reject if AI included CriticMarkup suggestion syntax in markdown input.
         // Comment delimiters {>> <<} are allowed — AI can read and write comments.
-        super::critic_markup::reject_if_contains_markup(old_string, "old_string")?;
+        if !stray_removal {
+            super::critic_markup::reject_if_contains_markup(old_string, "old_string")?;
+        } else if mode == EditMode::Suggest {
+            return Err(format!(
+                "Error: old_string contains CriticMarkup syntax. {} Such a deletion applies directly, never as a pending change (mode: 'suggest').",
+                STRAY_RULE
+            ));
+        }
         super::critic_markup::reject_if_contains_markup(new_string, "new_string")?;
 
         // Non-AI comments may be kept or removed whole (removal lands as a
@@ -316,6 +328,10 @@ pub(crate) async fn execute_checked(
         return Ok(format!("No changes needed for {}", file_path));
     }
 
+    if stray_removal {
+        stray_removal_hunks(&raw_content, &spans, match_start, &hunks)?;
+    }
+
     // Validate the suggestion path up front so a malformed edit fails before
     // the lock is taken (the merge is recomputed under the lock).
     critic_markup::merge_edit(
@@ -375,6 +391,14 @@ pub(crate) async fn execute_checked(
         .map_err(|e| format!("Error: {}", e))?;
 
         let structural = match mode {
+            // Broken syntax, not anyone's content: always direct, and never
+            // wrapped in a pending change (a stray `--}` can't be).
+            _ if stray_removal => Ok(stray_removal_hunks(
+                &current_raw,
+                &current_spans,
+                match_start,
+                &hunks,
+            )?),
             EditMode::Suggest => Err(SuggestReason::Requested),
             EditMode::Auto => edit_policy::map_hunks(&edit_policy::PolicyInput {
                 raw: &current_raw,
@@ -393,6 +417,9 @@ pub(crate) async fn execute_checked(
             timestamp,
             |txn, text| {
                 let decision = structural.and_then(|raw_hunks| {
+                    if stray_removal {
+                        return Ok(raw_hunks);
+                    }
                     let runs = crate::mcp::provenance::visible_runs(txn, text);
                     let actors = crate::mcp::provenance::client_actor_map(txn);
                     edit_policy::check_provenance(&raw_hunks, runs.as_deref(), &actors)
@@ -579,6 +606,67 @@ pub(crate) async fn execute_checked(
         .flatten()
         .unwrap_or_default();
     Ok(format!("{}{}{}", reply, checks, note))
+}
+
+const STRAY_RULE: &str = "CriticMarkup in old_string may only name a stray delimiter (half of a suggestion whose other half is gone, outside code and math), and only to delete it: new_string is old_string without it, with no other change. Change the text around it in a second edit.";
+
+/// The raw hunks of an edit that deletes stray CriticMarkup delimiters
+/// ([`critic_markup::stray_delimiters`]) and nothing else. Every hunk must
+/// delete whole stray delimiters inside plain text, and the document's real
+/// markup (and which pieces of it touch) must stay exactly as it was, so the
+/// deletion can't forge, join, accept or reject anything.
+fn stray_removal_hunks(
+    raw: &str,
+    spans: &[critic_markup::Span],
+    match_start: usize,
+    hunks: &[edit_policy::Hunk],
+) -> Result<Vec<edit_policy::RawHunk>, String> {
+    let refuse = || format!("Error: {}", STRAY_RULE);
+    let strays = critic_markup::stray_delimiters(raw);
+    let positions = critic_markup::compute_raw_positions(raw, spans);
+    let mut out = Vec::new();
+    let mut removed = 0;
+    for h in hunks {
+        if h.new_from != h.new_to || h.old_from == h.old_to {
+            return Err(refuse());
+        }
+        let (from, len) = edit_policy::accepted_range_to_raw(
+            spans,
+            &positions,
+            match_start + h.old_from,
+            match_start + h.old_to,
+        )
+        .ok_or_else(refuse)?;
+        let to = from + len;
+        // The deleted bytes are exactly whole stray delimiters.
+        let mut covered = from;
+        for &(a, b) in strays.iter().filter(|&&(a, b)| a < to && b > from) {
+            if a < from || b > to || a > covered {
+                return Err(refuse());
+            }
+            covered = covered.max(b);
+            removed += 1;
+        }
+        if covered < to {
+            return Err(refuse());
+        }
+        out.push(edit_policy::RawHunk {
+            raw_from: from,
+            raw_len: len,
+            new_text: String::new(),
+            guard: Vec::new(),
+        });
+    }
+    let mut after = raw.to_string();
+    for h in out.iter().rev() {
+        after.replace_range(h.raw_from..h.raw_from + h.raw_len, "");
+    }
+    if critic_markup::markup_layout(&after) != critic_markup::markup_layout(raw)
+        || critic_markup::stray_delimiters(&after).len() + removed != strays.len()
+    {
+        return Err("Error: deleting that delimiter would change the CriticMarkup around it (join two pieces or make a new one). A person can fix it in the editor's Source mode.".to_string());
+    }
+    Ok(out)
 }
 
 /// Excerpts for the recent-changes page, from the post-edit state. Built
@@ -2109,6 +2197,121 @@ mod tests {
         );
         let ev = &read_events(&server, &doc_id)[0];
         assert_eq!((ev.old.as_str(), ev.new.as_str()), ("now", "later"));
+    }
+
+    /// Runs one edit on a fresh doc holding `raw`; returns the result and the
+    /// doc's raw text afterwards.
+    async fn edit_once(raw: &str, args: Value) -> (Result<String, String>, String) {
+        let server = build_test_server(&[("/Doc.md", "uuid-doc", raw)]).await;
+        let doc_id = format!("{}-uuid-doc", RELAY_ID);
+        let sid = setup_session_with_read(&server, &doc_id);
+        let mut args = args;
+        args["file_path"] = json!("Lens/Doc.md");
+        let result = execute(&server, &sid, &args).await;
+        (result, read_doc_content(&server, &doc_id))
+    }
+
+    // Prevents: a stray `++}` (the other half of its suggestion lost to a
+    // per-cell table edit, 9 Dec) that nothing but a person in Source mode
+    // could remove. Unattributed text, so any other deletion would be a
+    // pending change: the stray goes directly.
+    #[tokio::test]
+    async fn stray_delimiter_is_removed_directly() {
+        let raw = "| A | B |\n|---|---|\n| a | b | You follow++} the plan |\n";
+        let (result, after) = edit_once(
+            raw,
+            json!({"old_string": "You follow++} the plan", "new_string": "You follow the plan"}),
+        )
+        .await;
+        assert!(result.as_ref().unwrap().starts_with("Made the changes"), "{:?}", result);
+        assert_eq!(after, "| A | B |\n|---|---|\n| a | b | You follow the plan |\n");
+    }
+
+    #[tokio::test]
+    async fn stray_removal_refuses_anything_more_than_the_stray() {
+        let raw = "Keep this. You follow++} the plan.\n";
+        for (old, new, mode) in [
+            // another change alongside
+            ("You follow++} the plan", "We follow the plan", None),
+            // the stray kept, text changed around it
+            ("You follow++} the plan", "You follow++} a plan", None),
+            // only part of the delimiter
+            ("follow++} the", "follow+} the", None),
+            // as a pending change
+            ("You follow++} the plan", "You follow the plan", Some("suggest")),
+        ] {
+            let mut args = json!({"old_string": old, "new_string": new});
+            if let Some(m) = mode {
+                args["mode"] = json!(m);
+            }
+            let (result, after) = edit_once(raw, args).await;
+            assert!(result.is_err(), "{} -> {}: {:?}", old, new, result);
+            assert_eq!(after, raw);
+        }
+    }
+
+    // What the delimiter check exists for: real markup stays out of reach,
+    // and so does text that only looks like a delimiter.
+    #[tokio::test]
+    async fn markup_that_is_not_stray_stays_protected() {
+        for (raw, old, new) in [
+            // a highlight and its comment (plain text to the relay's parser)
+            ("See {==this==}{>>note<<} here.", "{==this==}", "this"),
+            // a pending deletion stitched with plain text into `--}`
+            ("a -{--x--}-} b", "a --} b", "a  b"),
+            // math and code
+            ("Range $0.65\\text{--}0.85$ here.", "\\text{--}0.85", "\\text0.85"),
+            // delimiters sharing characters are text, even outside math
+            ("Range \\text{--}0.85 here.", "\\text{--}0.85", "\\text0.85"),
+            ("Use `{++x` here.", "`{++x`", "`x`"),
+            ("```\n{++ x\n```\n", "{++ x", " x"),
+            // removing it would join a deletion and an insertion into one change
+            ("{--old--}++}{++new++} end", "++}new end", "new end"),
+            // or a comment into a highlight's thread
+            ("{==AI note==}++}{>>c<<} end", "++}{>>c<<} end", "{>>c<<} end"),
+        ] {
+            let (result, after) =
+                edit_once(raw, json!({"old_string": old, "new_string": new})).await;
+            assert!(result.is_err(), "{:?}: {:?}", raw, result);
+            assert_eq!(after, raw);
+        }
+    }
+
+    // Prevents: an AI rewrite of two cells landing as one pending change from
+    // one cell into the next. A column removal stays a pending change.
+    #[tokio::test]
+    async fn cell_rewrites_stay_in_their_cells_and_columns_can_go() {
+        let raw = "| A | B |\n|---|---|\n| Follow the run-sheet, don't replace it | Follow the plan |\n";
+        let (result, after) = edit_once(
+            raw,
+            json!({
+                "old_string": "| Follow the run-sheet, don't replace it | Follow the plan |",
+                "new_string": "| Facilitators followed the run-sheet as written | You follow the plan |",
+            }),
+        )
+        .await;
+        assert!(result.as_ref().unwrap().starts_with("Made pending changes"), "{:?}", result);
+        let row = after.lines().nth(2).unwrap();
+        for cell in row.split('|') {
+            assert_eq!(cell.matches("{--").count(), cell.matches("--}").count(), "{}", row);
+            assert_eq!(cell.matches("{++").count(), cell.matches("++}").count(), "{}", row);
+        }
+
+        let (result, after) = edit_once(
+            raw,
+            json!({
+                "old_string": "| Follow the run-sheet, don't replace it | Follow the plan |",
+                "new_string": "| Follow the plan |",
+            }),
+        )
+        .await;
+        assert!(result.unwrap().starts_with("Made pending changes"));
+        let spans = critic_markup::parse(&after);
+        assert_eq!(critic_markup::base_view(&spans), raw);
+        assert_eq!(
+            critic_markup::accepted_view(&spans),
+            "| A | B |\n|---|---|\n| Follow the plan |\n"
+        );
     }
 
     #[tokio::test]

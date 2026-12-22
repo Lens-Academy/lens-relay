@@ -3,7 +3,8 @@ import { parse as parseCriticMarkup } from './criticmarkup-parser';
 import { acceptChange, rejectChange } from './criticmarkup-actions';
 import { parseFields } from './parseFields';
 
-export type SegmentTimeField = 'from' | 'to';
+/** Which end of a `show::` part a cut is. */
+export type CutEdge = 'start' | 'end';
 
 export interface TextChange {
   from: number;
@@ -40,76 +41,90 @@ export interface SegmentTimeOptions {
 }
 
 function lineAt(content: string, field: string) {
-  // A plain line, or one that is a whole pending addition ({++…to:: X++})
+  // A plain line, or one that is a whole pending addition ({++…show:: X++})
   const re = new RegExp(`^(\\{\\+\\+(?:[^\\n]*?@@)?)?${field}::[ \\t]*(.*?)(\\+\\+\\})?$`, 'm');
   const m = re.exec(content);
   if (!m) return null;
   const added = Boolean(m[1] && m[3]);
-  if (Boolean(m[1]) !== Boolean(m[3])) return { m, added, broken: true };
-  return { m, added, broken: false };
+  return { m, added, broken: Boolean(m[1]) !== Boolean(m[3]) };
+}
+
+/** A cut in a `show::` value: a time, the keyword `start` or `end`, or a
+ *  pending substitution of one cut by another. */
+const CUT = /\{~~(?:[^\n]*?@@)?([^~\n]*?)~>([^~\n]*?)~~\}|\b(?:start|end)\b|\d+(?::\d+)*(?:\.\d+)?/gi;
+const PLAIN_CUT = /^(?:start|end|\d+(?::\d+)*(?:\.\d+)?)$/i;
+
+/** `text` with each %% comment (or one left open at the end of the line)
+ *  blanked to spaces, so times in it are not cuts and offsets stay put. The
+ *  platform strips comments before it reads show::. */
+function blankComments(text: string): string {
+  return text.replace(/%%.*?(?:%%|$)/g, (c) => ' '.repeat(c.length));
+}
+
+/** The cuts of a `show::` value as written, in order: each part's start, then
+ *  its end. Pending markup must be resolved first. */
+export function showCuts(value: string): Array<{ edge: CutEdge; text: string }> {
+  return [...blankComments(value).matchAll(CUT)].map((m, i) => ({ edge: i % 2 ? 'end' : 'start', text: m[0] }));
+}
+
+/** The segment's `show::` value with its pending suggestions accepted: the
+ *  show:: line alone, the one showCutChange edits (a note on the next line is
+ *  not part of it). */
+export function showValue(section: Section): string | undefined {
+  return lineAt(resolvePending(section.content, 'accept'), 'show')?.m[2];
+}
+
+/** Which cut of a `show::` line the column `column` is on or nearest to. */
+export function cutIndexAt(line: string, column: number): number | null {
+  const value = line.indexOf('::') + 2;
+  let best: number | null = null;
+  let bestDistance = Infinity;
+  [...blankComments(line.slice(value)).matchAll(CUT)].forEach((m, i) => {
+    const from = value + m.index!;
+    const to = from + m[0].length;
+    const distance = column < from ? from - column : column > to ? column - to : 0;
+    if (distance < bestDistance) {
+      best = i;
+      bestDistance = distance;
+    }
+  });
+  return best;
 }
 
 /**
- * The change that sets `from::` or `to::` of `section` to `value`.
+ * The change that sets cut `index` of the segment's `show::` line to `value`.
  *
- * Editing: the value is replaced (a pending suggestion on it is taken over),
- * or a line is added. Suggesting: the change is written as CriticMarkup here
- * rather than left to the editor's suggestion filter (which decides by the
- * cursor): `{~~old~>new~~}` on the value, a whole new line wrapped in
- * `{++…++}`, and a second choice replaces the earlier suggestion instead of
- * nesting markup; choosing the live time again drops it.
- * Returns an error string when the line has other pending markup.
+ * Editing: the cut is replaced (a pending suggestion on it is taken over).
+ * Suggesting: the change is written as CriticMarkup here rather than left to
+ * the editor's suggestion filter (which decides by the cursor):
+ * `{~~old~>new~~}` on that cut alone, and a second choice replaces the earlier
+ * suggestion instead of nesting markup; choosing the live time again drops
+ * it. On a line that is itself a pending addition the cut is replaced inside
+ * it. Returns an error string when the line has other pending markup.
  */
-export function segmentTimeChange(
+export function showCutChange(
   section: Section,
-  field: SegmentTimeField,
+  index: number,
   value: string,
   options: SegmentTimeOptions = {},
 ): TextChange | { error: string } {
-  const content = section.content;
-  const meta = options.suggest ? JSON.stringify(options.suggest) : null;
-  const line = lineAt(content, field);
+  const line = lineAt(section.content, 'show');
+  if (!line) return { error: 'This video segment has no show:: line.' };
+  const pendingError = { error: 'The show:: line has other pending changes: accept or reject them first.' };
+  if (line.broken) return pendingError;
+  const { m, added } = line;
+  const raw = blankComments(m[2]);
+  const valueFrom = section.from + m.index + m[0].length - (m[3]?.length ?? 0) - raw.length;
+  const cuts = [...raw.matchAll(CUT)];
+  const pendingOk = cuts.every((c) => c[1] === undefined || (PLAIN_CUT.test(c[1].trim()) && PLAIN_CUT.test(c[2].trim())));
+  if (!pendingOk || raw.replace(CUT, '').includes('{')) return pendingError;
+  const cut = cuts[index];
+  if (!cut) return { error: 'That time is no longer in the show:: line.' };
 
-  if (line && !line.broken) {
-    const { m, added } = line;
-    if (added) {
-      // The line itself is a pending addition: replace it whole
-      const from = section.from + m.index;
-      const plain = `${field}:: ${value}`;
-      return { from, to: from + m[0].length, insert: meta ? `{++${meta}@@${plain}++}` : plain };
-    }
-    const raw = m[2];
-    const valueFrom = section.from + m.index + m[0].length - raw.length;
-    const change = (insert: string) => ({ from: valueFrom, to: valueFrom + raw.length, insert });
-    if (!raw.includes('{')) {
-      if (raw.trim() === value) return change(raw);
-      return change(meta ? `{~~${meta}@@${raw}~>${value}~~}` : value);
-    }
-    if (!/^\{~~(?:[^\n]*?@@)?[^\n]*?~>[^\n]*?~~\}\s*$/.test(raw)) {
-      return { error: `The ${field}:: line has other pending changes: accept or reject them first.` };
-    }
-    const live = resolvePending(raw, 'reject').trim();
-    if (!meta || live === value) return change(value);
-    return change(`{~~${meta}@@${live}~>${value}~~}`);
-  }
-  if (line?.broken) {
-    return { error: `The ${field}:: line has other pending changes: accept or reject them first.` };
-  }
-
-  // No such line yet: add one after from:: (for to::), else source::, else
-  // the heading
-  const after = field === 'to' ? ['from', 'source'] : ['source'];
-  let lineEnd = -1;
-  for (const name of after) {
-    const found = lineAt(content, name);
-    if (found) {
-      lineEnd = found.m.index + found.m[0].length;
-      break;
-    }
-  }
-  if (lineEnd === -1) lineEnd = content.indexOf('\n');
-  if (lineEnd === -1) lineEnd = content.length;
-  const plain = `${field}:: ${value}`;
-  const pos = section.from + lineEnd;
-  return { from: pos, to: pos, insert: `\n${meta ? `{++${meta}@@${plain}++}` : plain}` };
+  const from = valueFrom + cut.index!;
+  const change = (insert: string) => ({ from, to: from + cut[0].length, insert });
+  const live = (cut[1] ?? cut[0]).trim();
+  const meta = options.suggest && !added ? JSON.stringify(options.suggest) : null;
+  if (!meta || live === value) return change(value);
+  return change(`{~~${meta}@@${live}~>${value}~~}`);
 }

@@ -247,6 +247,23 @@ soft / 20 MiB hard, `overwrite` keeps the file id), `read` returns image attachm
 MCP image blocks, and `POST /doc/attachment` answers 409 on same-path-different-bytes.
 See the attachments section of `docs/server-ops.md`.
 
+**Private videos** (`lens-editor/server/add-video/export.ts`, `add-article/routes.ts`, MCP `import_source`
+`private`): the Add Source page's "Private video" box and `import_source` `private: true` write `private: true`
+into a video's `Lens Edu/video_transcripts/` file (YouTube only; article URLs and link-backs are refused with
+it). A private import marks every file already in the library that holds the video (`/doc/check-video-ids`
+answers `all` of them) before anything else, in place (`editRelayDocText`), so they are private even when the
+import is skipped or fails; nothing (a re-import, a stub fill, a fresh import over a file at the same path, the
+transcript cleanup, which also edits in place) takes the flag off. "Private" is checked by the platform's own
+parse (`platformReadsPrivate`: first line exactly `---`, unique keys, no BOM); a frontmatter the platform cannot
+read makes the import fail rather than report the video private. A video import, or an article's embedded
+video, whose library lookup fails imports nothing. The Lens platform reads the flag and shows the video and its
+transcript only to members of a cohort whose course uses it. On the way to the public GitHub repos, relay-git-sync
+seals any Markdown file whose frontmatter may read as private, in any folder: it writes the title, channel,
+`private: true` and `sealed: v1`, then the whole file encrypted with `PRIVATE_VIDEO_KEY`, and seals the
+`.timestamps.json` beside it too (our relay-git-sync fork, `private_content.py`); the platform holds the same key and
+opens them when it fetches the repo. Deploy order, key handling and known gaps: "Private videos" in
+`docs/server-ops.md`.
+
 **Large uploads over MCP** (`crates/relay/src/mcp/upload.rs`, `mcp/tools/upload_link.rs`): the
 `upload_link` tool returns a one-off `POST /mcp/upload/<ticket>` link (10 min, one path, single use) that a
 shell can `curl --data-binary` a whole `.md`/`.html` file to, so large content needs neither the token nor
@@ -263,7 +280,7 @@ in suggestion mode); a link to a Doc with several tabs must name one (`?tab=`). 
 maps Docs structure plus the AI Safety Atlas conventions (component tables, Typst maths) onto Lens article
 markdown and reports what it cannot map; inline maths is rewritten so markdown cannot act on it, because Lens
 finds `$…$` only after markdown has run. Images are hosted as folder attachments (the `import_attachment`
-path) and embedded by the folder's public URL; if one fails for a passing reason the run writes nothing.
+path) and embedded by Lens Edu's raw GitHub URL, since the image titles carry chart ids; if one fails for a passing reason the run writes nothing.
 Only the production server writes synced files: the Vite dev server syncs only into a local relay, and
 `npx tsx scripts/source-sync.ts` only previews. Sources of one article are adapters (`types.ts`
 `SourceAdapter`), so another such source, or a UI that takes a pasted link, adds an adapter or a binding store.
@@ -272,12 +289,21 @@ Only the production server writes synced files: the Vite dev server syncs only i
 a whole course is not one article, so it has its own steps, named in `iliad/types.ts`: read the published
 site at one source commit (`snapshot.ts`), turn each worksheet's built MDX into Lens markdown (`convert.ts`),
 group it into lenses (`plan.ts`), and compose, move and write the lens, module and course files
-(`course-files.ts`). Readings the source offers as a choice go into a `# Choose:` group: `choices.ts`
+(`course-files.ts`). Readings the source offers as a choice go into a choice group (`<choose count="k">` in the file, a `# Choose:` heading inside the sync: `shared/lens-tags.ts`): `choices.ts`
 reads the text, `arrangeChoices` in `course-files.ts` writes the groups. Learner progress is keyed on a lens `id`, so a lens is pinned to the place it starts at
 in the source (`upstream_key` in its frontmatter) and found again by its text when that place is renamed;
 nothing but the files records which lenses exist. Off until `ILIAD_SYNC_COURSE` names the course file; only
 the production server writes, and `npx tsx scripts/iliad-sync.ts` runs it against a directory. Operating it:
 `docs/server-ops.md`, "Iliad course sync".
+
+**Iliad Intensive Online** (`lens-editor/server/source-sync/iliad/online/`): the online week of 14-18 Dec 2026
+as its own course, a module per day and a lens per block of Leonard's plan (`week.json`, copied from
+intensive-online.pages.dev by `scripts/iliad-online-week.ts`), each lens showing the sections and exercises of
+iliad-intensive.org its block names, through the converter above. Lenses are keyed on each block's lasting `key`
+(carried over by the script when Leonard renumbers a day); nothing is moved or trashed; segments a person adds that are
+not Text segments (`#### Video`, `#### Question`) are kept. No video address may reach Lens Edu (public mirror; the
+lectures are for participants only): the copy leaves recordings out and a test guards `week.json`. Off until
+`ILIAD_ONLINE_COURSE` names the course file. Operating it: `docs/server-ops.md`, "Iliad Intensive Online".
 
 **Import and link sources** (`docs/plans/2026-11-02-import-and-link-sources.md`,
 `lens-editor/src/components/SourceLinksBar/`, `lens-editor/server/add-article/source-links.ts`,
@@ -371,6 +397,15 @@ memory. lens-platform's `core/cap_recordings.py` reads Cap the same way for link
 Jev writing checks on the paragraphs it changed (`POST /api/content/course-checks`), after the
 edit's validator lines; the two run at once. Off until `ENABLE_COURSE_CHECKS` is true; the
 platform has a switch of the same name, so each side can be turned on separately.
+
+**Meeting docs to Google Docs** (`lens-editor/server/meeting-doc/routes.ts`,
+`lens-editor/src/components/MeetingDocButton/`, `crates/relay/src/mcp/tools/meeting_doc_preview.rs`): on a
+`Lens Edu/meetings/*.md` file, edit links get a "Create Google Doc" button and Admin/Edit MCP keys the
+`meeting_doc_preview` tool. Both send the file's current text (frontmatter and CriticMarkup included; in the
+editor, unsynced edits too) to lens-platform's `POST /api/content/meeting-doc-preview`, which renders it into a
+new, throwaway Google Doc and answers its link, or `{errors}` (422/429/503) that are shown as they are. The
+editor server proxies the button's call (`POST /api/meeting-doc-preview`), so the browser never holds the key;
+both sides use `LENS_PLATFORM_URL` and `ADHOC_VALIDATION_SECRET`.
 
 ## Git Sync
 

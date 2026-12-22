@@ -33,6 +33,26 @@ describe('ytext-comment-ops', () => {
     expect(comment?.content).toBe('first thought');
   });
 
+  it('escapes | in a comment, so one in a table row keeps the row whole', () => {
+    ytext.insert(0, '| A | B |\n|---|---|\n| one | two |');
+    insertCommentInYText(ytext, 'either | or\nboth \\| neither', ytext.toString().indexOf('one') + 3);
+
+    const row = ytext.toString().split('\n')[2];
+    expect(row.replace(/\\\|/g, '').split('|')).toHaveLength(4); // still two cells
+    const comment = parse(ytext.toString()).find(r => r.type === 'comment');
+    expect(comment?.content).toBe('either | or\nboth \\| neither');
+  });
+
+  it('reads back every comment as written: |, \\|, \\\\, a literal \\n and newlines', () => {
+    for (const body of ['a | b', 'a \\| b', 'back\\\\slash', 'literal \\n here', 'two\nlines', 'all | \\| \\\\ \\n\nend\\']) {
+      const doc = new Y.Doc();
+      const text = doc.getText('contents');
+      text.insert(0, '| A |\n|---|\n| one |');
+      insertCommentInYText(text, body, text.toString().indexOf('one') + 3);
+      expect(parse(text.toString()).find(r => r.type === 'comment')?.content).toBe(body);
+    }
+  });
+
   it('wraps the text a comment is on in a highlight the comment follows', () => {
     ytext.insert(0, 'Hello world.');
     const at = insertCommentInYText(ytext, 'which world?', 11, 6);
@@ -57,6 +77,19 @@ describe('ytext-comment-ops', () => {
     expect(threads[0].comments).toHaveLength(2);
     expect(threads[0].comments[0].content).toBe('first');
     expect(threads[0].comments[1].content).toBe('reply text');
+  });
+
+  it('keeps a new comment written against another one out of its thread', () => {
+    ytext.insert(0, 'Hello. World.');
+    insertCommentInYText(ytext, 'first', 6);
+    const first = parse(ytext.toString()).find((r) => r.type === 'comment')!;
+    // Just after it, and just before it
+    const after = insertCommentInYText(ytext, 'after', first.to);
+    expect(parse(ytext.toString()).find((r) => r.content === 'after')?.from).toBe(after);
+    insertCommentInYText(ytext, 'before', first.from);
+
+    const threads = parseThreads(parse(ytext.toString()));
+    expect(threads.map((t) => t.comments.map((c) => c.content))).toEqual([['before'], ['first'], ['after']]);
   });
 
   it('deletes the entire criticmarkup range when deleteRangeInYText is called', () => {

@@ -91,6 +91,27 @@ describe('buildPromotionCurriculumIndex', () => {
     expect(result.memberships['Questions/InCode.md']).toBeUndefined();
   });
 
+  it('puts an embedded image in the courses and modules of the article that embeds it', () => {
+    const staging = snapshot({
+      'courses/C.md': '# Module: [[../modules/M]]',
+      'modules/M.md': '# Lens:\nsource:: [[../Lenses/A]]',
+      'Lenses/A.md': 'source:: [[../articles/Art]]',
+      'articles/Art.md': 'Text\n![[attachments/fig one.png|A figure]]\n| a | ![[bare.webp\\|in a table]] |\n```\n![[attachments/code.png]]\n```',
+      'attachments/fig one.png': '',
+      'attachments/bare.webp': '',
+      'attachments/code.png': '',
+    });
+    const result = buildPromotionCurriculumIndex(staging, snapshot({}), [
+      change('attachments/fig one.png', 'added'),
+      change('attachments/bare.webp', 'added'),
+      change('attachments/code.png', 'added'),
+    ]);
+    const inCourse = { coursePaths: ['courses/C.md'], modulePaths: ['modules/M.md'] };
+    expect(result.memberships['attachments/fig one.png']).toEqual(inCourse);
+    expect(result.memberships['attachments/bare.webp']).toEqual(inCourse);
+    expect(result.memberships['attachments/code.png']).toBeUndefined();
+  });
+
   it('finds courses grouped in subfolders of courses/', () => {
     const staging = snapshot({
       'courses/live/C.md': '---\ntitle: Grouped\n---\n# Module: [[../../modules/M]]',
