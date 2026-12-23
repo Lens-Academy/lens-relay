@@ -27,10 +27,10 @@ import { frontmatterField } from './frontmatter';
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 /**
- * Blockquote markers + indent, bullet/ordered marker, whitespace, optional
- * task marker. Group 1 is everything before the marker.
+ * Blockquote markers + indent, bullet/ordered marker, whitespace, and after a
+ * bullet an optional task marker (`1. [ ]` is plain text). Group 1 is everything before the marker.
  */
-const LIST_PREFIX_RE = /^((?:[ \t]*>)*[ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
+const LIST_PREFIX_RE = /^((?:[ \t]*>)*[ \t]*)(?:[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d{1,9}[.)][ \t]+)/;
 
 /** Block contexts in which a `- ` line is literal text, not a list item. */
 const NON_LIST_BLOCKS = new Set(['FencedCode', 'CodeBlock', 'HTMLBlock', 'CommentBlock']);

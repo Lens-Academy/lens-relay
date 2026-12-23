@@ -1357,18 +1357,19 @@ describe('livePreview - checklists', () => {
     expect(hasClass(view, 'cm-task-completed')).toBe(true);
   });
 
-  // `4. [ ] text` is a numbered task. Its number's mark and its checkbox once
-  // overlapped, which threw and took all live preview off the page.
-  it.each(['[ ]', '[x]'])('keeps the number of a numbered %s task, and the rest of the page formatted', (marker) => {
+  // Markdown reads `4. [ ] text` as a task, but only bullets get a checkbox.
+  // One here once overlapped the number's mark, which threw and took all live
+  // preview off the page.
+  it.each(['[ ]', '[x]'])('shows %s in a numbered item as plain text, and the rest of the page formatted', (marker) => {
     const content = `## Before\n\n1. one\n2. ${marker} two\n\n## After\n\nend`;
     const { view, cleanup: c } = createTestEditor(content, content.length);
     cleanup = c;
 
     expect(countClass(view, 'cm-heading-2-line')).toBe(2);
-    expect(countClass(view, 'cm-checkbox')).toBe(1);
+    expect(countClass(view, 'cm-checkbox')).toBe(0);
+    expect(countClass(view, 'cm-task-completed')).toBe(0);
     expect(getTextWithClass(view, 'cm-list-number')).toEqual(['1.', '2.']);
-    const line = view.contentDOM.querySelector('.cm-checkbox')!.closest('.cm-line')!;
-    expect(line.textContent).toBe('2. two');
+    expect(view.contentDOM.textContent).toContain(`2. ${marker} two`);
   });
 
   // Markdown reads the `-` as underlining a heading, the editor as a bullet:

@@ -1088,13 +1088,12 @@ const livePreviewPlugin = ViewPlugin.fromClass(
             }
 
             // TaskMarker: replace list marker + task marker with checkbox widget.
-            // A numbered task keeps its number, with the checkbox after it
-            if (node.name === 'TaskMarker') {
+            // Only in bullets: `1. [ ] text` stays a numbered item with a plain `[ ]`
+            const listItem = node.name === 'TaskMarker' ? node.node.parent?.parent : null;
+            if (node.name === 'TaskMarker' && listItem?.parent?.name !== 'OrderedList') {
               // Find the ListMark sibling (the `- ` part)
-              const task = node.node.parent; // Task node
-              const listItem = task?.parent; // ListItem node
               let listMark: { from: number; to: number } | null = null;
-              if (listItem && listItem.parent?.name !== 'OrderedList') {
+              if (listItem) {
                 for (let child = listItem.firstChild; child; child = child.nextSibling) {
                   if (child.name === 'ListMark') {
                     listMark = { from: child.from, to: child.to };
