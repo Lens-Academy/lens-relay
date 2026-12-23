@@ -600,7 +600,6 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       const showLinkSyntax = (from: number, to: number) =>
         selectionIntersects(selection, from, to) && !(pasted?.from === from && pasted.to === to);
 
-      // Track decorations to sort them (required for RangeSetBuilder)
       let decorations: Array<{ from: number; to: number; deco: Decoration }> =
         [];
       const obsidianCommentRanges = view.state.field(obsidianCommentRangesField);
@@ -1237,10 +1236,9 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         decorations = decorations.filter((_, i) => !removeDeco.has(i));
       }
 
-      // Sorted by position; `true` then orders those that start together the way
-      // CodeMirror needs. Out of that order it throws, and a plugin that throws
-      // is off until the page is reloaded: no headings, bullets or links.
-      decorations.sort((a, b) => a.from - b.from || a.to - b.to);
+      // `true` sorts them the way CodeMirror needs. Out of that order it throws,
+      // and a plugin that throws is off until the page is reloaded: no headings,
+      // bullets or links.
       return Decoration.set(decorations.map((d) => d.deco.range(d.from, d.to)), true);
     }
   },
