@@ -1087,11 +1087,11 @@ const livePreviewPlugin = ViewPlugin.fromClass(
               }
             }
 
-            // TaskMarker: replace list marker + task marker with checkbox widget.
-            // Only in bullets: `1. [ ] text` stays a numbered item with a plain `[ ]`
-            const listItem = node.name === 'TaskMarker' ? node.node.parent?.parent : null;
-            if (node.name === 'TaskMarker' && listItem?.parent?.name !== 'OrderedList') {
+            // TaskMarker: replace list marker + task marker with checkbox widget
+            if (node.name === 'TaskMarker') {
               // Find the ListMark sibling (the `- ` part)
+              const task = node.node.parent; // Task node
+              const listItem = task?.parent; // ListItem node
               let listMark: { from: number; to: number } | null = null;
               if (listItem) {
                 for (let child = listItem.firstChild; child; child = child.nextSibling) {

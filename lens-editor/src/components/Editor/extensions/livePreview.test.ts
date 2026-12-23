@@ -1357,9 +1357,9 @@ describe('livePreview - checklists', () => {
     expect(hasClass(view, 'cm-task-completed')).toBe(true);
   });
 
-  // Markdown reads `4. [ ] text` as a task, but only bullets get a checkbox.
-  // One here once overlapped the number's mark, which threw and took all live
-  // preview off the page.
+  // Only bullets get a checkbox (BulletTaskList). One in a numbered item once
+  // overlapped the number's mark, which threw and took all live preview off
+  // the page.
   it.each(['[ ]', '[x]'])('shows %s in a numbered item as plain text, and the rest of the page formatted', (marker) => {
     const content = `## Before\n\n1. one\n2. ${marker} two\n\n## After\n\nend`;
     const { view, cleanup: c } = createTestEditor(content, content.length);
