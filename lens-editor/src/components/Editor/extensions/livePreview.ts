@@ -593,7 +593,6 @@ const livePreviewPlugin = ViewPlugin.fromClass(
     }
 
     buildDecorations(view: EditorView): DecorationSet {
-      const builder = new RangeSetBuilder<Decoration>();
       const selection = view.state.selection;
       // A link shows its syntax while the cursor touches it, except one a paste
       // just made, which shows as a link until the cursor moves
@@ -1089,13 +1088,14 @@ const livePreviewPlugin = ViewPlugin.fromClass(
               }
             }
 
-            // TaskMarker: replace list marker + task marker with checkbox widget
+            // TaskMarker: replace list marker + task marker with checkbox widget.
+            // A numbered task keeps its number, with the checkbox after it
             if (node.name === 'TaskMarker') {
               // Find the ListMark sibling (the `- ` part)
               const task = node.node.parent; // Task node
               const listItem = task?.parent; // ListItem node
               let listMark: { from: number; to: number } | null = null;
-              if (listItem) {
+              if (listItem && listItem.parent?.name !== 'OrderedList') {
                 for (let child = listItem.firstChild; child; child = child.nextSibling) {
                   if (child.name === 'ListMark') {
                     listMark = { from: child.from, to: child.to };
@@ -1237,15 +1237,11 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         decorations = decorations.filter((_, i) => !removeDeco.has(i));
       }
 
-      // Sort decorations by position (required for RangeSetBuilder)
+      // Sorted by position; `true` then orders those that start together the way
+      // CodeMirror needs. Out of that order it throws, and a plugin that throws
+      // is off until the page is reloaded: no headings, bullets or links.
       decorations.sort((a, b) => a.from - b.from || a.to - b.to);
-
-      // Add to builder in sorted order
-      for (const d of decorations) {
-        builder.add(d.from, d.to, d.deco);
-      }
-
-      return builder.finish();
+      return Decoration.set(decorations.map((d) => d.deco.range(d.from, d.to)), true);
     }
   },
   {

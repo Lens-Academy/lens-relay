@@ -1357,6 +1357,30 @@ describe('livePreview - checklists', () => {
     expect(hasClass(view, 'cm-task-completed')).toBe(true);
   });
 
+  // `4. [ ] text` is a numbered task. Its number's mark and its checkbox once
+  // overlapped, which threw and took all live preview off the page.
+  it.each(['[ ]', '[x]'])('keeps the number of a numbered %s task, and the rest of the page formatted', (marker) => {
+    const content = `## Before\n\n1. one\n2. ${marker} two\n\n## After\n\nend`;
+    const { view, cleanup: c } = createTestEditor(content, content.length);
+    cleanup = c;
+
+    expect(countClass(view, 'cm-heading-2-line')).toBe(2);
+    expect(countClass(view, 'cm-checkbox')).toBe(1);
+    expect(getTextWithClass(view, 'cm-list-number')).toEqual(['1.', '2.']);
+    const line = view.contentDOM.querySelector('.cm-checkbox')!.closest('.cm-line')!;
+    expect(line.textContent).toBe('2. two');
+  });
+
+  // Markdown reads the `-` as underlining a heading, the editor as a bullet:
+  // two decorations from the same position, which also threw
+  it('keeps the page formatted with an empty bullet right under a line of text', () => {
+    const content = '## Before\n\nSome text\n- \n\nend';
+    const { view, cleanup: c } = createTestEditor(content, content.length);
+    cleanup = c;
+
+    expect(countClass(view, 'cm-heading-2-line')).toBe(1);
+  });
+
   it('shows raw [ ] when cursor touches checkbox marker', () => {
     const content = '- [ ] buy milk\n\nParagraph';
     // Cursor at position 2 = on the `[` character
