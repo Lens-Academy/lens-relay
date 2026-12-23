@@ -140,15 +140,29 @@ export const WikilinkTable: MarkdownConfig = {
 };
 
 /**
+ * GFM's checkboxes, in bullets only: the `[ ]` of `1. [ ] text` is plain text,
+ * such as a blank still to be filled in.
+ */
+export const BulletTaskList: MarkdownConfig = {
+  ...TaskList,
+  parseBlock: TaskList.parseBlock!.map((task) => ({
+    ...task,
+    leaf: (cx, leaf) =>
+      cx.depth > 1 && cx.parentType(cx.depth - 2).name === 'OrderedList' ? null : task.leaf!(cx, leaf),
+  })),
+};
+
+/**
  * The editor's Markdown: `markdownLanguage`'s extensions (GFM, sub/superscript,
- * emoji, table folding) with WikilinkTable in place of GFM's Table, plus
+ * emoji, table folding) with WikilinkTable in place of GFM's Table and
+ * checkboxes in bullets only, plus
  * wikilinks and Lens tag lines. Pass with `base: commonmarkLanguage`.
  */
 export const lensMarkdownExtensions: MarkdownConfig[] = [
   WikilinkExtension,
   LensTagBlock,
   WikilinkTable,
-  TaskList,
+  BulletTaskList,
   Strikethrough,
   Autolink,
   Subscript,
