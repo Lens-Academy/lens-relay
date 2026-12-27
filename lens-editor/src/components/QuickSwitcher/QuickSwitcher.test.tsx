@@ -302,6 +302,21 @@ describe('QuickSwitcher', () => {
       expect(mockOnSelect).toHaveBeenCalledWith('lens-1');
     });
 
+    it('jumps between folders with Tab and Shift+Tab, and keeps the cursor in the search box', async () => {
+      renderSwitcher({ metadata, currentFolder: 'Lens Edu' });
+      await search('influence');
+      const selected = () => screen.getAllByRole('option').findIndex(o => o.getAttribute('aria-selected') === 'true');
+      await userEvent.keyboard('{ArrowDown}{Tab}');
+      expect(selected()).toBe(2);
+      await userEvent.keyboard('{Tab}');
+      expect(selected()).toBe(0);
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+      expect(selected()).toBe(2);
+      expect(screen.getByPlaceholderText('Type to search...')).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(mockOnSelect).toHaveBeenCalledWith('lens-1');
+    });
+
     it('leaves out folders without matches', async () => {
       renderSwitcher({ metadata, currentFolder: 'Lens' });
       await search('bayesian');
@@ -322,63 +337,13 @@ describe('QuickSwitcher', () => {
       expect(mockOnSelect).toHaveBeenCalledWith('moc');
     });
 
-    const withMany = (count: number): FolderMetadata => {
+    it('caps each folder on its own', async () => {
       const many: FolderMetadata = { ...metadata };
-      for (let i = 0; i < count; i++) many[`/Lens Edu/influence ${i}.md`] = { id: `many-${i}`, type: 'markdown', version: 0 };
-      return many;
-    };
-
-    it('shortens the first folder so the next one is in view', async () => {
-      renderSwitcher({ metadata: withMany(150), currentFolder: 'Lens Edu' });
+      for (let i = 0; i < 150; i++) many[`/Lens Edu/influence ${i}.md`] = { id: `many-${i}`, type: 'markdown', version: 0 };
+      renderSwitcher({ metadata: many, currentFolder: 'Lens Edu' });
       await search('influence');
-      expect(screen.getAllByRole('option').map(o => o.textContent!.split('/')[0])).toEqual([
-        'Lens Edu', 'Lens Edu', 'Lens Edu', 'Lens Edu', 'Show 46 more in Lens Edu', 'Lens', 'Lens',
-      ]);
-    });
-
-    it('does not shorten the last folder', async () => {
-      renderSwitcher({ metadata: withMany(150), currentFolder: 'Lens' });
-      await search('influence');
-      expect(foldersOfRows().filter(f => f === 'Lens Edu')).toHaveLength(50);
-      expect(screen.queryByText(/^Show \d+ more/)).toBeNull();
-    });
-
-    it('shows a single further result instead of "Show 1 more"', async () => {
-      renderSwitcher({ metadata: withMany(3), currentFolder: 'Lens Edu' });
-      await search('influence');
-      expect(foldersOfRows()).toEqual(['Lens Edu', 'Lens Edu', 'Lens Edu', 'Lens Edu', 'Lens Edu', 'Lens', 'Lens']);
-    });
-
-    it('shows two rows each when three folders match', async () => {
-      const three = withMany(10);
-      for (let i = 0; i < 10; i++) three[`/Lens/influence ${i}.md`] = { id: `l-${i}`, type: 'markdown', version: 0 };
-      three['/Lens Edu Private/influence.md'] = { id: 'private', type: 'markdown', version: 0 };
-      renderSwitcher({ metadata: three, currentFolder: 'Lens Edu' });
-      await search('influence');
-      const perGroup = screen.getAllByRole('group').map(g => g.querySelectorAll('[role=option]').length);
-      expect(perGroup.slice(0, 2).every(n => n <= 3)).toBe(true);
-      expect(groups()).toHaveLength(3);
-    });
-
-    it('shows the rest with Enter, selects the first added row, and shortens again on a new query', async () => {
-      renderSwitcher({ metadata: withMany(150), currentFolder: 'Lens Edu' });
-      await search('influence');
-      await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
-      expect(mockOnSelect).not.toHaveBeenCalled();
       expect(foldersOfRows().filter(f => f === 'Lens Edu')).toHaveLength(50);
       expect(foldersOfRows().filter(f => f === 'Lens')).toHaveLength(2);
-      expect(screen.getAllByRole('option')[4]).toHaveAttribute('aria-selected', 'true');
-
-      await userEvent.keyboard('{Backspace}');
-      expect(screen.getByText('Show 46 more in Lens Edu')).toBeInTheDocument();
-    });
-
-    it('shows the rest on click', async () => {
-      renderSwitcher({ metadata: withMany(150), currentFolder: 'Lens Edu' });
-      await search('influence');
-      await userEvent.click(screen.getByText('Show 46 more in Lens Edu'));
-      expect(mockOnSelect).not.toHaveBeenCalled();
-      expect(foldersOfRows().filter(f => f === 'Lens Edu')).toHaveLength(50);
     });
 
     it('shows no folder heading when only one folder is accessible', async () => {

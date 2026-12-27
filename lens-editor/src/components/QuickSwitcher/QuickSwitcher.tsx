@@ -31,17 +31,10 @@ interface DisplayItem {
   ranges: [number, number][];
 }
 
-/** The row that shows the rest of a shortened folder. */
-interface MoreItem {
-  moreIn: string;
-}
-
 /** One shared folder's search results, best match first. */
 interface ResultGroup {
   folder: string;
-  /** The rows shown; `hidden` more are behind a "Show more" row after them. */
   items: DisplayItem[];
-  hidden: number;
   /** Index of the group's first row in the whole list. */
   start: number;
 }
@@ -53,14 +46,6 @@ interface ResultGroup {
  * keystroke.
  */
 const MAX_RESULTS_PER_FOLDER = 50;
-
-/**
- * Rows shown of each folder that has another one below it, until "Show more" is
- * chosen, so that every folder with matches is in view without scrolling. The
- * list is 400px high on desktop (rows 36px, headings 28px) and 55dvh on a phone
- * (rows 44px); change these together with those sizes.
- */
-const rowsBeforeNextFolder = (folderCount: number) => (folderCount > 2 ? 2 : 4);
 
 /**
  * The open document's folder comes first only if its best match scores at least
@@ -130,8 +115,6 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
   // abandons stale work if another key arrives first.
   const deferredQuery = useDeferredValue(query);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  // Folders whose results are all shown, for the current query
-  const [expandedFolders, setExpandedFolders] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -178,7 +161,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
   // Compute results based on the deferred query, grouped by shared folder: the
   // open document's folder first (unless it only has weak matches), then the
   // others by their best match
-  const matches = useMemo(() => {
+  const results = useMemo((): ResultGroup[] | null => {
     if (deferredQuery.trim() === '') {
       return null; // null signals "show recent files" mode
     }
@@ -196,25 +179,13 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
       groups.unshift(...groups.splice(open, 1));
     }
 
-    return groups;
-  }, [deferredQuery, entriesByFolder, currentFolder]);
-
-  // The rows to show of each folder: all of the last one, the first few of the
-  // others. A single hidden result is shown, as "Show more" takes a row too.
-  const results = useMemo((): ResultGroup[] | null => {
-    if (matches === null) return null;
-    const preview = rowsBeforeNextFolder(matches.length);
     let start = 0;
-    return matches.map(({ folder, found }, i) => {
-      const showAll =
-        i === matches.length - 1 || found.length <= preview + 1 || expandedFolders.includes(folder);
-      const shown = showAll ? found : found.slice(0, preview);
-      const hidden = found.length - shown.length;
-      const group = { folder, items: shown.map(r => ({ entry: r.item, ranges: r.ranges })), hidden, start };
-      start += shown.length + (hidden > 0 ? 1 : 0);
+    return groups.map(({ folder, found }) => {
+      const group = { folder, items: found.map(r => ({ entry: r.item, ranges: r.ranges })), start };
+      start += found.length;
       return group;
     });
-  }, [matches, expandedFolders]);
+  }, [deferredQuery, entriesByFolder, currentFolder]);
 
   // Resolve recent files to entries (filter out nonexistent)
   const recentEntries = useMemo(() => {
@@ -230,12 +201,8 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
   }, [recentFiles, idToEntry, results]);
 
   // The displayed items list
-  const displayItems = useMemo((): (DisplayItem | MoreItem)[] => {
-    if (results !== null) {
-      return results.flatMap(({ folder, items, hidden }) =>
-        hidden > 0 ? [...items, { moreIn: folder }] : items
-      );
-    }
+  const displayItems = useMemo((): DisplayItem[] => {
+    if (results !== null) return results.flatMap(group => group.items);
     return recentEntries.map(entry => ({ entry, ranges: [] }));
   }, [results, recentEntries]);
 
@@ -244,7 +211,6 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     if (open) {
       setQuery('');
       setSelectedIndex(0);
-      setExpandedFolders([]);
     }
   }, [open]);
 
@@ -265,6 +231,15 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     }
   }, [selectedIndex]);
 
+  // Each folder scrolls on its own: start all of them at the top for a new query
+  useEffect(() => {
+    listRef.current?.querySelectorAll('[role="group"]').forEach(group => { group.scrollTop = 0; });
+  }, [deferredQuery]);
+
+  // The folder Tab jumps to: the one after the selected row's, round to the first
+  const selectedGroup = results?.findIndex(g => selectedIndex < g.start + g.items.length) ?? -1;
+  const tabGroup = results && results.length > 1 ? results[(selectedGroup + 1) % results.length] : null;
+
   const handleSelect = useCallback((docId: string) => {
     onSelect(docId);
     onOpenChange(false);
@@ -275,15 +250,17 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     onOpenChange(false);
   }, [metadata, onOpenChange]);
 
-  // The selection stays at its index, which is now the first added row
-  const showMore = useCallback((folder: string) => {
-    setExpandedFolders(prev => [...prev, folder]);
-  }, []);
-
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (displayItems.length === 0) return;
 
     switch (e.key) {
+      case 'Tab': {
+        if (!results || !tabGroup) break;
+        e.preventDefault();
+        const back = results[(selectedGroup - 1 + results.length) % results.length];
+        setSelectedIndex((e.shiftKey ? back : tabGroup).start);
+        break;
+      }
       case 'ArrowDown': {
         e.preventDefault();
         setSelectedIndex(prev => (prev + 1) % displayItems.length);
@@ -297,9 +274,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
       case 'Enter': {
         e.preventDefault();
         const item = displayItems[selectedIndex];
-        if (item && 'moreIn' in item) {
-          showMore(item.moreIn);
-        } else if (item) {
+        if (item) {
           if (e.ctrlKey || e.metaKey) {
             handleOpenNewTab(item.entry.id);
           } else {
@@ -309,7 +284,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
         break;
       }
     }
-  }, [displayItems, selectedIndex, handleSelect, handleOpenNewTab, showMore]);
+  }, [displayItems, selectedIndex, results, selectedGroup, tabGroup, handleSelect, handleOpenNewTab]);
 
   const isRecentMode = results === null;
   const hasItems = displayItems.length > 0;
@@ -374,25 +349,6 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     );
   };
 
-  const renderMoreRow = ({ folder, hidden }: ResultGroup, index: number) => {
-    const isSelected = index === selectedIndex;
-    return (
-      <div
-        role="option"
-        aria-selected={isSelected}
-        data-selected={isSelected}
-        className={`px-3 py-2 max-md:py-3 scroll-mt-7 cursor-pointer text-sm text-blue-600 ${
-          isSelected ? 'bg-blue-50' : 'hover:bg-gray-50'
-        }`}
-        onMouseEnter={() => setSelectedIndex(index)}
-        onMouseDown={(e) => e.preventDefault()} // keep the cursor in the search box
-        onClick={() => showMore(folder)}
-      >
-        Show {hidden} more in {folder}
-      </div>
-    );
-  };
-
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -412,41 +368,59 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
               onChange={e => {
                 setQuery(e.target.value);
                 setSelectedIndex(0);
-                setExpandedFolders([]);
               }}
               className="w-full text-base outline-none bg-transparent"
               autoFocus
             />
           </div>
-          <div ref={listRef} className="max-h-[400px] max-md:max-h-[55dvh] overflow-y-auto" role="listbox">
-            {isRecentMode && hasItems && (
-              <div className="px-3 py-1.5 text-xs text-gray-500 font-medium uppercase tracking-wide">
-                Recent
-              </div>
-            )}
-            {isRecentMode && !hasItems && (
-              <div className="px-3 py-6 text-center text-sm text-gray-400">
-                No recent files
-              </div>
-            )}
-            {!isRecentMode && !hasItems && (
-              <div className="px-3 py-6 text-center text-sm text-gray-400">
-                No matching files
-              </div>
-            )}
-            {results === null
-              ? recentEntries.map((entry, i) => renderRow({ entry, ranges: [] }, i))
-              : results.map(group => (
-                  <div key={group.folder} role="group" aria-label={group.folder}>
-                    {folderNames.length > 1 && (
-                      <div className="sticky top-0 z-10 bg-white px-3 py-1.5 text-xs text-gray-500 font-medium uppercase tracking-wide" aria-hidden="true">
-                        {group.folder}
-                      </div>
-                    )}
-                    {group.items.map((item, i) => renderRow(item, group.start + i))}
-                    {group.hidden > 0 && renderMoreRow(group, group.start + group.items.length)}
-                  </div>
-                ))}
+          {/* Search results: one scroll area per folder, so all folders stay in
+              view. The rows share the height equally, and a folder that needs
+              less than its share leaves the rest to the others. The flex box
+              around it caps the height; the grid would ignore a max-height of
+              its own when it sizes its rows. */}
+          <div className="flex flex-col max-h-[400px] max-md:max-h-[55dvh]">
+            <div
+              ref={listRef}
+              className={`min-h-0 ${hasItems && !isRecentMode ? 'grid' : 'overflow-y-auto'}`}
+              style={results ? { gridTemplateRows: `repeat(${results.length}, minmax(0, max-content))` } : undefined}
+              role="listbox"
+            >
+              {isRecentMode && hasItems && (
+                <div className="px-3 py-1.5 text-xs text-gray-500 font-medium uppercase tracking-wide">
+                  Recent
+                </div>
+              )}
+              {isRecentMode && !hasItems && (
+                <div className="px-3 py-6 text-center text-sm text-gray-400">
+                  No recent files
+                </div>
+              )}
+              {!isRecentMode && !hasItems && (
+                <div className="px-3 py-6 text-center text-sm text-gray-400">
+                  No matching files
+                </div>
+              )}
+              {results === null
+                ? displayItems.map(renderRow)
+                : results.map(group => (
+                    <div
+                      key={group.folder}
+                      role="group"
+                      aria-label={group.folder}
+                      className="min-h-0 overflow-y-auto overscroll-contain not-first:border-t border-gray-200"
+                    >
+                      {folderNames.length > 1 && (
+                        <div className="sticky top-0 z-10 flex justify-between bg-white px-3 py-1.5 text-xs text-gray-500 font-medium uppercase tracking-wide" aria-hidden="true">
+                          {group.folder}
+                          {group === tabGroup && (
+                            <kbd className="max-md:hidden rounded border border-gray-200 px-1 font-sans text-[10px] normal-case">Tab</kbd>
+                          )}
+                        </div>
+                      )}
+                      {group.items.map((item, i) => renderRow(item, group.start + i))}
+                    </div>
+                  ))}
+            </div>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
