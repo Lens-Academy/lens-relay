@@ -31,10 +31,17 @@ interface DisplayItem {
   ranges: [number, number][];
 }
 
+/** The row that shows the rest of a shortened folder. */
+interface MoreItem {
+  moreIn: string;
+}
+
 /** One shared folder's search results, best match first. */
 interface ResultGroup {
   folder: string;
+  /** The rows shown; `hidden` more are behind a "Show more" row after them. */
   items: DisplayItem[];
+  hidden: number;
   /** Index of the group's first row in the whole list. */
   start: number;
 }
@@ -46,6 +53,14 @@ interface ResultGroup {
  * keystroke.
  */
 const MAX_RESULTS_PER_FOLDER = 50;
+
+/**
+ * Rows shown of each folder that has another one below it, until "Show more" is
+ * chosen, so that every folder with matches is in view without scrolling. The
+ * list is 400px high on desktop (rows 36px, headings 28px) and 55dvh on a phone
+ * (rows 44px); change these together with those sizes.
+ */
+const rowsBeforeNextFolder = (folderCount: number) => (folderCount > 2 ? 2 : 4);
 
 /**
  * The open document's folder comes first only if its best match scores at least
@@ -115,6 +130,8 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
   // abandons stale work if another key arrives first.
   const deferredQuery = useDeferredValue(query);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  // Folders whose results are all shown, for the current query
+  const [expandedFolders, setExpandedFolders] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -161,7 +178,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
   // Compute results based on the deferred query, grouped by shared folder: the
   // open document's folder first (unless it only has weak matches), then the
   // others by their best match
-  const results = useMemo((): ResultGroup[] | null => {
+  const matches = useMemo(() => {
     if (deferredQuery.trim() === '') {
       return null; // null signals "show recent files" mode
     }
@@ -179,13 +196,25 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
       groups.unshift(...groups.splice(open, 1));
     }
 
+    return groups;
+  }, [deferredQuery, entriesByFolder, currentFolder]);
+
+  // The rows to show of each folder: all of the last one, the first few of the
+  // others. A single hidden result is shown, as "Show more" takes a row too.
+  const results = useMemo((): ResultGroup[] | null => {
+    if (matches === null) return null;
+    const preview = rowsBeforeNextFolder(matches.length);
     let start = 0;
-    return groups.map(({ folder, found }) => {
-      const group = { folder, items: found.map(r => ({ entry: r.item, ranges: r.ranges })), start };
-      start += found.length;
+    return matches.map(({ folder, found }, i) => {
+      const showAll =
+        i === matches.length - 1 || found.length <= preview + 1 || expandedFolders.includes(folder);
+      const shown = showAll ? found : found.slice(0, preview);
+      const hidden = found.length - shown.length;
+      const group = { folder, items: shown.map(r => ({ entry: r.item, ranges: r.ranges })), hidden, start };
+      start += shown.length + (hidden > 0 ? 1 : 0);
       return group;
     });
-  }, [deferredQuery, entriesByFolder, currentFolder]);
+  }, [matches, expandedFolders]);
 
   // Resolve recent files to entries (filter out nonexistent)
   const recentEntries = useMemo(() => {
@@ -201,8 +230,12 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
   }, [recentFiles, idToEntry, results]);
 
   // The displayed items list
-  const displayItems = useMemo((): DisplayItem[] => {
-    if (results !== null) return results.flatMap(group => group.items);
+  const displayItems = useMemo((): (DisplayItem | MoreItem)[] => {
+    if (results !== null) {
+      return results.flatMap(({ folder, items, hidden }) =>
+        hidden > 0 ? [...items, { moreIn: folder }] : items
+      );
+    }
     return recentEntries.map(entry => ({ entry, ranges: [] }));
   }, [results, recentEntries]);
 
@@ -211,6 +244,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     if (open) {
       setQuery('');
       setSelectedIndex(0);
+      setExpandedFolders([]);
     }
   }, [open]);
 
@@ -241,6 +275,11 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     onOpenChange(false);
   }, [metadata, onOpenChange]);
 
+  // The selection stays at its index, which is now the first added row
+  const showMore = useCallback((folder: string) => {
+    setExpandedFolders(prev => [...prev, folder]);
+  }, []);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (displayItems.length === 0) return;
 
@@ -258,7 +297,9 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
       case 'Enter': {
         e.preventDefault();
         const item = displayItems[selectedIndex];
-        if (item) {
+        if (item && 'moreIn' in item) {
+          showMore(item.moreIn);
+        } else if (item) {
           if (e.ctrlKey || e.metaKey) {
             handleOpenNewTab(item.entry.id);
           } else {
@@ -268,7 +309,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
         break;
       }
     }
-  }, [displayItems, selectedIndex, handleSelect, handleOpenNewTab]);
+  }, [displayItems, selectedIndex, handleSelect, handleOpenNewTab, showMore]);
 
   const isRecentMode = results === null;
   const hasItems = displayItems.length > 0;
@@ -333,6 +374,25 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
     );
   };
 
+  const renderMoreRow = ({ folder, hidden }: ResultGroup, index: number) => {
+    const isSelected = index === selectedIndex;
+    return (
+      <div
+        role="option"
+        aria-selected={isSelected}
+        data-selected={isSelected}
+        className={`px-3 py-2 max-md:py-3 scroll-mt-7 cursor-pointer text-sm text-blue-600 ${
+          isSelected ? 'bg-blue-50' : 'hover:bg-gray-50'
+        }`}
+        onMouseEnter={() => setSelectedIndex(index)}
+        onMouseDown={(e) => e.preventDefault()} // keep the cursor in the search box
+        onClick={() => showMore(folder)}
+      >
+        Show {hidden} more in {folder}
+      </div>
+    );
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -352,6 +412,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
               onChange={e => {
                 setQuery(e.target.value);
                 setSelectedIndex(0);
+                setExpandedFolders([]);
               }}
               className="w-full text-base outline-none bg-transparent"
               autoFocus
@@ -374,7 +435,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
               </div>
             )}
             {results === null
-              ? displayItems.map(renderRow)
+              ? recentEntries.map((entry, i) => renderRow({ entry, ranges: [] }, i))
               : results.map(group => (
                   <div key={group.folder} role="group" aria-label={group.folder}>
                     {folderNames.length > 1 && (
@@ -383,6 +444,7 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
                       </div>
                     )}
                     {group.items.map((item, i) => renderRow(item, group.start + i))}
+                    {group.hidden > 0 && renderMoreRow(group, group.start + group.items.length)}
                   </div>
                 ))}
           </div>
