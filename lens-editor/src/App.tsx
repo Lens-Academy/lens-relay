@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useCallback, useEffect, useRef, type RefObject } from 'react';
+import { lazy, Suspense, useState, useCallback, useMemo, useEffect, useRef, type RefObject } from 'react';
 import { Routes, Route, Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useYDoc, useYjsProvider } from './lib/ydoc-provider';
 import { RelayProvider } from './providers/RelayProvider';
@@ -45,7 +45,8 @@ import { useDocFromUrl } from './hooks/useDocFromUrl';
 import { BlobDocumentView } from './components/BlobViewer';
 import { ImageDocumentView } from './components/ImageDocumentView';
 import { HtmlEditor } from './components/HtmlEditor';
-import { findPathByUuid } from './lib/uuid-to-path';
+import { findPathByUuid, findPathByUuidPrefix } from './lib/uuid-to-path';
+import { getFolderNameFromPath } from './lib/multi-folder-utils';
 import { QuickSwitcher } from './components/QuickSwitcher';
 import { isQuickSwitcherKey } from './lib/quick-switcher-key';
 import { useRecentFiles } from './hooks/useRecentFiles';
@@ -512,7 +513,8 @@ function DefaultLanding() {
 
 function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role: UserRole; folderUuid: string | null; isAllFolders: boolean; shareToken: string }) {
   const navigate = useNavigate();
-  const onDocRoute = isDocRoute(useLocation().pathname);
+  const { pathname } = useLocation();
+  const onDocRoute = isDocRoute(pathname);
   const { isMobile, activeDrawer, closeDrawer, openDrawer, docPanelsAvailable } = useMobile();
 
   // Obsidian-style swipes to open the drawers (buttons still work too)
@@ -539,6 +541,11 @@ function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role
   // Use multi-folder metadata hook
   const { metadata, folderDocs, errors } = useMultiFolderMetadata(accessibleFolders);
   const folderNames = accessibleFolders.map(f => f.name);
+  const openPath = useMemo(
+    () => (onDocRoute ? findPathByUuidPrefix(pathname.split('/')[1], metadata) : null),
+    [onDocRoute, pathname, metadata],
+  );
+  const currentFolder = openPath ? getFolderNameFromPath(openPath, folderNames) : null;
   const { recentFiles, pushRecent } = useRecentFiles();
   const justCreatedRef = useRef(false);
 
@@ -742,6 +749,7 @@ function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role
             open={quickSwitcherOpen}
             onOpenChange={setQuickSwitcherOpen}
             recentFiles={recentFiles}
+            currentFolder={currentFolder}
             onSelect={handleQuickSwitcherSelect}
           />
             </NavigationContext.Provider>
