@@ -593,7 +593,6 @@ const livePreviewPlugin = ViewPlugin.fromClass(
     }
 
     buildDecorations(view: EditorView): DecorationSet {
-      const builder = new RangeSetBuilder<Decoration>();
       const selection = view.state.selection;
       // A link shows its syntax while the cursor touches it, except one a paste
       // just made, which shows as a link until the cursor moves
@@ -601,7 +600,6 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       const showLinkSyntax = (from: number, to: number) =>
         selectionIntersects(selection, from, to) && !(pasted?.from === from && pasted.to === to);
 
-      // Track decorations to sort them (required for RangeSetBuilder)
       let decorations: Array<{ from: number; to: number; deco: Decoration }> =
         [];
       const obsidianCommentRanges = view.state.field(obsidianCommentRangesField);
@@ -1237,15 +1235,10 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         decorations = decorations.filter((_, i) => !removeDeco.has(i));
       }
 
-      // Sort decorations by position (required for RangeSetBuilder)
-      decorations.sort((a, b) => a.from - b.from || a.to - b.to);
-
-      // Add to builder in sorted order
-      for (const d of decorations) {
-        builder.add(d.from, d.to, d.deco);
-      }
-
-      return builder.finish();
+      // `true` sorts them the way CodeMirror needs. Out of that order it throws,
+      // and a plugin that throws is off until the page is reloaded: no headings,
+      // bullets or links.
+      return Decoration.set(decorations.map((d) => d.deco.range(d.from, d.to)), true);
     }
   },
   {

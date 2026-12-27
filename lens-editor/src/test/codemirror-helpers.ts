@@ -2,9 +2,10 @@ import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Autolink, Strikethrough, TaskList } from '@lezer/markdown';
+import { Autolink, Strikethrough } from '@lezer/markdown';
 import { defaultKeymap } from '@codemirror/commands';
 import { WikilinkExtension } from '../components/Editor/extensions/wikilinkParser';
+import { BulletTaskList } from '../components/Editor/extensions/wikilinkTable';
 import { livePreview } from '../components/Editor/extensions/livePreview';
 import type { WikilinkContext } from '../components/Editor/extensions/livePreview';
 import { criticMarkupExtension } from '../components/Editor/extensions/criticmarkup';
@@ -26,7 +27,7 @@ export function createTestEditor(
     doc: content,
     selection: { anchor: cursorPos },
     extensions: [
-      markdown({ extensions: [WikilinkExtension, TaskList, Autolink] }),
+      markdown({ extensions: [WikilinkExtension, BulletTaskList, Autolink] }),
       livePreview(wikilinkContext),
       ...extraExtensions,
     ],

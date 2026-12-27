@@ -21,7 +21,7 @@ describe('listHangingIndent - listPrefixLength', () => {
   });
 
   it('handles *, +, ordered markers and task checkboxes', () => {
-    const { view, cleanup: c } = createTestEditor('* a\n+ b\n1. c\n10) d\n- [ ] e\n- [x] f', 0);
+    const { view, cleanup: c } = createTestEditor('* a\n+ b\n1. c\n10) d\n- [ ] e\n- [x] f\n1. [ ] g', 0);
     cleanup = c;
     expect(prefixOfLine(view, 1)).toBe(2);
     expect(prefixOfLine(view, 2)).toBe(2);
@@ -29,6 +29,7 @@ describe('listHangingIndent - listPrefixLength', () => {
     expect(prefixOfLine(view, 4)).toBe(4);
     expect(prefixOfLine(view, 5)).toBe(6);
     expect(prefixOfLine(view, 6)).toBe(6);
+    expect(prefixOfLine(view, 7)).toBe(3); // no checkbox in a numbered item
   });
 
   it('handles list items inside blockquotes', () => {
