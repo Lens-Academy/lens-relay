@@ -1,0 +1,10 @@
+# The editor image. Its context is a release made by scripts/deploy-lens-editor.sh
+# (built files and Linux/musl dependencies), not this directory. It must stay free
+# of RUN steps: a build on prod once took the memory the relay needed.
+ARG RUNTIME_IMAGE
+FROM ${RUNTIME_IMAGE}
+COPY node_modules/ ./node_modules/
+COPY package.json package-lock.json ./
+COPY dist/ ./dist/
+COPY server/ ./server/
+COPY shared/ ./shared/

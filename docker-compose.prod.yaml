@@ -59,10 +59,11 @@ services:
       - /root/auth.env
 
   lens-editor:
-    build:
-      context: lens-editor/
-      dockerfile: Dockerfile
+    # No `build:` on purpose. The image is made by scripts/deploy-lens-editor.sh,
+    # run from another machine: a build here once made the kernel kill the relay
+    # for lack of memory.
     image: lens-editor:custom
+    pull_policy: never
     container_name: lens-editor
     init: true
     restart: unless-stopped

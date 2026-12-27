@@ -67,9 +67,9 @@ docs/                 # Operational documentation
 ### Production
 
 ```bash
-docker compose -f docker-compose.prod.yaml build lens-editor
-scripts/prod/build-relay-image.sh   # relay image; never a bare `compose build`, see "Deploying to production"
-docker compose -f docker-compose.prod.yaml up -d
+scripts/deploy-lens-editor.sh       # editor: run on your own machine; builds there, swaps it in on prod
+scripts/prod/build-relay-image.sh   # relay image, on prod; never a bare `compose build`, see "Deploying to production"
+docker compose -f docker-compose.prod.yaml up -d   # on prod
 ```
 
 Production uses `docker-compose.prod.yaml` to manage relay-server, lens-editor, and cloudflared.
@@ -84,6 +84,14 @@ SHARE_TOKEN_SECRET=$(ssh relay-prod 'grep SHARE_TOKEN_SECRET /root/lens-relay/.e
 ```
 
 ### Deploying to production
+
+**lens-editor:** merge to `main`, then run `scripts/deploy-lens-editor.sh` on your own machine (not on prod; it
+needs node, rsync and the `relay-prod` SSH alias). It builds the tip of `origin/main` there, copies the result to prod,
+checks the new image, swaps it in, and puts the old version back if the new one does not answer. Never build the editor
+on prod: that build once used up the memory and the kernel killed the relay. Details, rollback and `--build-only`:
+"Deploying the editor" in `docs/server-ops.md`.
+
+**relay-server:** the rest of this section.
 
 The relay binary is built for **x86_64 Linux** (prod's arch) on a developer's own
 machine, then shipped to prod and swapped in via `Dockerfile.prebuilt` — a fast copy,
@@ -141,8 +149,6 @@ rust:1.89-slim-trixie cargo build --release --bin relay`, then `cp
 crates/target/release/relay crates/relay-binary`, then step 4; the image has no git,
 so `RELAY_VERSION` is what stamps the commit) — but this loads the box, so prefer a
 quiet window.
-
-For lens-editor changes (no Rust), skip steps 1 and 3 and replace `relay-server` with `lens-editor`.
 
 The relay watchdog (`scripts/prod/relay-watchdog*.sh`, `ops/systemd/relay-watchdog.*`) lives on the host, so none of the steps above update it. After a change to those files, reinstall them (`docs/server-ops.md`, "Relay Readiness Watchdog").
 

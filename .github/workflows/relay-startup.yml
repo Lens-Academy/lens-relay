@@ -14,6 +14,8 @@ on:
       - "crates/y-sweet-core/src/doc_sync.rs"
       - "scripts/prod/relay-watchdog.sh"
       - "scripts/prod/relay-watchdog.test.sh"
+      - "scripts/prod/install-lens-editor.sh"
+      - "scripts/prod/install-lens-editor.test.sh"
 
 jobs:
   relay-startup:
@@ -37,3 +39,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/prod/relay-watchdog.test.sh
+      - run: scripts/prod/install-lens-editor.test.sh
