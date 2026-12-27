@@ -51,7 +51,7 @@ Internet → Cloudflare (HTTPS/443) ← cloudflared (outbound tunnel) → relay-
      `bash scripts/start-git-sync.sh`.
 
 4. **lens-editor** — Web editor frontend + Discord bridge
-   - Image: `lens-editor:custom` (built from lens-editor/)
+   - Image: `lens-editor:custom` (made by `scripts/deploy-lens-editor.sh`, see "Deploying the editor")
    - Port: 3000 (internal, accessed via cloudflared)
    - Includes Discord API proxy (merged from discord-bridge sidecar)
    - Network: default compose network
@@ -1109,15 +1109,16 @@ scripts/deploy-lens-editor.sh --build-only [REF]  # try REF's image on prod, lea
 The script builds the front end and installs the Linux/musl dependencies locally, copies them to
 `/root/lens-editor-release`, and runs `scripts/prod/install-lens-editor.sh` there. That script stops before changing
 anything if disk or memory is low, copies the files into an image, checks that the image can load its native modules and
-start its programs, tags the running image `lens-editor:rollback-<time>`, and recreates only the editor container. If the
+start its programs, checks that `main` has not moved on, tags the running image `lens-editor:rollback-<time>`, and recreates only the editor container. If the
 new editor does not serve its page within about a minute, the old image is put back. The script also fails if the relay
-restarted meanwhile.
+restarted meanwhile, or does not answer the editor. The install runs detached: if your connection drops it finishes by
+itself, and `/root/lens-editor-deploy.log` on prod says how it ended.
 
 - **Roll back later:** the script ends by printing the command.
-- **Deploy lock:** `/root/lens-editor-deploy.lock` keeps two deploys apart. A deploy that was cut off can leave it
-  behind; remove it once no deploy is running.
+- **Deploy lock:** `/root/lens-editor-deploy.lock` keeps two deploys apart. A deploy cut off
+  while copying, or a reboot, can leave it behind; remove it once no deploy is running.
 - **System packages and the Claude Code CLI** are in `lens-editor/Dockerfile.runtime`, an image of its own. The next
-  deploy after a change to that file builds it on prod, in the `gentle` builder (at most 3 GB of memory). To update the
+  deploy after a change to that file builds it on prod, in a temporary builder limited to 1 GB of memory, and needs 2 GB available. To update the
   CLI, change its version there.
 - **Disk:** the script lists the rollback images but deletes none. Remove old ones by hand with `docker rmi`. Root's
   crontab clears build cache unused for 3 days every night (04:40 UTC, log in `/var/log/docker-cache-prune.log`), never

@@ -15,11 +15,12 @@ cat > "$T/bin/docker" <<'EOF'
 d="$STUB"
 echo "$*" >> "$d/calls"
 case "$*" in
-  "inspect relay-server"*) cat "$d/relay_start" ;;
-  "inspect lens-editor"*) cat "$d/running" ;;
+  "container inspect relay-server"*) cat "$d/relay_start" ;;
+  "container inspect lens-editor"*) [ ! -f "$d/no_container" ] && cat "$d/running" ;;
+  "image inspect lens-editor:custom"*) cat "$d/tag-custom" ;;
   "image inspect"*) [ -f "$d/has_runtime" ] ;;
-  "buildx inspect"*) [ ! -f "$d/no_builder" ] ;;
-  "buildx build"*) cat >/dev/null ;;
+  "buildx build"*) cat >/dev/null; [ ! -f "$d/runtime_fails" ] ;;
+  "run "*" cat "*) echo "page of $(cat "$d/tag-rollback")" ;;
   "build "*) echo new > "$d/tag-candidate" ;;
   "run "*) [ ! -f "$d/check_fails" ] ;;
   "tag "*)
@@ -27,16 +28,16 @@ case "$*" in
     case "$to" in rollback-*) to=rollback ;; esac
     case "$from" in rollback-*) from=rollback ;; esac
     if [ -f "$d/tag-$from" ]; then cp "$d/tag-$from" "$d/tag-$to"; else echo "$from" > "$d/tag-$to"; fi ;;
-  "compose "*) cp "$d/tag-custom" "$d/running"; [ ! -f "$d/relay_dies" ] || echo later > "$d/relay_start" ;;
-  "exec lens-editor cat"*) echo "page of $(cat "$d/running")" ;;
+  "compose "*) rm -f "$d/no_container"; cp "$d/tag-custom" "$d/running"; [ ! -f "$d/relay_dies" ] || echo later > "$d/relay_start" ;;
   "exec lens-editor wget"*127.0.0.1*)
     ! grep -qx "$(cat "$d/running")" "$d/broken" || exit 1
     echo "page of $(cat "$d/running")" ;;
+  "exec lens-editor wget"*/ready) [ ! -f "$d/relay_silent" ] ;;
 esac
 EOF
 printf '#!/usr/bin/env bash\necho x\necho "/ 1 1 $(cat "$STUB/disk")"\n' > "$T/bin/df"
 printf '#!/usr/bin/env bash\necho "Mem: 1 1 1 1 1 $(cat "$STUB/memory")"\n' > "$T/bin/free"
-printf '#!/usr/bin/env bash\necho "git $*" >> "$STUB/calls"\n' > "$T/bin/git"
+printf '#!/usr/bin/env bash\necho "git $*" >> "$STUB/calls"\ncase "$*" in *rev-parse*) cat "$STUB/main" ;; esac\n' > "$T/bin/git"
 printf '#!/usr/bin/env bash\n' > "$T/bin/sleep"
 chmod +x "$T/bin/"*
 
@@ -49,7 +50,7 @@ setup() {
   echo "FROM x" > "$T/release/Dockerfile.runtime"
   echo "page of new" > "$T/release/dist/index.html"
   echo old > "$STUB/running"; echo old > "$STUB/tag-custom"
-  echo start > "$STUB/relay_start"
+  echo start > "$STUB/relay_start"; echo abc123 > "$STUB/main"
   echo 9000 > "$STUB/disk"; echo 3000 > "$STUB/memory"
   touch "$STUB/has_runtime" "$STUB/calls" "$STUB/broken"
 }
@@ -78,7 +79,16 @@ never "build-only does not move prod's checkout" "^git "
 setup; touch "$STUB/check_fails"; check "an image that fails its check is not deployed" 1 old "not touched"
 setup; echo 3999 > "$STUB/disk"; check "stops on low disk" 1 old "Nothing was changed"
 setup; echo 999 > "$STUB/memory"; check "stops on low memory" 1 old "Nothing was changed"
-setup; rm "$STUB/has_runtime"; touch "$STUB/no_builder"; check "never builds the runtime without the limited builder" 1 old "memory-limited"
+setup; echo def456 > "$STUB/main"; check "refuses a commit that main has moved on from" 1 old "moved on"
+setup; touch "$STUB/no_container"; echo gone > "$STUB/running"; check "deploys when the container is gone" 0 new "live. To go back"
+setup; echo old > "$STUB/broken"; check "deploys when the old editor is down" 0 new "live. To go back"
+setup; rm "$STUB/has_runtime"; check "builds a changed runtime" 0 new
+grep -q "^buildx create .*memory=1000m .*memory-swap=1000m" "$STUB/calls" && [ "$(grep -c "^buildx rm" "$STUB/calls")" = 2 ] \
+  && echo "ok   in a limited builder that it removes" || { echo "FAIL runtime builder"; failures=$((failures + 1)); }
+setup; rm "$STUB/has_runtime"; echo 1999 > "$STUB/memory"; check "a runtime build needs room for its builder" 1 old "need 2000"
+setup; rm "$STUB/has_runtime"; touch "$STUB/runtime_fails"; check "a failed runtime build changes nothing" 1 old "not touched"
+setup; touch "$STUB/relay_silent"; check "a silent relay does not roll back a good editor" 1 new "Check the relay"
 setup; touch "$STUB/relay_dies"; check "reports a relay restart" 1 new "relay-server restarted"
+setup; touch "$STUB/relay_dies"; echo new > "$STUB/broken"; check "reports a relay restart on the way back too" 1 old "relay-server restarted"
 
 [ "$failures" = 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

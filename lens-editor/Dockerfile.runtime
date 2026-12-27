@@ -1,8 +1,8 @@
 # What the editor server needs besides its own files: Node, system packages and
 # the Claude Code CLI. It changes rarely, so it is an image of its own, and
 # lens-editor/Dockerfile.release only copies files onto it.
-# scripts/prod/install-lens-editor.sh builds it on prod, in a memory-limited
-# builder, when this file has changed.
+# scripts/prod/install-lens-editor.sh builds it on prod, in a builder limited to
+# 1 GB of memory, when this file has changed.
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production

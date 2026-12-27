@@ -19,6 +19,7 @@ cd "$(dirname "$0")/.."
 HOST="${RELAY_PROD_HOST:-relay-prod}"
 RELEASE_DIR=/root/lens-editor-release
 LOCK=/root/lens-editor-deploy.lock
+LOG=/root/lens-editor-deploy.log
 URL="${EDITOR_URL:-https://editor.lensacademy.org}"
 
 die() { echo "deploy-lens-editor: $*" >&2; exit 1; }
@@ -71,7 +72,15 @@ locked=1
 
 say "copying to $HOST"
 rsync -rlptz --delete "$release/" "$HOST:$RELEASE_DIR/"
-ssh "$HOST" "bash $RELEASE_DIR/install-lens-editor.sh $mode $commit"
+# Detached, so that a dropped connection or Ctrl-C here cannot stop it halfway
+# through the swap. From here on it is prod that frees the lock, when it is done.
+locked=
+pid="$(ssh "$HOST" "rm -f $LOG.status
+  setsid nohup sh -c 'bash $RELEASE_DIR/install-lens-editor.sh $mode $commit; echo \$? >$LOG.status; rm -rf $LOCK' >$LOG 2>&1 </dev/null &
+  echo \$!")" || die "lost the connection while starting the install. See $LOG on $HOST; $LOCK is there until it is done."
+status="$(ssh "$HOST" "tail -n +1 -f --pid=$pid $LOG >&2; cat $LOG.status")" \
+  || die "lost the connection. The install goes on without it: see $LOG on $HOST."
+[ "$status" = 0 ] || die "the install failed (above, and in $LOG on $HOST)"
 
 if [ "$mode" = deploy ]; then
   # The page names its hashed bundle, so this tells the new version from the old one.
