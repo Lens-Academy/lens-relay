@@ -1,10 +1,8 @@
-FROM node:22-alpine AS builder
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY . .
-RUN npx vite build
-
+# What the editor server needs besides its own files: Node, system packages and
+# the Claude Code CLI. It changes rarely, so it is an image of its own, and
+# lens-editor/Dockerfile.release only copies files onto it.
+# scripts/prod/install-lens-editor.sh builds it on prod, in a memory-limited
+# builder, when this file has changed.
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
@@ -13,11 +11,7 @@ ENV NODE_ENV=production
 # font-dejavu is what the Iliad sync draws the lettering of an SVG figure
 # with (server/source-sync/iliad/figures.ts); the base image has no font.
 RUN apk add --no-cache bash git openssh-client pandoc-cli poppler-utils font-dejavu
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
-RUN npm install -g @anthropic-ai/claude-code
-COPY --from=builder /app/dist ./dist
-COPY server/ ./server/
-COPY shared/ ./shared/
+# The importer's `claude` (server/add-video/claude.ts). To update it, change the version.
+RUN npm install -g @anthropic-ai/claude-code@2.1.358
 EXPOSE 3000
 CMD ["npx", "tsx", "server/prod-server.ts"]

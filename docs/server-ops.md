@@ -590,7 +590,7 @@ of the course, and writes, moves and trashes what differs. The course file's
 the next one.
 
 **Turn it on.** The image needs this code, `@resvg/resvg-js` and the
-`font-dejavu` package (the Dockerfile has both), so build it first. Then set
+`font-dejavu` package (both are in it), so deploy the editor first. Then set
 in `/root/lens-relay/.env`:
 
 ```
@@ -1082,8 +1082,8 @@ separately (see below):
 # and so does an `up -d` that finds no relay-server:custom image to reuse. The
 # script refuses a binary older than the relay source (see AGENTS.md,
 # "Deploying to production").
+# The editor image is not built here at all: see "Deploying the editor" below.
 scripts/prod/build-relay-image.sh
-docker compose -f docker-compose.prod.yaml build lens-editor
 docker compose -f docker-compose.prod.yaml up -d
 
 # relay-git-sync is NOT in compose — (re)start it with its own script.
@@ -1096,6 +1096,32 @@ cloudflared, relay-server, and lens-editor — it leaves git-sync running. Stop 
 explicitly with `docker stop relay-git-sync` when tearing the stack down.
 
 See `.env.example` for required environment variables.
+
+### Deploying the editor
+
+Run on your own machine or on Iris, never on prod:
+
+```bash
+scripts/deploy-lens-editor.sh                     # deploy the tip of origin/main
+scripts/deploy-lens-editor.sh --build-only [REF]  # try REF's image on prod, leave the live editor alone
+```
+
+The script builds the front end and installs the Linux/musl dependencies locally, copies them to
+`/root/lens-editor-release`, and runs `scripts/prod/install-lens-editor.sh` there. That script stops before changing
+anything if disk or memory is low, copies the files into an image, checks that the image can load its native modules and
+start its programs, tags the running image `lens-editor:rollback-<time>`, and recreates only the editor container. If the
+new editor does not serve its page within about a minute, the old image is put back. The script also fails if the relay
+restarted meanwhile.
+
+- **Roll back later:** the script ends by printing the command.
+- **Deploy lock:** `/root/lens-editor-deploy.lock` keeps two deploys apart. A deploy that was cut off can leave it
+  behind; remove it once no deploy is running.
+- **System packages and the Claude Code CLI** are in `lens-editor/Dockerfile.runtime`, an image of its own. The next
+  deploy after a change to that file builds it on prod, in the `gentle` builder (at most 3 GB of memory). To update the
+  CLI, change its version there.
+- **Disk:** the script lists the rollback images but deletes none. Remove old ones by hand with `docker rmi`. Root's
+  crontab clears build cache unused for 3 days every night (04:40 UTC, log in `/var/log/docker-cache-prune.log`), never
+  images.
 
 ## Troubleshooting
 
