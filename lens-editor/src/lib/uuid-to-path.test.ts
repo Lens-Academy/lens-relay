@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findPathByUuid } from './uuid-to-path';
+import { findPathByUuid, findPathByUuidPrefix } from './uuid-to-path';
 import type { FolderMetadata } from '../hooks/useFolderMetadata';
 
 describe('findPathByUuid', () => {
@@ -23,5 +23,22 @@ describe('findPathByUuid', () => {
 
   it('returns null for empty metadata', () => {
     expect(findPathByUuid('uuid-1', {})).toBeNull();
+  });
+});
+
+describe('findPathByUuidPrefix', () => {
+  const metadata: FolderMetadata = {
+    '/Lens/Notes.md': { id: '76c3e654-0e77', type: 'markdown', version: 0 },
+    '/Lens Edu/Notes.md': { id: 'a1b2c3d4-0e77', type: 'markdown', version: 0 },
+  };
+
+  it('finds the path from a short or full UUID', () => {
+    expect(findPathByUuidPrefix('a1b2c3d4', metadata)).toBe('/Lens Edu/Notes.md');
+    expect(findPathByUuidPrefix('76c3e654-0e77', metadata)).toBe('/Lens/Notes.md');
+  });
+
+  it('returns null for no match or an empty prefix', () => {
+    expect(findPathByUuidPrefix('ffffffff', metadata)).toBeNull();
+    expect(findPathByUuidPrefix('', metadata)).toBeNull();
   });
 });

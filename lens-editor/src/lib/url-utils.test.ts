@@ -7,7 +7,6 @@ import {
   shortUuid,
   openDocInNewTab,
   isPlainLeftClick,
-  folderNameFromUrl,
 } from './url-utils';
 
 const RELAY_ID = 'cb696037-0f72-4e93-8717-4e433129d789';
@@ -105,24 +104,5 @@ describe('isPlainLeftClick', () => {
     expect(isPlainLeftClick({ ...click, shiftKey: true })).toBe(false);
     expect(isPlainLeftClick({ ...click, altKey: true })).toBe(false);
     expect(isPlainLeftClick({ ...click, button: 1 })).toBe(false);
-  });
-});
-
-describe('folderNameFromUrl', () => {
-  const metadata = {
-    '/Lens/Notes.md': { id: DOC_UUID, type: 'markdown' as const, version: 0 },
-    '/Lens Edu/Notes.md': { id: 'a1b2c3d4-0e77-4538-962f-1b419647206e', type: 'markdown' as const, version: 0 },
-  };
-  const names = ['Lens', 'Lens Edu'];
-
-  it('finds the folder from a short or full UUID', () => {
-    expect(folderNameFromUrl('/a1b2c3d4/Lens-Edu/Notes.md', metadata, names)).toBe('Lens Edu');
-    expect(folderNameFromUrl(`/${DOC_UUID}`, metadata, names)).toBe('Lens');
-  });
-
-  it('is null without a matching document', () => {
-    expect(folderNameFromUrl('/', metadata, names)).toBeNull();
-    expect(folderNameFromUrl('/ffffffff', metadata, names)).toBeNull();
-    expect(folderNameFromUrl('/a1b2c3d4', {}, names)).toBeNull();
   });
 });

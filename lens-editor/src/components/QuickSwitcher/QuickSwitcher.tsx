@@ -10,8 +10,8 @@ interface QuickSwitcherProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   recentFiles: string[];
-  /** Shared folder of the open document; its search results come first. */
-  currentFolder?: string | null;
+  /** Shared folder of the open document, if any; its search results come first. */
+  currentFolder: string | null;
   onSelect: (docId: string) => void;
 }
 
@@ -46,6 +46,16 @@ interface ResultGroup {
  * keystroke.
  */
 const MAX_RESULTS_PER_FOLDER = 50;
+
+/**
+ * The open document's folder comes first only if its best match scores at least
+ * this share of the best match anywhere. Any file whose letters appear in order
+ * counts as a match, so without this "moc luc" typed on a Lens Edu page puts
+ * `modules/aif-us-china-policy` above `Lens/00-MOC/MOC; Luc`. On our real file
+ * names, scattered letters mostly score below 0.8 of a proper match, and proper
+ * matches above it.
+ */
+const OPEN_FOLDER_MIN_SHARE = 0.8;
 
 /**
  * Render a file name with fuzzy match highlights.
@@ -97,7 +107,7 @@ function isTrashed(path: string): boolean {
   return path.split('/')[2] === '_trash';
 }
 
-export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder = null, onSelect }: QuickSwitcherProps) {
+export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, onSelect }: QuickSwitcherProps) {
   const { metadata, folderNames } = useNavigation();
   const [query, setQuery] = useState('');
   // Search runs against a deferred copy of the query so each keystroke paints
@@ -149,24 +159,28 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder =
   }, [fileEntries]);
 
   // Compute results based on the deferred query, grouped by shared folder: the
-  // open document's folder first, then the others by their best match
+  // open document's folder first (unless it only has weak matches), then the
+  // others by their best match
   const results = useMemo((): ResultGroup[] | null => {
     if (deferredQuery.trim() === '') {
       return null; // null signals "show recent files" mode
     }
 
-    const matches = [...entriesByFolder]
+    const groups = [...entriesByFolder]
       .map(([folder, entries]) => ({
         folder,
         found: fuzzySearch(deferredQuery, entries, entry => entry.target, { limit: MAX_RESULTS_PER_FOLDER }),
       }))
       .filter(({ found }) => found.length > 0)
-      .sort((a, b) =>
-        Number(b.folder === currentFolder) - Number(a.folder === currentFolder)
-        || b.found[0].score - a.found[0].score);
+      .sort((a, b) => b.found[0].score - a.found[0].score);
+
+    const open = groups.findIndex(({ folder }) => folder === currentFolder);
+    if (open > 0 && groups[open].found[0].score >= OPEN_FOLDER_MIN_SHARE * groups[0].found[0].score) {
+      groups.unshift(...groups.splice(open, 1));
+    }
 
     let start = 0;
-    return matches.map(({ folder, found }) => {
+    return groups.map(({ folder, found }) => {
       const group = { folder, items: found.map(r => ({ entry: r.item, ranges: r.ranges })), start };
       start += found.length;
       return group;

@@ -179,6 +179,7 @@ describe('QuickSwitcher', () => {
           open={true}
           onOpenChange={mockOnOpenChange}
           recentFiles={[]}
+          currentFolder={null}
           onSelect={mockOnSelect}
         />
       </NavigationContext.Provider>
@@ -201,6 +202,7 @@ describe('QuickSwitcher', () => {
           open={false}
           onOpenChange={mockOnOpenChange}
           recentFiles={[]}
+          currentFolder={null}
           onSelect={mockOnSelect}
         />
       </NavigationContext.Provider>
@@ -219,6 +221,7 @@ describe('QuickSwitcher', () => {
           open={true}
           onOpenChange={mockOnOpenChange}
           recentFiles={[]}
+          currentFolder={null}
           onSelect={mockOnSelect}
         />
       </NavigationContext.Provider>
@@ -305,7 +308,21 @@ describe('QuickSwitcher', () => {
       expect(groups()).toEqual(['Lens Edu']);
     });
 
-    it('keeps the other folder in view of the list when the open one has many matches', async () => {
+    it('does not put scattered-letter matches of the open folder above a proper match', async () => {
+      renderSwitcher({
+        currentFolder: 'Lens Edu',
+        metadata: {
+          '/Lens/00-MOC/MOC; Luc.md': { id: 'moc', type: 'markdown', version: 0 },
+          '/Lens Edu/modules/aif-us-china-policy.md': { id: 'noise', type: 'markdown', version: 0 },
+        },
+      });
+      await search('moc luc');
+      expect(groups()).toEqual(['Lens', 'Lens Edu']);
+      await userEvent.keyboard('{Enter}');
+      expect(mockOnSelect).toHaveBeenCalledWith('moc');
+    });
+
+    it('caps each folder on its own', async () => {
       const many: FolderMetadata = { ...metadata };
       for (let i = 0; i < 150; i++) many[`/Lens Edu/influence ${i}.md`] = { id: `many-${i}`, type: 'markdown', version: 0 };
       renderSwitcher({ metadata: many, currentFolder: 'Lens Edu' });
