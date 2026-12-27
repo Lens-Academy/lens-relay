@@ -23,12 +23,12 @@ const mockMetadata: FolderMetadata = {
 const mockOnSelect = vi.fn();
 const mockOnOpenChange = vi.fn();
 
-function renderSwitcher({ open = true, recentFiles = [] as string[] } = {}) {
+function renderSwitcher({ open = true, recentFiles = [] as string[], currentFolder = null as string | null, metadata = mockMetadata, folderNames = ['Lens', 'Lens Edu'] } = {}) {
   return render(
     <NavigationContext.Provider value={{
-      metadata: mockMetadata,
+      metadata,
       folderDocs: new Map(),
-      folderNames: ['Lens', 'Lens Edu'],
+      folderNames,
       errors: new Map(),
       onNavigate: vi.fn(),
       justCreatedRef: { current: false },
@@ -37,6 +37,7 @@ function renderSwitcher({ open = true, recentFiles = [] as string[] } = {}) {
         open={open}
         onOpenChange={mockOnOpenChange}
         recentFiles={recentFiles}
+        currentFolder={currentFolder}
         onSelect={mockOnSelect}
       />
     </NavigationContext.Provider>
@@ -259,5 +260,65 @@ describe('QuickSwitcher', () => {
     );
     expect(mockOnSelect).not.toHaveBeenCalled();
     windowOpen.mockRestore();
+  });
+
+  describe('results by shared folder', () => {
+    const metadata: FolderMetadata = {
+      '/Lens/Influence.md': { id: 'lens-1', type: 'markdown', version: 0 },
+      '/Lens Edu/Concepts/Causal influence diagrams.md': { id: 'edu-1', type: 'markdown', version: 0 },
+      '/Lens/base/Using influence.md': { id: 'lens-2', type: 'markdown', version: 0 },
+      '/Lens Edu/Lenses/Bayesian influence.md': { id: 'edu-2', type: 'markdown', version: 0 },
+    };
+    const search = (query: string) => userEvent.type(screen.getByPlaceholderText('Type to search...'), query);
+    const groups = () => screen.getAllByRole('group').map(g => g.getAttribute('aria-label'));
+    const foldersOfRows = () => screen.getAllByRole('option').map(o => o.textContent!.split('/')[0]);
+
+    it('puts the open folder first, whichever it is', async () => {
+      const { unmount } = renderSwitcher({ metadata, currentFolder: 'Lens Edu' });
+      await search('influence');
+      expect(groups()).toEqual(['Lens Edu', 'Lens']);
+      expect(foldersOfRows()).toEqual(['Lens Edu', 'Lens Edu', 'Lens', 'Lens']);
+      unmount();
+
+      renderSwitcher({ metadata, currentFolder: 'Lens' });
+      await search('influence');
+      expect(groups()).toEqual(['Lens', 'Lens Edu']);
+      expect(foldersOfRows()).toEqual(['Lens', 'Lens', 'Lens Edu', 'Lens Edu']);
+    });
+
+    it('starts with the folder of the best match when no document is open', async () => {
+      renderSwitcher({ metadata });
+      await search('influence');
+      expect(groups()).toEqual(['Lens', 'Lens Edu']);
+    });
+
+    it('moves the selection from one folder into the next', async () => {
+      renderSwitcher({ metadata, currentFolder: 'Lens Edu' });
+      await search('influence');
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+      expect(mockOnSelect).toHaveBeenCalledWith('lens-1');
+    });
+
+    it('leaves out folders without matches', async () => {
+      renderSwitcher({ metadata, currentFolder: 'Lens' });
+      await search('bayesian');
+      expect(groups()).toEqual(['Lens Edu']);
+    });
+
+    it('keeps the other folder in view of the list when the open one has many matches', async () => {
+      const many: FolderMetadata = { ...metadata };
+      for (let i = 0; i < 150; i++) many[`/Lens Edu/influence ${i}.md`] = { id: `many-${i}`, type: 'markdown', version: 0 };
+      renderSwitcher({ metadata: many, currentFolder: 'Lens Edu' });
+      await search('influence');
+      expect(foldersOfRows().filter(f => f === 'Lens Edu')).toHaveLength(50);
+      expect(foldersOfRows().filter(f => f === 'Lens')).toHaveLength(2);
+    });
+
+    it('shows no folder heading when only one folder is accessible', async () => {
+      renderSwitcher({ metadata: { '/Lens/Influence.md': metadata['/Lens/Influence.md'] }, folderNames: ['Lens'] });
+      await search('influence');
+      expect(screen.getAllByRole('option')).toHaveLength(1);
+      expect(screen.queryByText('Lens')).toBeNull();
+    });
   });
 });

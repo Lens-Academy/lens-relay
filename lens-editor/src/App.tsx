@@ -32,7 +32,7 @@ import { AuthProvider, useAuth, deriveCapabilities } from './contexts/AuthContex
 import type { UserRole } from './contexts/AuthContext';
 import { getShareTokenFromUrl, stripShareTokenFromUrl, decodeRoleFromToken, isTokenExpired, decodeFolderFromToken, isAllFoldersToken } from './lib/auth-share';
 import { setShareToken, setAuthErrorCallback } from './lib/auth';
-import { urlForDoc } from './lib/url-utils';
+import { urlForDoc, folderNameFromUrl } from './lib/url-utils';
 import { ReviewPage } from './components/ReviewPage/ReviewPage';
 import { RecentChangesPage } from './components/RecentChangesPage/RecentChangesPage';
 import { AddArticlePage } from './components/AddArticlePage/AddArticlePage';
@@ -512,7 +512,8 @@ function DefaultLanding() {
 
 function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role: UserRole; folderUuid: string | null; isAllFolders: boolean; shareToken: string }) {
   const navigate = useNavigate();
-  const onDocRoute = isDocRoute(useLocation().pathname);
+  const { pathname } = useLocation();
+  const onDocRoute = isDocRoute(pathname);
   const { isMobile, activeDrawer, closeDrawer, openDrawer, docPanelsAvailable } = useMobile();
 
   // Obsidian-style swipes to open the drawers (buttons still work too)
@@ -539,6 +540,7 @@ function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role
   // Use multi-folder metadata hook
   const { metadata, folderDocs, errors } = useMultiFolderMetadata(accessibleFolders);
   const folderNames = accessibleFolders.map(f => f.name);
+  const currentFolder = onDocRoute ? folderNameFromUrl(pathname, metadata, folderNames) : null;
   const { recentFiles, pushRecent } = useRecentFiles();
   const justCreatedRef = useRef(false);
 
@@ -742,6 +744,7 @@ function AuthenticatedApp({ role, folderUuid, isAllFolders, shareToken }: { role
             open={quickSwitcherOpen}
             onOpenChange={setQuickSwitcherOpen}
             recentFiles={recentFiles}
+            currentFolder={currentFolder}
             onSelect={handleQuickSwitcherSelect}
           />
             </NavigationContext.Provider>

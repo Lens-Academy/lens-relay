@@ -1,4 +1,5 @@
 import type { FolderMetadata } from '../hooks/useFolderMetadata';
+import { getFolderNameFromPath } from './multi-folder-utils';
 
 /** Length of the short UUID prefix used in URLs. */
 export const SHORT_UUID_LENGTH = 8;
@@ -49,6 +50,19 @@ export function urlForDoc(compoundDocId: string, metadata: FolderMetadata): stri
   }
 
   return `/${short}`;
+}
+
+/**
+ * The shared folder of the document an editor URL (`/{uuid or its prefix}/...`)
+ * points at, or null while metadata loads or when no document matches.
+ */
+export function folderNameFromUrl(pathname: string, metadata: FolderMetadata, folderNames: string[]): string | null {
+  const uuidPrefix = pathname.split('/')[1];
+  if (!uuidPrefix) return null;
+  for (const [path, meta] of Object.entries(metadata)) {
+    if (meta.id.startsWith(uuidPrefix)) return getFolderNameFromPath(path, folderNames);
+  }
+  return null;
 }
 
 /**

@@ -10,6 +10,8 @@ interface QuickSwitcherProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   recentFiles: string[];
+  /** Shared folder of the open document; its search results come first. */
+  currentFolder?: string | null;
   onSelect: (docId: string) => void;
 }
 
@@ -24,12 +26,26 @@ interface FileEntry {
   target: FuzzyTarget;
 }
 
+interface DisplayItem {
+  entry: FileEntry;
+  ranges: [number, number][];
+}
+
+/** One shared folder's search results, best match first. */
+interface ResultGroup {
+  folder: string;
+  items: DisplayItem[];
+  /** Index of the group's first row in the whole list. */
+  start: number;
+}
+
 /**
- * Cap on rendered search results. The best matches are unaffected; this only
+ * Cap on rendered search results per shared folder, so a folder with many
+ * matches can't crowd out another's. The best matches are unaffected; this only
  * trims the long tail so large folders don't produce thousands of rows per
  * keystroke.
  */
-const MAX_RESULTS = 100;
+const MAX_RESULTS_PER_FOLDER = 50;
 
 /**
  * Render a file name with fuzzy match highlights.
@@ -81,8 +97,8 @@ function isTrashed(path: string): boolean {
   return path.split('/')[2] === '_trash';
 }
 
-export function QuickSwitcher({ open, onOpenChange, recentFiles, onSelect }: QuickSwitcherProps) {
-  const { metadata } = useNavigation();
+export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder = null, onSelect }: QuickSwitcherProps) {
+  const { metadata, folderNames } = useNavigation();
   const [query, setQuery] = useState('');
   // Search runs against a deferred copy of the query so each keystroke paints
   // immediately; React fills in the (more expensive) results afterwards and
@@ -120,14 +136,42 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, onSelect }: Qui
     return map;
   }, [fileEntries]);
 
-  // Compute results based on the deferred query (best-first, capped)
-  const results = useMemo(() => {
+  // File entries by shared folder, each searched on its own
+  const entriesByFolder = useMemo(() => {
+    const byFolder = new Map<string, FileEntry[]>();
+    for (const entry of fileEntries) {
+      const folder = entry.path.split('/')[1];
+      const entries = byFolder.get(folder);
+      if (entries) entries.push(entry);
+      else byFolder.set(folder, [entry]);
+    }
+    return byFolder;
+  }, [fileEntries]);
+
+  // Compute results based on the deferred query, grouped by shared folder: the
+  // open document's folder first, then the others by their best match
+  const results = useMemo((): ResultGroup[] | null => {
     if (deferredQuery.trim() === '') {
       return null; // null signals "show recent files" mode
     }
 
-    return fuzzySearch(deferredQuery, fileEntries, entry => entry.target, { limit: MAX_RESULTS });
-  }, [deferredQuery, fileEntries]);
+    const matches = [...entriesByFolder]
+      .map(([folder, entries]) => ({
+        folder,
+        found: fuzzySearch(deferredQuery, entries, entry => entry.target, { limit: MAX_RESULTS_PER_FOLDER }),
+      }))
+      .filter(({ found }) => found.length > 0)
+      .sort((a, b) =>
+        Number(b.folder === currentFolder) - Number(a.folder === currentFolder)
+        || b.found[0].score - a.found[0].score);
+
+    let start = 0;
+    return matches.map(({ folder, found }) => {
+      const group = { folder, items: found.map(r => ({ entry: r.item, ranges: r.ranges })), start };
+      start += found.length;
+      return group;
+    });
+  }, [deferredQuery, entriesByFolder, currentFolder]);
 
   // Resolve recent files to entries (filter out nonexistent)
   const recentEntries = useMemo(() => {
@@ -143,17 +187,9 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, onSelect }: Qui
   }, [recentFiles, idToEntry, results]);
 
   // The displayed items list
-  const displayItems = useMemo(() => {
-    if (results !== null) {
-      return results.map(r => ({
-        entry: r.item,
-        ranges: r.ranges,
-      }));
-    }
-    return recentEntries.map(entry => ({
-      entry,
-      ranges: [] as [number, number][],
-    }));
+  const displayItems = useMemo((): DisplayItem[] => {
+    if (results !== null) return results.flatMap(group => group.items);
+    return recentEntries.map(entry => ({ entry, ranges: [] }));
   }, [results, recentEntries]);
 
   // Reset query and selection when dialog opens
@@ -225,6 +261,64 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, onSelect }: Qui
   // No "stale" dimming while the deferred query catches up: the search
   // settles within a frame or two, so any visual cue only shows as a flicker.
 
+  const renderRow = (item: DisplayItem, index: number) => {
+    const isSelected = index === selectedIndex;
+    return (
+      <div
+        key={item.entry.id}
+        role="option"
+        aria-selected={isSelected}
+        data-selected={isSelected}
+        className={`flex items-center gap-3 px-3 py-2 max-md:py-3 scroll-mt-7 cursor-pointer ${
+          isSelected ? 'bg-blue-50' : 'hover:bg-gray-50'
+        }`}
+        onMouseEnter={() => setSelectedIndex(index)}
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey) {
+            handleOpenNewTab(item.entry.id);
+          } else {
+            handleSelect(item.entry.id);
+          }
+        }}
+        onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+        onAuxClick={(e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            handleOpenNewTab(item.entry.id);
+          }
+        }}
+      >
+        {/* A path too long for the row is cut at its start, not its end,
+            so the file name stays visible: the rtl box puts the ellipsis
+            on the left, the ltr isolate keeps the path itself in order,
+            and text-left keeps paths that fit where they were. */}
+        <span
+          className={`text-sm font-medium truncate min-w-0 flex-1 text-left [direction:rtl] ${
+            item.entry.trashed ? 'text-gray-500' : 'text-gray-900'
+          }`}
+          title={item.entry.displayPath}
+        >
+          <bdi dir="ltr">
+            <HighlightedName name={item.entry.displayPath} ranges={item.ranges} />
+          </bdi>
+        </span>
+        {/* The cut start of a long path can hide its _trash folder,
+            so a trashed file also says so where nothing is cut. */}
+        {item.entry.trashed && (
+          <span
+            className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-gray-600 bg-gray-100"
+            title="In the trash: purged after the retention period unless moved out"
+          >
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            Trashed
+          </span>
+        )}
+      </div>
+    );
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -265,63 +359,18 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, onSelect }: Qui
                 No matching files
               </div>
             )}
-            {displayItems.map((item, index) => {
-              const isSelected = index === selectedIndex;
-              return (
-                <div
-                  key={item.entry.id}
-                  role="option"
-                  aria-selected={isSelected}
-                  data-selected={isSelected}
-                  className={`flex items-center gap-3 px-3 py-2 max-md:py-3 cursor-pointer ${
-                    isSelected ? 'bg-blue-50' : 'hover:bg-gray-50'
-                  }`}
-                  onMouseEnter={() => setSelectedIndex(index)}
-                  onClick={(e) => {
-                    if (e.ctrlKey || e.metaKey) {
-                      handleOpenNewTab(item.entry.id);
-                    } else {
-                      handleSelect(item.entry.id);
-                    }
-                  }}
-                  onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
-                  onAuxClick={(e) => {
-                    if (e.button === 1) {
-                      e.preventDefault();
-                      handleOpenNewTab(item.entry.id);
-                    }
-                  }}
-                >
-                  {/* A path too long for the row is cut at its start, not its end,
-                      so the file name stays visible: the rtl box puts the ellipsis
-                      on the left, the ltr isolate keeps the path itself in order,
-                      and text-left keeps paths that fit where they were. */}
-                  <span
-                    className={`text-sm font-medium truncate min-w-0 flex-1 text-left [direction:rtl] ${
-                      item.entry.trashed ? 'text-gray-500' : 'text-gray-900'
-                    }`}
-                    title={item.entry.displayPath}
-                  >
-                    <bdi dir="ltr">
-                      <HighlightedName name={item.entry.displayPath} ranges={item.ranges} />
-                    </bdi>
-                  </span>
-                  {/* The cut start of a long path can hide its _trash folder,
-                      so a trashed file also says so where nothing is cut. */}
-                  {item.entry.trashed && (
-                    <span
-                      className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-gray-600 bg-gray-100"
-                      title="In the trash: purged after the retention period unless moved out"
-                    >
-                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                      Trashed
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+            {results === null
+              ? displayItems.map(renderRow)
+              : results.map(group => (
+                  <div key={group.folder} role="group" aria-label={group.folder}>
+                    {folderNames.length > 1 && (
+                      <div className="sticky top-0 z-10 bg-white px-3 py-1.5 text-xs text-gray-500 font-medium uppercase tracking-wide" aria-hidden="true">
+                        {group.folder}
+                      </div>
+                    )}
+                    {group.items.map((item, i) => renderRow(item, group.start + i))}
+                  </div>
+                ))}
           </div>
         </Dialog.Content>
       </Dialog.Portal>
