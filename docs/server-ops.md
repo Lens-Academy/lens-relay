@@ -1108,11 +1108,11 @@ scripts/deploy-lens-editor.sh --build-only [REF]  # try REF's image on prod, lea
 
 The script builds the front end and installs the Linux/musl dependencies locally, copies them to
 `/root/lens-editor-release`, and runs `scripts/prod/install-lens-editor.sh` there. That script stops before changing
-anything if disk or memory is low, copies the files into an image, checks that the image can load its native modules and
-start its programs, checks that `main` has not moved on, tags the running image `lens-editor:rollback-<time>`, and recreates only the editor container. If the
-new editor does not serve its page within about a minute, the old image is put back. The script also fails if the relay
-restarted meanwhile, or does not answer the editor. The install runs detached: if your connection drops it finishes by
-itself, and `/root/lens-editor-deploy.log` on prod says how it ended.
+anything if disk or memory is low or `main` has moved on. It then copies the files into an image, checks that the image
+can load its native modules and start its programs, tags the running image `lens-editor:rollback-<time>`, and recreates
+only the editor container. If the new editor does not serve its page within about a minute, the old image is put back.
+The script also fails if the relay restarted meanwhile, or does not answer the editor. The install runs detached: if
+your connection drops it finishes by itself, and `/root/lens-editor-deploy.log` on prod says how it ended.
 
 - **Roll back later:** the script ends by printing the command.
 - **Deploy lock:** `/root/lens-editor-deploy.lock` keeps two deploys apart. A deploy cut off

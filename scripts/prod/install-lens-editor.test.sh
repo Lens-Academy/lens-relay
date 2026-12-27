@@ -16,14 +16,16 @@ d="$STUB"
 echo "$*" >> "$d/calls"
 case "$*" in
   "container inspect relay-server"*) cat "$d/relay_start" ;;
-  "container inspect lens-editor"*) [ ! -f "$d/no_container" ] && cat "$d/running" ;;
-  "image inspect lens-editor:custom"*) cat "$d/tag-custom" ;;
+  # Like the real one, inspect prints an empty line for something missing.
+  "container inspect lens-editor"*) [ ! -f "$d/no_container" ] || { echo; exit 1; }; cat "$d/running" ;;
+  "image inspect lens-editor:custom"*) [ -f "$d/tag-custom" ] || { echo; exit 1; }; cat "$d/tag-custom" ;;
   "image inspect"*) [ -f "$d/has_runtime" ] ;;
   "buildx build"*) cat >/dev/null; [ ! -f "$d/runtime_fails" ] ;;
   "run "*" cat "*) echo "page of $(cat "$d/tag-rollback")" ;;
   "build "*) echo new > "$d/tag-candidate" ;;
   "run "*) [ ! -f "$d/check_fails" ] ;;
   "tag "*)
+    [[ "$2" != *$'\n'* ]] || exit 1
     from="${2#lens-editor:}"; to="${3#lens-editor:}"
     case "$to" in rollback-*) to=rollback ;; esac
     case "$from" in rollback-*) from=rollback ;; esac
@@ -81,6 +83,7 @@ setup; echo 3999 > "$STUB/disk"; check "stops on low disk" 1 old "Nothing was ch
 setup; echo 999 > "$STUB/memory"; check "stops on low memory" 1 old "Nothing was changed"
 setup; echo def456 > "$STUB/main"; check "refuses a commit that main has moved on from" 1 old "moved on"
 setup; touch "$STUB/no_container"; echo gone > "$STUB/running"; check "deploys when the container is gone" 0 new "live. To go back"
+setup; touch "$STUB/no_container"; echo gone > "$STUB/running"; rm "$STUB/tag-custom"; check "deploys when there is no old image either" 0 new "no old image to keep"
 setup; echo old > "$STUB/broken"; check "deploys when the old editor is down" 0 new "live. To go back"
 setup; rm "$STUB/has_runtime"; check "builds a changed runtime" 0 new
 grep -q "^buildx create .*memory=1000m .*memory-swap=1000m" "$STUB/calls" && [ "$(grep -c "^buildx rm" "$STUB/calls")" = 2 ] \

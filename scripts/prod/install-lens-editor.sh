@@ -91,8 +91,10 @@ git -C "$REPO" merge --quiet --ff-only "$commit"
 
 # The editor may be down, or its container gone, when a fix is deployed.
 rollback="lens-editor:rollback-$(date -u +%Y%m%dT%H%M%SZ)"
-old="$(docker container inspect lens-editor --format '{{.Image}}' 2>/dev/null \
-  || docker image inspect lens-editor:custom --format '{{.Id}}' 2>/dev/null || true)"
+# Separate assignments: for a missing container, docker prints an empty line and fails.
+old="$(docker container inspect lens-editor --format '{{.Image}}' 2>/dev/null)" \
+  || old="$(docker image inspect lens-editor:custom --format '{{.Id}}' 2>/dev/null)" \
+  || old=
 old_page="$(mktemp)"
 trap 'rm -f "$old_page"' EXIT
 if [ -n "$old" ]; then
