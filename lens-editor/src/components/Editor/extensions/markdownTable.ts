@@ -1,7 +1,7 @@
 import { EditorView, Decoration, WidgetType, keymap, runScopeHandlers } from '@codemirror/view';
 import type { DecorationSet, KeyBinding } from '@codemirror/view';
 import { Compartment, Prec, StateField, RangeSetBuilder, Transaction } from '@codemirror/state';
-import type { EditorState, Extension, Text } from '@codemirror/state';
+import type { ChangeDesc, EditorState, Extension, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { GFM, parser } from '@lezer/markdown';
@@ -852,11 +852,14 @@ function tableComments(
   return { comments: { badges: commentBadgeMap, translate: translateOffset, focused }, commentKey: `${key}|${focused}` };
 }
 
-/** `previous`: the tables drawn before, at their places in `state`, whose heights the new widgets keep */
-function buildTableDecorations(state: EditorState, previous: DecorationSet = Decoration.none): DecorationSet {
+/** `previous`: the tables drawn before and the changes since, so the new widgets keep their heights */
+function buildTableDecorations(state: EditorState, previous?: { tables: DecorationSet; changes: ChangeDesc }): DecorationSet {
   const heights = new Map<number, DrawnHeight>();
-  for (const cursor = previous.iter(); cursor.value; cursor.next()) {
-    heights.set(cursor.from, (cursor.value.spec.widget as TableWidget).height);
+  if (previous) {
+    for (const cursor = previous.tables.iter(); cursor.value; cursor.next()) {
+      // Text added right before a table moves the table (hence 1)
+      heights.set(previous.changes.mapPos(cursor.from, 1), (cursor.value.spec.widget as TableWidget).height);
+    }
   }
   const builder = new RangeSetBuilder<Decoration>();
   const { selection } = state;
@@ -985,7 +988,7 @@ const tableField = StateField.define<DecorationSet>({
       tr.state.field(suggestionModeField, false) !== tr.startState.field(suggestionModeField, false) ||
       tr.effects.some(e => e.is(setFocusedComment) || e.is(setCommentBadgeMap))
     ) {
-      return buildTableDecorations(tr.state, value.map(tr.changes));
+      return buildTableDecorations(tr.state, { tables: value, changes: tr.changes });
     }
     return value;
   },

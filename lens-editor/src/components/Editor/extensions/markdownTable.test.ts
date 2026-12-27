@@ -996,6 +996,9 @@ describe('markdownTable - heights', () => {
     // Text added above moves the tables; they keep their own heights
     view.dispatch({ changes: { from: 0, insert: 'New\n\n' } });
     expect(heights()).toEqual([900, 901]);
+    // Also text added right before a table's first character
+    view.dispatch({ changes: { from: view.state.doc.toString().indexOf('| A'), insert: 'New\n\n' } });
+    expect(heights()).toEqual([900, 901]);
   });
 
   it('stops watching a table that is taken out of the page', () => {
