@@ -242,6 +242,18 @@ describe("processArticle table errors", () => {
     expect(lead.match(/^- .*/gm)).toEqual(['- "Which tasks will be automated next?"', '- "Concluding thoughts"']);
   });
 
+  it("tells the reviewer which rows lost the colour the article's legend explains", async () => {
+    reviewMocks.validateArticleDraft.mockResolvedValue(result([]));
+    const legend = "Color scale: green = most credible, red = least";
+    reviewMocks.buildSourceEvidence.mockResolvedValue({
+      extraction: { ...extractionOf({}), body: `${body}\n\n${legend}` },
+      rawHtml: `<table><tr><td style="background-color:#d9ead3">Rank</td><td>32</td></tr></table><p>${legend}</p>`,
+      manifest,
+    });
+    await processArticle(job());
+    expect(reviewMocks.reviewArticle.mock.calls[0][8]).toContain('- "Rank": #d9ead3');
+  });
+
   it("writes the article with the row fixed and flagged when only table errors survive every round", async () => {
     reviewMocks.validateArticleDraft.mockImplementation(async (_path: string, draft: string) =>
       result(draft.includes("| Alpha | 32 | Tinker default |") ? [tableError] : []),
