@@ -21,6 +21,10 @@ const COLOR_STYLE = /(?:^|;)\s*(?:background(?:-color)?|color|--ltx-[bf]g-color)
 /** Not a colour a reader would notice, or one only a stylesheet knows. */
 const PLAIN = /^(?:#0{3,8}|#f{3,8}|black|white|none|transparent|inherit|initial|unset|currentcolor|rgba?\((?:0, ?0, ?0|255, ?255, ?255)\b.*|.*(?:var|light-dark|url|gradient)\(.*)$/i;
 
+/** Only a plain colour value goes into the reviewer's prompt: the attribute is
+ *  the page's own text and could otherwise carry instructions. */
+const COLOR_VALUE = /^(?:#[0-9a-f]{3,8}|[a-z]{3,20}|(?:rgb|hsl)a?\([\d.,%/ ]{1,40}\))$/i;
+
 const MAX_LEAD_ITEMS = 60;
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -29,7 +33,7 @@ const letters = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");
 function colorsOf(el: Element): string[] {
   const colors = [...(el.getAttribute("style") || "").matchAll(COLOR_STYLE)].map((m) => m[1]);
   colors.push(el.getAttribute("bgcolor") || "", (el.nodeName === "FONT" && el.getAttribute("color")) || "");
-  return [...new Set(colors.map((c) => c.replace(/!important/i, "").trim()))].filter((c) => c && !PLAIN.test(c));
+  return [...new Set(colors.map((c) => c.replace(/!important/i, "").trim()))].filter((c) => COLOR_VALUE.test(c) && !PLAIN.test(c));
 }
 
 /** The coloured passages of `html` that `body` (Markdown) kept without their
