@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QuickSwitcher } from './QuickSwitcher';
 import { NavigationContext } from '../../contexts/NavigationContext';
@@ -315,6 +315,30 @@ describe('QuickSwitcher', () => {
       expect(screen.getByPlaceholderText('Type to search...')).toHaveFocus();
       await userEvent.keyboard('{Enter}');
       expect(mockOnSelect).toHaveBeenCalledWith('lens-1');
+    });
+
+    it('goes up into the folder above at its lowest row in view, not its last', async () => {
+      const many: FolderMetadata = { ...metadata };
+      for (let i = 0; i < 20; i++) many[`/Lens Edu/influence ${i}.md`] = { id: `many-${i}`, type: 'markdown', version: 0 };
+      renderSwitcher({ metadata: many, currentFolder: 'Lens Edu' });
+      await search('influence');
+      // jsdom has no layout: a 100px list of 30px rows, scrolled by 60px, shows
+      // rows 2 to 4 in full and a third of row 5
+      const [edu] = screen.getAllByRole('group');
+      edu.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+      within(edu).getAllByRole('option').forEach((row, i) => {
+        row.getBoundingClientRect = () => new DOMRect(0, i * 30 - 60, 100, 30);
+      });
+      const selected = () => screen.getAllByRole('option').findIndex(o => o.getAttribute('aria-selected') === 'true');
+      await userEvent.keyboard('{Tab}{ArrowUp}');
+      expect(selected()).toBe(4);
+      await userEvent.keyboard('{ArrowUp}');
+      expect(selected()).toBe(3);
+
+      // Two thirds of row 5 in view
+      edu.getBoundingClientRect = () => new DOMRect(0, 0, 100, 110);
+      await userEvent.keyboard('{Tab}{ArrowUp}');
+      expect(selected()).toBe(5);
     });
 
     it('leaves out folders without matches', async () => {
