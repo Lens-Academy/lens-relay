@@ -38,7 +38,7 @@ compose_up() {
 # back leaves a second tag on the same image, so this counts images, not tags.
 old_rollbacks() {
   docker images lens-editor --no-trunc --format '{{.Tag}} {{.ID}}' | sort -r \
-    | awk '/^rollback-/ { if (!($2 in seen)) { seen[$2]; n++ } if (n > 2) print $1 }'
+    | awk '/^rollback-[0-9]+T[0-9]+Z / { if (!($2 in seen)) { seen[$2]; n++ } if (n > 2) print $1 }'
 }
 # The editor serves exactly the page given.
 healthy() {

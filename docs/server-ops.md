@@ -1120,7 +1120,7 @@ your connection drops it finishes by itself, and `/root/lens-editor-deploy.log` 
 - **System packages and the Claude Code CLI** are in `lens-editor/Dockerfile.runtime`, an image of its own. The next
   deploy after a change to that file builds it on prod, in a temporary builder limited to 1 GB of memory, and needs 2 GB available. To update the
   CLI, change its version there.
-- **Disk:** after a successful deploy the script keeps the two newest old versions (`lens-editor:rollback-*`) and
+- **Disk:** after a successful deploy the script keeps the two newest old versions (`lens-editor:rollback-<time>`) and
   deletes the older ones. It leaves images with any other name, and old `lens-editor-runtime` images; remove those by
   hand with `docker rmi`. Root's crontab clears build cache unused for 3 days every night (04:40 UTC, log in `/var/log/docker-cache-prune.log`), never
   images.

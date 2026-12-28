@@ -76,7 +76,7 @@ setup; check "deploys the new image" 0 new "live. To go back"
 [ "$(cat "$STUB/tag-rollback")" = old ] && echo "ok   keeps the old image as a rollback" || { echo "FAIL no rollback"; failures=$((failures + 1)); }
 never "recreates only the editor" "^compose .* up -d( [^ ]+)* relay-server|^compose .* up -d *$"
 never "deletes nothing when there is nothing old, and does not rebuild the runtime" "rmi|prune|image rm|^buildx build"
-versions() { printf '%s\n' "custom new" "candidate new" "pre-something e" "rollback-20260101T000000Z a" "rollback-20260104T000000Z c" "rollback-20260102T000000Z b" "rollback-20260103T000000Z c" > "$STUB/images"; }
+versions() { printf '%s\n' "custom new" "candidate new" "pre-something e" "rollback-before-x f" "rollback-20260101T000000Z a" "rollback-20260104T000000Z c" "rollback-20260102T000000Z b" "rollback-20260103T000000Z c" > "$STUB/images"; }
 setup; versions; check "deletes old versions after a deploy" 0 new "live. To go back"
 [ "$(grep "^rmi" "$STUB/calls")" = "rmi lens-editor:rollback-20260101T000000Z" ] \
   && echo "ok   all but the two newest, counting images and leaving other tags" || { echo "FAIL deleted: $(grep "^rmi" "$STUB/calls")"; failures=$((failures + 1)); }
