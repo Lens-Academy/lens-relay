@@ -107,6 +107,21 @@ function isTrashed(path: string): boolean {
   return path.split('/')[2] === '_trash';
 }
 
+/**
+ * Index of the lowest row in view in a folder's scroll area. A row cut off at
+ * the bottom counts if at least half of it shows: it reads as visible, and
+ * selecting it moves the list by less than half a row.
+ */
+function lowestRowInView(group: HTMLElement): number {
+  const rows = [...group.querySelectorAll('[role="option"]')];
+  const { bottom } = group.getBoundingClientRect();
+  for (let i = rows.length - 1; i > 0; i--) {
+    const rect = rows[i].getBoundingClientRect();
+    if ((rect.top + rect.bottom) / 2 <= bottom) return i;
+  }
+  return 0;
+}
+
 export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, onSelect }: QuickSwitcherProps) {
   const { metadata, folderNames } = useNavigation();
   const [query, setQuery] = useState('');
@@ -268,6 +283,16 @@ export function QuickSwitcher({ open, onOpenChange, recentFiles, currentFolder, 
       }
       case 'ArrowUp': {
         e.preventDefault();
+        // Going up into the folder above lands on its lowest row in view, so
+        // that list stays about where it is instead of jumping to its end
+        const above = selectedGroup > 0 && selectedIndex === results![selectedGroup].start
+          ? results![selectedGroup - 1]
+          : null;
+        const groupEl = above && listRef.current?.querySelectorAll<HTMLElement>('[role="group"]')[selectedGroup - 1];
+        if (above && groupEl) {
+          setSelectedIndex(above.start + lowestRowInView(groupEl));
+          break;
+        }
         setSelectedIndex(prev => (prev - 1 + displayItems.length) % displayItems.length);
         break;
       }
