@@ -5,7 +5,7 @@
 #
 # Runs on prod, from the release directory that scripts/deploy-lens-editor.sh
 # copied there; use that script rather than calling this one. It compiles nothing.
-# It never deletes an image.
+# After a successful deploy it deletes all but the two newest old versions.
 set -euo pipefail
 
 mode="$1"
@@ -33,6 +33,12 @@ relay_restarted() {
 }
 compose_up() {
   docker compose -f "$REPO/docker-compose.prod.yaml" up -d --no-deps --force-recreate lens-editor
+}
+# Rollback tags older than the two newest old versions. A deploy that was rolled
+# back leaves a second tag on the same image, so this counts images, not tags.
+old_rollbacks() {
+  docker images lens-editor --no-trunc --format '{{.Tag}} {{.ID}}' | sort -r \
+    | awk '/^rollback-/ { if (!($2 in seen)) { seen[$2]; n++ } if (n > 2) print $1 }'
 }
 # The editor serves exactly the page given.
 healthy() {
@@ -118,5 +124,8 @@ docker exec lens-editor wget -q -T 10 -O /dev/null http://relay-server:8080/read
   || die "the new editor is live, but the relay does not answer it at /ready. Check the relay; the editor was not rolled back."
 [ -n "$old" ] || { say "live. There was no old image to keep."; exit 0; }
 say "live. To go back: docker tag $rollback lens-editor:custom && docker compose -f $REPO/docker-compose.prod.yaml up -d --no-deps --force-recreate lens-editor"
+for tag in $(old_rollbacks); do
+  docker rmi "lens-editor:$tag" >/dev/null || say "could not delete lens-editor:$tag; the deploy itself is fine"
+done
 say "$(disk_mb) MB of disk free. Editor images kept:"
 docker images lens-editor --format '  {{.Tag}}  {{.CreatedSince}}'

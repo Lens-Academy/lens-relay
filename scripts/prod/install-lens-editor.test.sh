@@ -30,6 +30,8 @@ case "$*" in
     case "$to" in rollback-*) to=rollback ;; esac
     case "$from" in rollback-*) from=rollback ;; esac
     if [ -f "$d/tag-$from" ]; then cp "$d/tag-$from" "$d/tag-$to"; else echo "$from" > "$d/tag-$to"; fi ;;
+  "images lens-editor --no-trunc"*) cat "$d/images" ;;
+  "rmi "*) [ ! -f "$d/rmi_fails" ] ;;
   "compose "*) rm -f "$d/no_container"; cp "$d/tag-custom" "$d/running"; [ ! -f "$d/relay_dies" ] || echo later > "$d/relay_start" ;;
   "exec lens-editor wget"*127.0.0.1*)
     ! grep -qx "$(cat "$d/running")" "$d/broken" || exit 1
@@ -54,7 +56,7 @@ setup() {
   echo old > "$STUB/running"; echo old > "$STUB/tag-custom"
   echo start > "$STUB/relay_start"; echo abc123 > "$STUB/main"
   echo 9000 > "$STUB/disk"; echo 3000 > "$STUB/memory"
-  touch "$STUB/has_runtime" "$STUB/calls" "$STUB/broken"
+  touch "$STUB/has_runtime" "$STUB/calls" "$STUB/broken" "$STUB/images"
 }
 # check <name> <expected exit code> <image that must be running> [text in the output] [mode]
 check() {
@@ -73,7 +75,16 @@ never() { # never <name> <pattern no call may match>
 setup; check "deploys the new image" 0 new "live. To go back"
 [ "$(cat "$STUB/tag-rollback")" = old ] && echo "ok   keeps the old image as a rollback" || { echo "FAIL no rollback"; failures=$((failures + 1)); }
 never "recreates only the editor" "^compose .* up -d( [^ ]+)* relay-server|^compose .* up -d *$"
-never "deletes nothing and does not rebuild the runtime" "rmi|prune|image rm|^buildx build"
+never "deletes nothing when there is nothing old, and does not rebuild the runtime" "rmi|prune|image rm|^buildx build"
+versions() { printf '%s\n' "custom new" "candidate new" "pre-something e" "rollback-20260101T000000Z a" "rollback-20260104T000000Z c" "rollback-20260102T000000Z b" "rollback-20260103T000000Z c" > "$STUB/images"; }
+setup; versions; check "deletes old versions after a deploy" 0 new "live. To go back"
+[ "$(grep "^rmi" "$STUB/calls")" = "rmi lens-editor:rollback-20260101T000000Z" ] \
+  && echo "ok   all but the two newest, counting images and leaving other tags" || { echo "FAIL deleted: $(grep "^rmi" "$STUB/calls")"; failures=$((failures + 1)); }
+setup; versions; touch "$STUB/rmi_fails"; check "a failed deletion does not fail the deploy" 0 new "the deploy itself is fine"
+setup; versions; echo new > "$STUB/broken"; check "a deploy that is rolled back" 1 old "is back"
+never "deletes nothing" "^rmi"
+setup; versions; check "build-only" 0 old "not touched" build-only
+never "deletes nothing either" "^rmi"
 setup; echo new > "$STUB/broken"; check "puts the old image back when the new one does not answer" 1 old "is back"
 setup; printf 'new\nold\n' > "$STUB/broken"; check "says so when neither answers" 1 old "The editor is down"
 setup; check "build-only leaves the live editor alone" 0 old "not touched" build-only
