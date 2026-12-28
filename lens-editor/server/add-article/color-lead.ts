@@ -66,5 +66,5 @@ export function lostColorsLead(items: string[]): string {
   if (items.length > listed.length) listed.push(`- …and ${items.length - listed.length} more`);
   return `LEAD from the importer: the article mentions colour, and Markdown lost the colour of these passages (quoted from the page):
 ${listed.join("\n")}
-Where the reader needs a colour to follow the article (a legend, "the shaded cells"), write it in front of the passage as a square and a word, for example "🟩 (green) ". Leave decoration out, and never guess a colour.`;
+Where the reader needs a colour to follow the article (a legend, "the shaded cells"), write it in front of the passage as a square, for example "🟩 ", and say once, where the article explains its colours, which word each square stands for. Leave decoration out, and never guess a colour.`;
 }
