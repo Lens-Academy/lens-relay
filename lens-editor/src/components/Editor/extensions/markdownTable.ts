@@ -1,7 +1,7 @@
 import { EditorView, Decoration, WidgetType, keymap, runScopeHandlers } from '@codemirror/view';
 import type { DecorationSet, KeyBinding } from '@codemirror/view';
 import { Compartment, Prec, StateField, RangeSetBuilder, Transaction } from '@codemirror/state';
-import type { EditorState, Extension, Text } from '@codemirror/state';
+import type { ChangeDesc, EditorState, Extension, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { GFM, parser } from '@lezer/markdown';
@@ -342,9 +342,32 @@ function parseAlignments(delimText: string): Align[] {
   });
 }
 
+/** The height a table was last drawn at, in px (0 before it was); shared by the widgets that draw the same table */
+interface DrawnHeight { px: number }
+
+const drawnHeights = new WeakMap<Element, DrawnHeight>();
+const heightObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const height = drawnHeights.get(target);
+    const px = target.getBoundingClientRect().height;
+    // 0 is a table taken out of the page: its last height still holds
+    if (height && px > 0) height.px = px;
+  }
+});
+
 class TableWidget extends WidgetType {
-  constructor(private readonly data: TableWidgetData) {
+  constructor(private readonly data: TableWidgetData, readonly height: DrawnHeight = { px: 0 }) {
     super();
+  }
+
+  // An edit in a cell replaces the widget of its table and of every table below.
+  // CM6 forgets a replaced widget's height until it measures again, in the next
+  // frame. A second update before that (the next key, a paste, a collaborator)
+  // would find the tables one line high, take a place further down the page for
+  // the one at the top of the screen, and scroll there, away from the cell.
+  get estimatedHeight(): number {
+    // Not drawn yet: one text line per row (the theme's 20px line, padding and border)
+    return this.height.px || (this.data.rows.length + 1) * 35 + 13;
   }
 
   eq(other: TableWidget): boolean {
@@ -375,6 +398,8 @@ class TableWidget extends WidgetType {
     // Structural change (different row/col count) → recreate
     if (thCells.length !== this.data.headers.length) return false;
     if (tbodyRows.length !== this.data.rows.length) return false;
+
+    drawnHeights.set(dom, this.height);
 
     // Update position attributes and content for all cells.
     // Skip textContent update for the actively focused cell to avoid interrupting the user.
@@ -459,7 +484,13 @@ class TableWidget extends WidgetType {
 
     wrapper.appendChild(table);
     outer.appendChild(wrapper);
+    drawnHeights.set(outer, this.height);
+    heightObserver?.observe(outer);
     return outer;
+  }
+
+  destroy(dom: HTMLElement): void {
+    heightObserver?.unobserve(dom);
   }
 
   private attachCellHandlers(el: HTMLElement, view: EditorView) {
@@ -821,7 +852,15 @@ function tableComments(
   return { comments: { badges: commentBadgeMap, translate: translateOffset, focused }, commentKey: `${key}|${focused}` };
 }
 
-function buildTableDecorations(state: EditorState): DecorationSet {
+/** `previous`: the tables drawn before and the changes since, so the new widgets keep their heights */
+function buildTableDecorations(state: EditorState, previous?: { tables: DecorationSet; changes: ChangeDesc }): DecorationSet {
+  const heights = new Map<number, DrawnHeight>();
+  if (previous) {
+    for (const cursor = previous.tables.iter(); cursor.value; cursor.next()) {
+      // Text added right before a table moves the table (hence 1)
+      heights.set(previous.changes.mapPos(cursor.from, 1), (cursor.value.spec.widget as TableWidget).height);
+    }
+  }
   const builder = new RangeSetBuilder<Decoration>();
   const { selection } = state;
   const widgets: Array<{ from: number; to: number; deco: Decoration }> = [];
@@ -897,7 +936,7 @@ function buildTableDecorations(state: EditorState): DecorationSet {
           widget: new TableWidget({
             headers, rows, nodeFrom: node.from, nodeTo: node.to, linkEpoch: state.field(linkEpochField, false) ?? 0,
             ...tableComments(state, badges, inTable),
-          }),
+          }, heights.get(firstLine.from)),
           block: true,
         }),
       });
@@ -949,7 +988,7 @@ const tableField = StateField.define<DecorationSet>({
       tr.state.field(suggestionModeField, false) !== tr.startState.field(suggestionModeField, false) ||
       tr.effects.some(e => e.is(setFocusedComment) || e.is(setCommentBadgeMap))
     ) {
-      return buildTableDecorations(tr.state);
+      return buildTableDecorations(tr.state, { tables: value, changes: tr.changes });
     }
     return value;
   },

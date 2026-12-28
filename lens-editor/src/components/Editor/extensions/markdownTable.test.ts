@@ -9,6 +9,24 @@ import { markdownTableCompartment, markdownTableExtension, tableCommentRange, ta
 import { lensMarkdownExtensions } from './wikilinkTable';
 import { suggestionModeField, toggleSuggestionMode } from './suggestionMode';
 
+// jsdom has no ResizeObserver: these report when a test tells them to (CM6 makes its own, too)
+const resize = vi.hoisted(() => {
+  type Report = (entries: { target: Element }[]) => void;
+  const observers: { observed: Set<Element>; callback: Report }[] = [];
+  vi.stubGlobal('ResizeObserver', class {
+    observed = new Set<Element>();
+    callback: Report;
+    constructor(callback: Report) { this.callback = callback; observers.push(this); }
+    observe(el: Element) { this.observed.add(el); }
+    unobserve(el: Element) { this.observed.delete(el); }
+    disconnect() { this.observed.clear(); }
+  });
+  return {
+    report: (el: Element) => observers.forEach((o) => { if (o.observed.has(el)) o.callback([{ target: el }]); }),
+    watches: (el: Element) => observers.some((o) => o.observed.has(el)),
+  };
+});
+
 // The Markdown language as Editor.tsx configures it
 const tableMarkdown = () => markdown({ base: commonmarkLanguage, extensions: lensMarkdownExtensions });
 
@@ -949,5 +967,47 @@ describe('markdownTable - comments in cells', () => {
     const content = `| A |\n| - |\n| {++${meta}x++} 1{>>${meta}c<<} |\n\nAfter`;
     view = createEditor(content, content.indexOf('After'));
     expect(view.contentDOM.querySelectorAll('.cm-md-table')).toHaveLength(0);
+  });
+});
+
+describe('markdownTable - heights', () => {
+  // Prevents (27 Dec 2026): an edit in a cell made CM6 forget the height of its
+  // table and of all below, so a second update in the same frame (the next key,
+  // a paste, a collaborator) scrolled the page to another table.
+  const content = 'Top\n\n| A |\n| - |\n| one |\n\nBetween\n\n| B |\n| - |\n| two |\n\nAfter';
+  const heights = () => [view!.state.doc.toString().indexOf('| A'), view!.state.doc.toString().indexOf('| B')]
+    .map((pos) => view!.lineBlockAt(pos).height);
+
+  it('keeps the heights tables were drawn at when a cell is edited', () => {
+    view = createEditor(content, 0);
+    const tables = [...view.contentDOM.querySelectorAll('.cm-md-table-outer')];
+    tables.forEach((el, i) => {
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ height: 900 + i } as DOMRect);
+      resize.report(el);
+    });
+
+    const td = view.contentDOM.querySelector<HTMLElement>('.cm-md-table td')!;
+    td.focus();
+    for (const text of ['one m', 'one mo']) {
+      td.textContent = text;
+      td.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(heights()).toEqual([900, 901]);
+    }
+    // Text added above moves the tables; they keep their own heights
+    view.dispatch({ changes: { from: 0, insert: 'New\n\n' } });
+    expect(heights()).toEqual([900, 901]);
+    // Also text added right before a table's first character
+    view.dispatch({ changes: { from: view.state.doc.toString().indexOf('| A'), insert: 'New\n\n' } });
+    expect(heights()).toEqual([900, 901]);
+  });
+
+  it('stops watching a table that is taken out of the page', () => {
+    view = createEditor(content, 0);
+    const tables = [...view.contentDOM.querySelectorAll('.cm-md-table-outer')];
+    expect(tables.map(resize.watches)).toEqual([true, true]);
+    view.dispatch({ changes: { from: content.indexOf('| A'), to: content.indexOf('Between') } });
+    // CM6 may draw the table that is left in either element
+    expect(tables.filter((el) => el.isConnected)).toHaveLength(1);
+    expect(tables.map(resize.watches)).toEqual(tables.map((el) => el.isConnected));
   });
 });
