@@ -101,7 +101,7 @@ function clearTokenAndReload() {
 
 // Current editor access links, posted in the team-only #0-internal channel.
 const ACCESS_KEY_MESSAGE_URL =
-  'https://discord.com/channels/1440725236843806762/1464359318865448970/1522158633738309713';
+  'https://discord.com/channels/1440725236843806762/1464359318865448970/1543226126837481535';
 const HELP_CHANNEL_URL =
   'https://discord.com/channels/1440725236843806762/1464603560346910892';
 
