@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { CommentCard } from './CommentCard';
+import { formatPieces } from './commentFormat';
 import { CommentReadAloudContext, threadSource } from './commentReadAloud';
 import type { ReadAloudEngine } from '../../lib/read-aloud/engine';
 import type { ThreadView, MessageView } from './types';
@@ -314,5 +315,68 @@ describe('links in a comment', () => {
     show('[https://bank.com](https://evil.com/x) [bank.com](https://www.bank.com/login)');
     const shown = screen.getAllByRole('link').map((l) => [...l.childNodes].filter((n) => !(n as HTMLElement).hidden).map((n) => n.textContent).join(''));
     expect(shown).toEqual(['https://evil.com/x', 'bank.com']);
+  });
+});
+
+describe('formatting in a comment', () => {
+  afterEach(cleanup);
+
+  /** What is shown: the text, with the tags of its formatting */
+  const shown = (body: string) => {
+    const { container } = render(
+      <CommentCard thread={thread({ root: message({ body }) })} focused={false} onFocus={vi.fn()} onReply={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} />
+    );
+    const el = container.querySelector('.lens-comment-body')!;
+    expect(el.textContent).toBe(body); // read-aloud counts characters in it
+    const walk = (n: Node): string => {
+      if (n.nodeType === 3) return n.textContent ?? '';
+      if ((n as HTMLElement).hidden) return '';
+      const inner = [...n.childNodes].map(walk).join('');
+      const tag = (n as HTMLElement).tagName.toLowerCase();
+      return ['strong', 'em', 's', 'code', 'a'].includes(tag) ? `<${tag}>${inner}</${tag}>` : inner;
+    };
+    return walk(el);
+  };
+
+  it.each([
+    ['I remember, **Slava,** you said', 'I remember, <strong>Slava,</strong> you said'],
+    ['*a* _b_ ~~c~~ `**d**`', '<em>a</em> <em>b</em> <s>c</s> <code>**d**</code>'],
+    ['***both***', '<em><strong>both</strong></em>'],
+    ['**see [the *page*](https://example.org/a_b_c)**', '<strong>see </strong><a><strong>the </strong><em><strong>page</strong></em></a>'],
+    ['https://example.org/_x_/*y* and **https://example.org**', '<a>https://example.org/_x_/*y</a>* and <a><strong>https://example.org</strong></a>'],
+    ['2 * 3 * 4, snake_case_name, **open', '2 * 3 * 4, snake_case_name, **open'],
+    ['*one\n\ntwo*', '*one\n\ntwo*'],
+    ['# Title\n- a\n* b\n1. c\n> d\n\n    e', '# Title\n- a\n* b\n1. c\n> d\n\n    e'],
+    ['\\*not italic\\*', '*not italic*'],
+    ['2*3*4, w*x + b*y', '2*3*4, w*x + b*y'],
+    ['src/*.ts and lib/*.ts', 'src/*.ts and lib/*.ts'],
+    ['\\(x\\) on \\\\server', '\\(x\\) on \\\\server'],
+    ['[bank.**com**](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['[bank\\.com](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['[`bank`.`com`](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['**[bank.**com](https://evil.com/x)', '**<a>https://evil.com/x</a>'],
+    ['[bank.\u200bcom](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['[**bank.com**](https://bank.com/x)', '<a><strong>bank.com</strong></a>'],
+  ])('%s', (body, expected) => {
+    expect(shown(body)).toBe(expected);
+  });
+
+  it('nests each format once however deep the marks go', () => {
+    const body = '*a **b '.repeat(300) + 'c** d*'.repeat(300);
+    const pieces = formatPieces(body, []);
+    expect(Math.max(...pieces.map((p) => p.formats.length))).toBe(2);
+    expect(pieces.map((p) => body.slice(p.from, p.to)).join('')).toBe(body);
+  });
+
+  it.each([
+    ['too long to format', '**a** '.repeat(2000)],
+    ['nested far too deep', '*a **b '.repeat(5000) + 'c** d*'.repeat(5000)],
+  ])('shows a comment %s as typed', (_name, body) => {
+    expect(formatPieces(body, [])).toEqual([{ from: 0, to: body.length, hidden: false, formats: [] }]);
+  });
+
+  it('survives the deepest nesting within the limit', () => {
+    const body = '*('.repeat(2499) + 'a' + ')*'.repeat(2499);
+    expect(formatPieces(body, []).map((p) => body.slice(p.from, p.to)).join('')).toBe(body);
   });
 });

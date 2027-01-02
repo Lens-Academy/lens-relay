@@ -1,9 +1,10 @@
-import { Fragment, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ThreadView, MessageView, ThreadKey, ThreadActions, ThreadAnchorInfo } from './types';
 import { formatTimestamp } from '../../lib/format-timestamp';
 import type { CharRange } from '../../lib/read-aloud/text';
-import { labelMisleads, scanTextLinks } from '../../../shared/external-links';
+import { scanTextLinks } from '../../../shared/external-links';
+import { formatPieces, shownPart } from './commentFormat';
 import { AddCommentForm } from './AddCommentForm';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useMenuPopover } from '../Menu/useMenuPopover';
@@ -328,22 +329,36 @@ function HeardText({ body, from, to, heard }: { body: string; from: number; to: 
 }
 
 /**
- * A message's text with its web links clickable: bare addresses, <autolinks>
+ * A message's text with its **bold**, *italic*, ~~struck~~ and `code` shown as
+ * such (commentFormat.ts) and its web links clickable: bare addresses, <autolinks>
  * and [label](address), which shows its label unless that
- * names another site than the link opens. The Markdown around a label or
- * address stays in the DOM, hidden, because read-aloud counts characters of
+ * names another site than the link opens. The Markdown marks
+ * stay in the DOM, hidden, because read-aloud counts characters of
  * the body in this text (textOffsetAtPoint).
  */
 function CommentText({ body, heard }: { body: string; heard: HeardInMessage | null | undefined }) {
-  const links = useMemo(() => scanTextLinks(body), [body]);
-  const text = (from: number, to: number) => <HeardText body={body} from={from} to={to} heard={heard} />;
+  const { links, pieces } = useMemo(() => {
+    const links = scanTextLinks(body);
+    return { links, pieces: formatPieces(body, links) };
+  }, [body]);
+  const text = (from: number, to: number) =>
+    pieces.filter((p) => p.to > from && p.from < to).map((p) => {
+      const start = Math.max(p.from, from);
+      const end = Math.min(p.to, to);
+      if (p.hidden) return <span key={start} hidden>{body.slice(start, end)}</span>;
+      return (
+        <Fragment key={start}>
+          {p.formats.reduceRight<ReactNode>(
+            (inner, Tag) => <Tag className={`lens-comment-${Tag}`}>{inner}</Tag>,
+            <HeardText body={body} from={start} to={end} heard={heard} />,
+          )}
+        </Fragment>
+      );
+    });
   return (
     <>
       {links.map((link, i) => {
-        const label = link.label?.trim() && !labelMisleads(link.label, link.url) ? link.label : null;
-        const shown = label ?? link.url;
-        const from = label ? body.indexOf(label, link.start) : body.lastIndexOf(link.url, link.end - 1);
-        const to = from + shown.length;
+        const { from, to, isLabel } = shownPart(body, link);
         return (
           <Fragment key={link.start}>
             {text(links[i - 1]?.end ?? 0, link.start)}
@@ -352,7 +367,7 @@ function CommentText({ body, heard }: { body: string; heard: HeardInMessage | nu
               target="_blank"
               rel="noopener noreferrer"
               className="lens-comment-link"
-              title={label ? link.url : undefined}
+              title={isLabel ? link.url : undefined}
               // Opens the link only: not the card, nor read-aloud from here
               onClick={(e) => e.stopPropagation()}
             >

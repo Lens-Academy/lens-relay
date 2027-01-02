@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { formatCommandFor, formatTextarea } from './textareaFormat';
 
 interface AddCommentFormProps {
   onSubmit: (content: string) => void;
@@ -16,7 +17,7 @@ interface AddCommentFormProps {
 /**
  * Notion's comment box: a borderless field that grows with its text, with
  * Cancel and a round blue send arrow (named by `submitLabel`). Enter sends,
- * Shift+Enter starts a new line, Escape cancels.
+ * Shift+Enter starts a new line, Escape cancels, Ctrl/Cmd+B and +I format.
  */
 export function AddCommentForm({
   onSubmit,
@@ -54,7 +55,13 @@ export function AddCommentForm({
     setText('');
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const format = formatCommandFor(e);
+    if (format) {
+      e.preventDefault();
+      formatTextarea(e.currentTarget, format);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();

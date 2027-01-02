@@ -5,7 +5,7 @@
  * All inline formatting shortcuts share the same wrap/unwrap logic —
  * only the marker string differs.
  */
-import type { StateCommand } from '@codemirror/state';
+import type { SelectionRange, StateCommand } from '@codemirror/state';
 import { EditorSelection } from '@codemirror/state';
 
 const MARKER_CHAR = /[*_~`=]/;
@@ -20,6 +20,14 @@ function isAmbiguousUnwrap(doc: string, markerStart: number, markerEnd: number, 
   return charBefore === ch || charAfter === ch;
 }
 
+/** The selection less the spaces at its ends: "**Slava **" is not bold in Markdown. */
+function withoutEdgeSpace(doc: string, range: SelectionRange): SelectionRange {
+  const text = doc.slice(range.from, range.to);
+  if (!text.trim()) return range;
+  const from = range.from + text.length - text.trimStart().length;
+  return EditorSelection.range(from, from + text.trim().length);
+}
+
 /**
  * Factory: creates a StateCommand that toggles inline formatting markers.
  */
@@ -27,8 +35,9 @@ export function toggleInlineFormat(marker: string): StateCommand {
   const len = marker.length;
 
   return ({ state, dispatch }) => {
-    const changes = state.changeByRange((range) => {
+    const changes = state.changeByRange((selected) => {
       const doc = state.doc.toString();
+      const range = withoutEdgeSpace(doc, selected);
 
       if (!range.empty) {
         // Check if selection is already wrapped with markers
