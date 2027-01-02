@@ -342,7 +342,7 @@ function CommentText({ body, heard }: { body: string; heard: HeardInMessage | nu
       {links.map((link, i) => {
         const label = link.label?.trim() && !labelMisleads(link.label, link.url) ? link.label : null;
         const shown = label ?? link.url;
-        const from = label ? body.indexOf(label, link.start) : body.lastIndexOf(link.url, link.end);
+        const from = label ? body.indexOf(label, link.start) : body.lastIndexOf(link.url, link.end - 1);
         const to = from + shown.length;
         return (
           <Fragment key={link.start}>

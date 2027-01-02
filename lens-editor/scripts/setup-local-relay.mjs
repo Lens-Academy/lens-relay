@@ -380,6 +380,9 @@ However, it's not integrated yet.<<}{>>{"author":"Bob","timestamp":${T.today}}@@
 
 A markdown link and an autolink in a comment.{>>{"author":"Bob","timestamp":${T.today}}@@Compare [the course page](https://lensacademy.org/course) with <https://example.org/a>.<<}
 
+Addresses in code, a reference line and under another site's name.{>>{"author":"Ann","timestamp":${T.today}}@@Run \`curl https://example.org/code\` and see [https://bank.example](https://example.org/real).
+[1]: https://example.org/reference<<}
+
 A comment with no link.{>>{"author":"Ann","timestamp":${T.today}}@@Just text.<<}
 `,
       },

@@ -303,6 +303,13 @@ describe('links in a comment', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 
+  it('shows each of two addresses with no space between them once', () => {
+    const body = '<https://example.org>https://example.org';
+    const { container } = show(body);
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(container.querySelector('.lens-comment-body')!.textContent).toBe(body);
+  });
+
   it('shows the address when the label names another site', () => {
     show('[https://bank.com](https://evil.com/x) [bank.com](https://www.bank.com/login)');
     const shown = screen.getAllByRole('link').map((l) => [...l.childNodes].filter((n) => !(n as HTMLElement).hidden).map((n) => n.textContent).join(''));
