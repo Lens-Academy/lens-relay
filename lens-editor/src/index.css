@@ -2095,6 +2095,16 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.lens-comment-strong { font-weight: 600; }
+.lens-comment-em { font-style: italic; }
+.lens-comment-code {
+  color: #cf5148;
+  background-color: var(--lens-inline-code-bg);
+  border-radius: 4px;
+  padding: 0.1em 0.3em;
+  font-family: var(--lens-font-mono);
+  font-size: 85%;
+}
 .lens-comment-link {
   text-decoration: underline;
   text-decoration-color: var(--lens-link-underline);

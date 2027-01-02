@@ -316,3 +316,38 @@ describe('links in a comment', () => {
     expect(shown).toEqual(['https://evil.com/x', 'bank.com']);
   });
 });
+
+describe('formatting in a comment', () => {
+  afterEach(cleanup);
+
+  /** What is shown: the text, with the tags of its formatting */
+  const shown = (body: string) => {
+    const { container } = render(
+      <CommentCard thread={thread({ root: message({ body }) })} focused={false} onFocus={vi.fn()} onReply={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} />
+    );
+    const el = container.querySelector('.lens-comment-body')!;
+    expect(el.textContent).toBe(body); // read-aloud counts characters in it
+    const walk = (n: Node): string => {
+      if (n.nodeType === 3) return n.textContent ?? '';
+      if ((n as HTMLElement).hidden) return '';
+      const inner = [...n.childNodes].map(walk).join('');
+      const tag = (n as HTMLElement).tagName.toLowerCase();
+      return ['strong', 'em', 's', 'code', 'a'].includes(tag) ? `<${tag}>${inner}</${tag}>` : inner;
+    };
+    return walk(el);
+  };
+
+  it.each([
+    ['I remember, **Slava,** you said', 'I remember, <strong>Slava,</strong> you said'],
+    ['*a* _b_ ~~c~~ `**d**`', '<em>a</em> <em>b</em> <s>c</s> <code>**d**</code>'],
+    ['***both***', '<em><strong>both</strong></em>'],
+    ['**see [the *page*](https://example.org/a_b_c)**', '<strong>see </strong><a><strong>the </strong><strong><em>page</em></strong></a>'],
+    ['https://example.org/_x_/*y* and **https://example.org**', '<a>https://example.org/_x_/*y</a>* and <a><strong>https://example.org</strong></a>'],
+    ['2 * 3 * 4, snake_case_name, **open', '2 * 3 * 4, snake_case_name, **open'],
+    ['*one\n\ntwo*', '*one\n\ntwo*'],
+    ['# Title\n- a\n* b\n1. c\n> d\n\n    e', '# Title\n- a\n* b\n1. c\n> d\n\n    e'],
+    ['\\*not italic\\*', '*not italic*'],
+  ])('%s', (body, expected) => {
+    expect(shown(body)).toBe(expected);
+  });
+});

@@ -383,6 +383,8 @@ A markdown link and an autolink in a comment.{>>{"author":"Bob","timestamp":${T.
 Addresses in code, a reference line and under another site's name.{>>{"author":"Ann","timestamp":${T.today}}@@Run \`curl https://example.org/code\` and see [https://bank.example](https://example.org/real).
 [1]: https://example.org/reference<<}
 
+Formatting in a comment.{>>{"author":"Ann","timestamp":${T.today}}@@I remember, **Slava,** you said it was *really* hard, ~~not easy~~. See \`config.ts\`.<<}
+
 A comment with no link.{>>{"author":"Ann","timestamp":${T.today}}@@Just text.<<}
 `,
       },
