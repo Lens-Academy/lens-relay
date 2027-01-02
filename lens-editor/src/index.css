@@ -2101,7 +2101,7 @@
   color: #cf5148;
   background-color: var(--lens-inline-code-bg);
   border-radius: 4px;
-  padding: 0.1em 0.3em;
+  padding: 0.1em 0; /* none at the sides: a link inside splits the code in parts */
   font-family: var(--lens-font-mono);
   font-size: 85%;
 }
