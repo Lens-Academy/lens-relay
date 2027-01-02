@@ -2,8 +2,10 @@
  * @vitest-environment happy-dom
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { CommentCard } from './CommentCard';
+import { CommentReadAloudContext, threadSource } from './commentReadAloud';
+import type { ReadAloudEngine } from '../../lib/read-aloud/engine';
 import type { ThreadView, MessageView } from './types';
 
 function message(over: Partial<MessageView> = {}): MessageView {
@@ -231,5 +233,86 @@ describe('the header line', () => {
     expect(heads[0].textContent).toMatch(/^3/);
     expect(heads[1].querySelector('.lens-comment-number')).toBeNull();
     expect(container.querySelector('.lens-comment-avatar')).toBeNull();
+  });
+});
+
+describe('links in a comment', () => {
+  afterEach(cleanup);
+
+  const show = (body: string, onFocus = vi.fn()) =>
+    render(
+      <CommentCard
+        thread={thread({ root: message({ body }) })}
+        focused={false}
+        onFocus={onFocus}
+        onReply={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+  it('makes a bare address a link that opens in a new tab, without the full stop after it', () => {
+    show('Done :)\nhttps://discord.com/channels/1/2\n\nSee https://example.org/a_(b).');
+    const links = screen.getAllByRole('link');
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['https://discord.com/channels/1/2', 'https://example.org/a_(b)']);
+    expect(links[0]).toHaveAttribute('target', '_blank');
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('shows the label of a markdown link and keeps the whole body in the DOM for read-aloud offsets', () => {
+    const body = 'Compare [the course](https://example.org/c) with <https://example.org/a> now';
+    const { container } = show(body);
+    const [labelled, auto] = screen.getAllByRole('link');
+    expect(labelled).toHaveAttribute('href', 'https://example.org/c');
+    expect([...labelled.querySelectorAll('[hidden]')].map((n) => n.textContent)).toEqual(['[', '](https://example.org/c)']);
+    expect([...auto.querySelectorAll('[hidden]')].map((n) => n.textContent)).toEqual(['<', '>']);
+    expect(container.querySelector('.lens-comment-body')!.textContent).toBe(body);
+  });
+
+  it('opens only the link on a click, not the card', () => {
+    const onFocus = vi.fn();
+    show('See https://example.org/a', onFocus);
+    fireEvent.click(screen.getByRole('link'));
+    expect(onFocus).not.toHaveBeenCalled();
+  });
+
+  it('marks the heard sentence and word across a link', () => {
+    const body = 'Read [the course](https://example.org/c) now. Then rest.';
+    const start = body.indexOf('course');
+    let emit: (h: unknown) => void = () => {};
+    const t = thread({ root: message({ body }) });
+    const engine = {
+      isPlaying: true,
+      subscribe: () => () => {},
+      onHighlight: (fn: typeof emit) => { emit = fn; return () => {}; },
+    } as unknown as ReadAloudEngine;
+    const { container } = render(
+      <CommentReadAloudContext.Provider value={engine}>
+        <CommentCard thread={t} focused={false} onFocus={vi.fn()} onReply={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} />
+      </CommentReadAloudContext.Provider>
+    );
+    act(() => emit({ source: threadSource(t), unit: 0, word: { start, end: start + 6 } }));
+    const text = (sel: string) => [...container.querySelectorAll(sel)].map((n) => n.textContent);
+    expect(text('.lens-comment-read-sentence')).toEqual(['Read ', 'the course', ' now.']);
+    expect(text('.lens-comment-link .lens-comment-read-word')).toEqual(['course']);
+    expect(container.querySelector('.lens-comment-body')!.textContent).toBe(body);
+  });
+
+  it('never links a javascript: address', () => {
+    show('[x](javascript:alert(1))');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('shows each of two addresses with no space between them once', () => {
+    const body = '<https://example.org>https://example.org';
+    const { container } = show(body);
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(container.querySelector('.lens-comment-body')!.textContent).toBe(body);
+  });
+
+  it('shows the address when the label names another site', () => {
+    show('[https://bank.com](https://evil.com/x) [bank.com](https://www.bank.com/login)');
+    const shown = screen.getAllByRole('link').map((l) => [...l.childNodes].filter((n) => !(n as HTMLElement).hidden).map((n) => n.textContent).join(''));
+    expect(shown).toEqual(['https://evil.com/x', 'bank.com']);
   });
 });

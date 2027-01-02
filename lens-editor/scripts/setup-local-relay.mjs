@@ -366,6 +366,27 @@ Two comments on one line.{>>{"author":"Ann","timestamp":${T.today}}@@First.<<}{>
 `,
       },
       {
+        // Links in comments: bare (also ending a sentence), markdown and <autolink>.
+        path: '/Comment Links.md',
+        id: 'c0000099-0000-4000-8000-000000000099',
+        type: 'markdown',
+        version: 0,
+        content: `# Comment Links
+
+A bare address in a comment.{>>{"author":"Ann","timestamp":${T.today}}@@Already done over the last week :)
+https://discord.com/channels/1440725236843806762/1587459922679828520
+
+However, it's not integrated yet.<<}{>>{"author":"Bob","timestamp":${T.today}}@@See https://example.org/notes_(draft). Thanks!<<}
+
+A markdown link and an autolink in a comment.{>>{"author":"Bob","timestamp":${T.today}}@@Compare [the course page](https://lensacademy.org/course) with <https://example.org/a>.<<}
+
+Addresses in code, a reference line and under another site's name.{>>{"author":"Ann","timestamp":${T.today}}@@Run \`curl https://example.org/code\` and see [https://bank.example](https://example.org/real).
+[1]: https://example.org/reference<<}
+
+A comment with no link.{>>{"author":"Ann","timestamp":${T.today}}@@Just text.<<}
+`,
+      },
+      {
         path: '/Projects',
         id: 'c0000011-0000-4000-8000-000000000011',
         type: 'folder',

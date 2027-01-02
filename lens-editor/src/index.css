@@ -2095,6 +2095,13 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.lens-comment-link {
+  text-decoration: underline;
+  text-decoration-color: var(--lens-link-underline);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.lens-comment-link:hover { text-decoration-color: currentColor; }
 /* Read-aloud (Comments/commentReadAloud.ts): while audio plays a click on
    the text reads the comment; the heard sentence and word as on the page */
 .lens-comment-body.is-listenable { cursor: pointer; }

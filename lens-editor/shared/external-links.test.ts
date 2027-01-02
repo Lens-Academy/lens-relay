@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import cases from "./external-link-cases.json";
-import { externalLinkUrls, pageOffersSourceLinks, scanExternalLinks, swapLinkEdits } from "./external-links";
+import { externalLinkUrls, labelMisleads, pageOffersSourceLinks, scanExternalLinks, scanTextLinks, swapLinkEdits } from "./external-links";
 
 interface ScanCase {
   name: string;
@@ -89,5 +89,41 @@ describe("pageOffersSourceLinks", () => {
 
   it("only reads the frontmatter", () => {
     expect(pageOffersSourceLinks("Lens/a.md", "---\ntitle: a\n---\nsource_url: nothing")).toBe(true);
+  });
+});
+
+describe("scanTextLinks", () => {
+  const urls = (text: string) => scanTextLinks(text).map((l) => [l.label, l.url]);
+
+  it.each([
+    ["a reference line", "[1]: https://a.org/x", [[null, "https://a.org/x"]]],
+    ["backticks", "`https://a.org/x`", [[null, "https://a.org/x"]]],
+    ["a fence", "```\nhttps://a.org/x\n```", [[null, "https://a.org/x"]]],
+    ["an image", "![shot](https://a.org/x.png)", [["shot", "https://a.org/x.png"]]],
+    ["an indented line", "a\n\n    https://a.org/x", [[null, "https://a.org/x"]]],
+    ["an unclosed %%", "50%% of https://a.org/x", [[null, "https://a.org/x"]]],
+    ["a literal tag", "use <style > see https://a.org/x", [[null, "https://a.org/x"]]],
+    ["an href", '<a href="https://a.org/x">', [[null, "https://a.org/x"]]],
+    ["a label over two lines", "[a\nb](https://a.org/x).", [[null, "https://a.org/x"]]],
+    ["a full stop and brackets", "(https://a.org/x_(y)).", [[null, "https://a.org/x_(y)"]]],
+    ["an autolink", "<https://a.org/x>", [[null, "https://a.org/x"]]],
+    ["other schemes", "[x](javascript:alert(1)) ftp://a.org xhttps://a.org", []],
+    ["a scheme alone", "starts with https:// or http://.", []],
+  ])("finds the links in %s", (_name, text, expected) => {
+    expect(urls(text)).toEqual(expected);
+  });
+});
+
+describe("labelMisleads", () => {
+  it.each([
+    ["https://bank.com", "https://evil.com", true],
+    ["go to www.bank.com now", "https://evil.com", true],
+    ["bank.com", "https://bank.com.evil.com", true],
+    ["https://bank.com", "https://bank.com@evil.com", true],
+    ["bank.com", "https://www.bank.com/login", false],
+    ["the course page", "https://a.org", false],
+    ["version 1.2", "https://a.org", false],
+  ])("%s -> %s: %s", (label, url, expected) => {
+    expect(labelMisleads(label, url)).toBe(expected);
   });
 });
