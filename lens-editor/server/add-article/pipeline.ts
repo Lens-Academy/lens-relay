@@ -27,6 +27,7 @@ import {
   type ReviewOutcome,
 } from "./claude";
 import { buildSourceEvidence, writeSourceEvidence } from "./source-evidence";
+import { lostColors, lostColorsLead } from "./color-lead";
 import { missingHeadingsLead } from "./confidence";
 import {
   normalizeArticleBody,
@@ -573,11 +574,18 @@ export async function processArticle(
   const missingHeadings = [
     ...new Set(availableExtractions.flatMap((candidate) => candidate.assessment?.signals?.missingHeadings ?? [])),
   ];
+  // Colours the article's words rely on, which Markdown cannot keep.
+  const colors = [
+    ...new Set([evidence.rawHtml, evidence.renderedHtml].flatMap((html) =>
+      lostColors(html, availableExtractions.map((candidate) => candidate.body).join("\n")),
+    )),
+  ];
   await reporter.extraction({
     via: ex.via,
     linked_out: ex.linkedOut,
     assessment_flags: ex.assessment.flags,
     missing_headings: missingHeadings,
+    lost_colors: colors,
     source_kind: evidence.manifest.source_kind,
     media_type: evidence.manifest.media_type,
     fetched_url: evidence.manifest.fetched_url,
@@ -983,6 +991,7 @@ export async function processArticle(
         }),
         missingHeadingsLead(missingHeadings),
         deadMirrorImagesLead([...deadMirrorImages]),
+        lostColorsLead(colors),
       ]
         .filter(Boolean)
         .join("\n\n"),
