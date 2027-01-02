@@ -44,6 +44,18 @@ describe('Markdown Formatting (Ctrl+B / Ctrl+I)', () => {
   });
 
   describe('Bold (Ctrl+B) — selection', () => {
+    it('leaves spaces at the ends of the selection outside the marks', () => {
+      const { view, cleanup: c } = createFormattingEditor('ask Slava now', 0, {
+        selection: EditorSelection.single(3, 10),
+      });
+      cleanup = c;
+
+      pressCtrlB(view);
+      expect(view.state.doc.toString()).toBe('ask **Slava** now');
+      pressCtrlB(view);
+      expect(view.state.doc.toString()).toBe('ask Slava now');
+    });
+
     it('wraps selected text with **', () => {
       const { view, cleanup: c } = createFormattingEditor('hello', 0, {
         selection: EditorSelection.single(0, 5),

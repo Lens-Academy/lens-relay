@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { CommentCard } from './CommentCard';
+import { formatPieces } from './commentFormat';
 import { CommentReadAloudContext, threadSource } from './commentReadAloud';
 import type { ReadAloudEngine } from '../../lib/read-aloud/engine';
 import type { ThreadView, MessageView } from './types';
@@ -341,13 +342,29 @@ describe('formatting in a comment', () => {
     ['I remember, **Slava,** you said', 'I remember, <strong>Slava,</strong> you said'],
     ['*a* _b_ ~~c~~ `**d**`', '<em>a</em> <em>b</em> <s>c</s> <code>**d**</code>'],
     ['***both***', '<em><strong>both</strong></em>'],
-    ['**see [the *page*](https://example.org/a_b_c)**', '<strong>see </strong><a><strong>the </strong><strong><em>page</em></strong></a>'],
+    ['**see [the *page*](https://example.org/a_b_c)**', '<strong>see </strong><a><strong>the </strong><em><strong>page</strong></em></a>'],
     ['https://example.org/_x_/*y* and **https://example.org**', '<a>https://example.org/_x_/*y</a>* and <a><strong>https://example.org</strong></a>'],
     ['2 * 3 * 4, snake_case_name, **open', '2 * 3 * 4, snake_case_name, **open'],
     ['*one\n\ntwo*', '*one\n\ntwo*'],
     ['# Title\n- a\n* b\n1. c\n> d\n\n    e', '# Title\n- a\n* b\n1. c\n> d\n\n    e'],
     ['\\*not italic\\*', '*not italic*'],
+    ['2*3*4, w*x + b*y', '2*3*4, w*x + b*y'],
+    ['src/*.ts and lib/*.ts', 'src/*.ts and lib/*.ts'],
+    ['\\(x\\) on \\\\server', '\\(x\\) on \\\\server'],
+    ['[bank.**com**](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['[bank\\.com](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['[`bank`.`com`](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['**[bank.**com](https://evil.com/x)', '**<a>https://evil.com/x</a>'],
+    ['[bank.\u200bcom](https://evil.com/x)', '<a>https://evil.com/x</a>'],
+    ['[**bank.com**](https://bank.com/x)', '<a><strong>bank.com</strong></a>'],
   ])('%s', (body, expected) => {
     expect(shown(body)).toBe(expected);
+  });
+
+  it('nests each format once however deep the marks go', () => {
+    const body = '*a **b '.repeat(1500) + 'c** d*'.repeat(1500);
+    const pieces = formatPieces(body, []);
+    expect(Math.max(...pieces.map((p) => p.formats.length))).toBe(2);
+    expect(pieces.map((p) => body.slice(p.from, p.to)).join('')).toBe(body);
   });
 });

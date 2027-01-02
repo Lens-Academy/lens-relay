@@ -4,7 +4,7 @@ import type { ThreadView, MessageView, ThreadKey, ThreadActions, ThreadAnchorInf
 import { formatTimestamp } from '../../lib/format-timestamp';
 import type { CharRange } from '../../lib/read-aloud/text';
 import { scanTextLinks } from '../../../shared/external-links';
-import { formatPieces, shownLabel } from './commentFormat';
+import { formatPieces, shownPart } from './commentFormat';
 import { AddCommentForm } from './AddCommentForm';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useMenuPopover } from '../Menu/useMenuPopover';
@@ -358,10 +358,7 @@ function CommentText({ body, heard }: { body: string; heard: HeardInMessage | nu
   return (
     <>
       {links.map((link, i) => {
-        const label = shownLabel(link);
-        const shown = label ?? link.url;
-        const from = label ? body.indexOf(label, link.start) : body.lastIndexOf(link.url, link.end - 1);
-        const to = from + shown.length;
+        const { from, to, isLabel } = shownPart(body, link);
         return (
           <Fragment key={link.start}>
             {text(links[i - 1]?.end ?? 0, link.start)}
@@ -370,7 +367,7 @@ function CommentText({ body, heard }: { body: string; heard: HeardInMessage | nu
               target="_blank"
               rel="noopener noreferrer"
               className="lens-comment-link"
-              title={label ? link.url : undefined}
+              title={isLabel ? link.url : undefined}
               // Opens the link only: not the card, nor read-aloud from here
               onClick={(e) => e.stopPropagation()}
             >

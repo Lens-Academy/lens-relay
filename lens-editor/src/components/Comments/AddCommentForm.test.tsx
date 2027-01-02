@@ -34,6 +34,12 @@ describe.each(['form', 'bar'] as const)('formatting shortcuts in the comment %s'
     expect([el.value, el.selectionStart]).toEqual(['**', 1]);
   });
 
+  it('keeps a selected space outside the marks', () => {
+    const { el } = field('ask Slava now', 4, 10);
+    fireEvent.keyDown(el, { key: 'b', ctrlKey: true });
+    expect(el.value).toBe('ask **Slava** now');
+  });
+
   it('leaves other keys alone', () => {
     const { el } = field('ab', 0, 2);
     expect(fireEvent.keyDown(el, { key: 'b' })).toBe(true);

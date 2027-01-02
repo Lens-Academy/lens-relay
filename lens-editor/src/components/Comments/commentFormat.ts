@@ -16,15 +16,16 @@ const inlineParser = parser.configure([
   },
 ]);
 
-export type Format = 'strong' | 'em' | 's' | 'code';
+/** In the order their tags nest, outermost first */
+const FORMAT_ORDER = ['em', 'strong', 's', 'code'] as const;
+export type Format = (typeof FORMAT_ORDER)[number];
 
-const FORMATS: Record<string, Format> = {
-  StrongEmphasis: 'strong',
-  Emphasis: 'em',
-  Strikethrough: 's',
-  InlineCode: 'code',
+const FORMATS: Record<string, { format: Format; mark: string }> = {
+  StrongEmphasis: { format: 'strong', mark: 'EmphasisMark' },
+  Emphasis: { format: 'em', mark: 'EmphasisMark' },
+  Strikethrough: { format: 's', mark: 'StrikethroughMark' },
+  InlineCode: { format: 'code', mark: 'CodeMark' },
 };
-const MARKS = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark']);
 
 /** A run of the body with the same formatting. Together the pieces are the whole body. */
 export interface FormatPiece {
@@ -32,13 +33,23 @@ export interface FormatPiece {
   to: number;
   /** A formatting mark: kept in the DOM, not shown */
   hidden: boolean;
-  /** Outermost first */
+  /** Each at most once, outermost first */
   formats: Format[];
 }
 
-/** The label a link shows, or null when it shows its address. */
-export function shownLabel(link: TextLink): string | null {
-  return link.label?.trim() && !labelMisleads(link.label, link.url) ? link.label : null;
+/**
+ * The part of a link that is shown: its label, or its address when it has none
+ * or the label names another site. Marks and invisible characters do not count
+ * in that check, as "bank.**com**" reads as bank.com.
+ */
+export function shownPart(body: string, link: TextLink): { from: number; to: number; isLabel: boolean } {
+  const { label, url } = link;
+  if (label?.trim() && !labelMisleads(label, url) && !labelMisleads(label.replace(/[*_~`\\]|\p{Cf}/gu, ''), url)) {
+    const from = body.indexOf(label, link.start);
+    return { from, to: from + label.length, isLabel: true };
+  }
+  const from = body.lastIndexOf(url, link.end - 1);
+  return { from, to: from + url.length, isLabel: false };
 }
 
 /** The body with every address replaced, same length: the * and _ in one are not formatting. */
@@ -46,38 +57,49 @@ function withoutAddresses(body: string, links: readonly TextLink[]): string {
   let out = '';
   let at = 0;
   for (const link of links) {
+    const { from, to, isLabel } = shownPart(body, link);
     out += body.slice(at, link.start);
-    const label = shownLabel(link);
-    if (label === null) {
-      out += 'x'.repeat(link.end - link.start);
-    } else {
-      const from = body.indexOf(label, link.start);
-      const to = from + label.length;
-      out += '.'.repeat(from - link.start) + label + '.'.repeat(link.end - to);
-    }
+    out += isLabel
+      ? '.'.repeat(from - link.start) + body.slice(from, to) + '.'.repeat(link.end - to)
+      : 'x'.repeat(link.end - link.start);
     at = link.end;
   }
   return out + body.slice(at);
 }
 
+/** A * in a sum or a path ("2*3*4", "src/*.ts and lib/*.ts"), which Markdown would take for italics. */
+function isLiteralStars(text: string, from: number, to: number): boolean {
+  return text[from] === '*' && (/[\p{L}\p{N}/]$/u.test(text.slice(Math.max(0, from - 2), from)) || /^[\p{L}\p{N}/]/u.test(text.slice(to, to + 2)));
+}
+
 export function formatPieces(body: string, links: readonly TextLink[]): FormatPiece[] {
-  const ranges: { from: number; to: number; format: Format | null }[] = [];
-  inlineParser.parse(withoutAddresses(body, links)).iterate({
-    enter: ({ name, from, to }) => {
-      if (FORMATS[name]) ranges.push({ from, to, format: FORMATS[name] });
-      else if (MARKS.has(name)) ranges.push({ from, to, format: null });
-      else if (name === 'Escape') ranges.push({ from, to: from + 1, format: null });
+  const text = withoutAddresses(body, links);
+  // How many of each format (or mark) start, less those that end, at an offset
+  const changes = new Map<number, Partial<Record<Format | 'hidden', number>>>();
+  const change = (at: number, what: Format | 'hidden', by: number) => {
+    const here = changes.get(at) ?? {};
+    here[what] = (here[what] ?? 0) + by;
+    changes.set(at, here);
+  };
+  const add = (from: number, to: number, what: Format | 'hidden') => {
+    change(from, what, 1);
+    change(to, what, -1);
+  };
+  inlineParser.parse(text).iterate({
+    enter: (ref) => {
+      const { name, from, to } = ref;
+      if (name === 'Escape' && '*_~`'.includes(text[from + 1])) add(from, from + 1, 'hidden');
+      const known = FORMATS[name];
+      if (!known || (name === 'Emphasis' && isLiteralStars(text, from, to))) return;
+      add(from, to, known.format);
+      for (const mark of ref.node.getChildren(known.mark)) add(mark.from, mark.to, 'hidden');
     },
   });
-  const cuts = [...new Set([0, body.length, ...ranges.flatMap((r) => [r.from, r.to])])].sort((a, b) => a - b);
-  return cuts.slice(1).map((to, i) => {
-    const from = cuts[i];
-    const over = ranges.filter((r) => r.from <= from && r.to >= to);
-    return {
-      from,
-      to,
-      hidden: over.some((r) => r.format === null),
-      formats: over.flatMap((r) => r.format ?? []),
-    };
+
+  const open = { hidden: 0, em: 0, strong: 0, s: 0, code: 0 };
+  const cuts = [...new Set([0, ...changes.keys(), body.length])].sort((a, b) => a - b);
+  return cuts.slice(0, -1).map((from, i) => {
+    for (const [what, by] of Object.entries(changes.get(from) ?? {})) open[what as keyof typeof open] += by;
+    return { from, to: cuts[i + 1], hidden: open.hidden > 0, formats: FORMAT_ORDER.filter((f) => open[f] > 0) };
   });
 }
