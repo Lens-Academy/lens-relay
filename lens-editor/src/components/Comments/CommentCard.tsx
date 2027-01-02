@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { ThreadView, MessageView, ThreadKey, ThreadActions, ThreadAnchorInfo } from './types';
 import { formatTimestamp } from '../../lib/format-timestamp';
 import type { CharRange } from '../../lib/read-aloud/text';
-import { scanExternalLinks } from '../../../shared/external-links';
+import { labelMisleads, scanTextLinks } from '../../../shared/external-links';
 import { AddCommentForm } from './AddCommentForm';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useMenuPopover } from '../Menu/useMenuPopover';
@@ -329,18 +329,20 @@ function HeardText({ body, from, to, heard }: { body: string; from: number; to: 
 
 /**
  * A message's text with its web links clickable: bare addresses, <autolinks>
- * and [label](address), which shows its label. The Markdown around a label or
+ * and [label](address), which shows its label unless that
+ * names another site than the link opens. The Markdown around a label or
  * address stays in the DOM, hidden, because read-aloud counts characters of
  * the body in this text (textOffsetAtPoint).
  */
 function CommentText({ body, heard }: { body: string; heard: HeardInMessage | null | undefined }) {
-  const links = useMemo(() => scanExternalLinks(body), [body]);
+  const links = useMemo(() => scanTextLinks(body), [body]);
   const text = (from: number, to: number) => <HeardText body={body} from={from} to={to} heard={heard} />;
   return (
     <>
       {links.map((link, i) => {
-        const shown = link.label?.trim() ? link.label : link.url;
-        const from = body.indexOf(shown, link.start);
+        const label = link.label?.trim() && !labelMisleads(link.label, link.url) ? link.label : null;
+        const shown = label ?? link.url;
+        const from = label ? body.indexOf(label, link.start) : body.lastIndexOf(link.url, link.end);
         const to = from + shown.length;
         return (
           <Fragment key={link.start}>
@@ -350,7 +352,7 @@ function CommentText({ body, heard }: { body: string; heard: HeardInMessage | nu
               target="_blank"
               rel="noopener noreferrer"
               className="lens-comment-link"
-              title={link.label?.trim() ? link.url : undefined}
+              title={label ? link.url : undefined}
               // Opens the link only: not the card, nor read-aloud from here
               onClick={(e) => e.stopPropagation()}
             >

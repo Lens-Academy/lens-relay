@@ -312,6 +312,79 @@ export function scanExternalLinks(text: string): ExternalLink[] {
   return links;
 }
 
+/** A web link in text that is shown as typed (a comment). */
+export interface TextLink {
+  url: string;
+  /** The label of `[label](url)` or `![label](url)`, else null. */
+  label: string | null;
+  start: number;
+  end: number;
+}
+
+/**
+ * Every web link in text that is shown as typed, not rendered as Markdown (a
+ * comment), in order. Unlike scanExternalLinks it skips nothing: an address in
+ * code, a reference line or an HTML tag is there to be read, so it is a link.
+ */
+export function scanTextLinks(text: string): TextLink[] {
+  const links: TextLink[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i];
+    if (char === "\\" && "[!<".includes(text[i + 1] ?? " ")) {
+      i += 2;
+      continue;
+    }
+    const open = char === "!" && text[i + 1] === "[" ? i + 1 : i;
+    if (text[open] === "[") {
+      const after = labelEnd(text, open);
+      const dest = after !== -1 && text[after] === "(" ? destination(text, after) : null;
+      if (dest && SCHEME_RE.test(dest.url)) {
+        links.push({ url: dest.url, label: text.slice(open + 1, after - 1), start: i, end: dest.end });
+        i = dest.end;
+      } else {
+        i = open + 1;
+      }
+      continue;
+    }
+    if (char === "<") {
+      const autolink = AUTOLINK_RE.exec(text.slice(i, i + 2048));
+      if (autolink) {
+        links.push({ url: autolink[1], label: null, start: i, end: i + autolink[0].length });
+        i += autolink[0].length;
+        continue;
+      }
+    }
+    if ((char === "h" || char === "H") && SCHEME_RE.test(text.slice(i, i + 8)) && !/[\p{L}\p{N}]/u.test(text[i - 1] ?? "")) {
+      const end = bareEnd(text, i);
+      // A scheme with no address after it ("https://") is not a link
+      if (SCHEME_RE.test(text.slice(i, end)) && /[\p{L}\p{N}]/u.test(text.slice(text.indexOf("//", i) + 2, end))) {
+        links.push({ url: text.slice(i, end), label: null, start: i, end });
+      }
+      i = Math.max(end, i + 1);
+      continue;
+    }
+    i += 1;
+  }
+  return links;
+}
+
+const LABEL_ADDRESS_RE = /https?:\/\/[^\s<>]+|(?<![\p{L}\p{N}@.-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}-])/giu;
+
+function hostOf(address: string): string | null {
+  try {
+    return new URL(SCHEME_RE.test(address) ? address : `https://${address}`).host.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a label names a web address on another site than the link opens. */
+export function labelMisleads(label: string, url: string): boolean {
+  const host = hostOf(url);
+  return [...label.matchAll(LABEL_ADDRESS_RE)].some(([address]) => hostOf(address) !== host);
+}
+
 /** One change to a text: replace `[from, to)` with `insert`. */
 export interface LinkEdit {
   from: number;
