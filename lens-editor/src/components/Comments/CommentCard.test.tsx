@@ -362,9 +362,21 @@ describe('formatting in a comment', () => {
   });
 
   it('nests each format once however deep the marks go', () => {
-    const body = '*a **b '.repeat(1500) + 'c** d*'.repeat(1500);
+    const body = '*a **b '.repeat(300) + 'c** d*'.repeat(300);
     const pieces = formatPieces(body, []);
     expect(Math.max(...pieces.map((p) => p.formats.length))).toBe(2);
     expect(pieces.map((p) => body.slice(p.from, p.to)).join('')).toBe(body);
+  });
+
+  it.each([
+    ['too long to format', '**a** '.repeat(2000)],
+    ['nested far too deep', '*a **b '.repeat(5000) + 'c** d*'.repeat(5000)],
+  ])('shows a comment %s as typed', (_name, body) => {
+    expect(formatPieces(body, [])).toEqual([{ from: 0, to: body.length, hidden: false, formats: [] }]);
+  });
+
+  it('survives the deepest nesting within the limit', () => {
+    const body = '*('.repeat(2499) + 'a' + ')*'.repeat(2499);
+    expect(formatPieces(body, []).map((p) => body.slice(p.from, p.to)).join('')).toBe(body);
   });
 });

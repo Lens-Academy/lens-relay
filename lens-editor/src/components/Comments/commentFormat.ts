@@ -72,7 +72,26 @@ function isLiteralStars(text: string, from: number, to: number): boolean {
   return text[from] === '*' && (/[\p{L}\p{N}/]$/u.test(text.slice(Math.max(0, from - 2), from)) || /^[\p{L}\p{N}/]/u.test(text.slice(to, to + 2)));
 }
 
+/** Longer comments are shown as typed (the most a comment on an HTML page may hold). */
+const MAX_FORMATTED_CHARS = 10_000;
+
+/**
+ * The body in pieces. The parser calls itself once per level of nested marks,
+ * so thousands of them overflow the stack; that would take the whole page
+ * down, as this runs while rendering. Such a comment is shown as typed.
+ */
 export function formatPieces(body: string, links: readonly TextLink[]): FormatPiece[] {
+  if (body.length <= MAX_FORMATTED_CHARS) {
+    try {
+      return parsePieces(body, links);
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+    }
+  }
+  return [{ from: 0, to: body.length, hidden: false, formats: [] }];
+}
+
+function parsePieces(body: string, links: readonly TextLink[]): FormatPiece[] {
   const text = withoutAddresses(body, links);
   // How many of each format (or mark) start, less those that end, at an offset
   const changes = new Map<number, Partial<Record<Format | 'hidden', number>>>();
