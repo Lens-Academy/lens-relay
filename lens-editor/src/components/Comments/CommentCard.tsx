@@ -1,7 +1,9 @@
-import { useRef, useState, type ReactElement } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import type { ThreadView, MessageView, ThreadKey, ThreadActions, ThreadAnchorInfo } from './types';
 import { formatTimestamp } from '../../lib/format-timestamp';
+import type { CharRange } from '../../lib/read-aloud/text';
+import { scanExternalLinks } from '../../../shared/external-links';
 import { AddCommentForm } from './AddCommentForm';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useMenuPopover } from '../Menu/useMenuPopover';
@@ -296,26 +298,70 @@ interface CommentRowProps {
   onReadFrom?: (offset: number) => boolean;
 }
 
-/** The body with the heard sentence (and word) marked, as the page marks them. */
-function HeardBody({ body, heard }: { body: string; heard: HeardInMessage | null | undefined }) {
-  if (!heard) return <>{body}</>;
-  const { sentence, word } = heard;
-  const inSentence = word && word.start >= sentence.start && word.end <= sentence.end ? word : null;
+/** `body` from `from` to `to`, with the heard sentence (and word) marked, as the page marks them. */
+function HeardText({ body, from, to, heard }: { body: string; from: number; to: number; heard: HeardInMessage | null | undefined }) {
+  const within = (range: CharRange, lo: number, hi: number): CharRange | null => {
+    const start = Math.max(range.start, lo);
+    const end = Math.min(range.end, hi);
+    return start < end ? { start, end } : null;
+  };
+  const sentence = heard && within(heard.sentence, from, to);
+  if (!sentence) return <>{body.slice(from, to)}</>;
+  const word = heard.word && within(heard.word, sentence.start, sentence.end);
   return (
     <>
-      {body.slice(0, sentence.start)}
+      {body.slice(from, sentence.start)}
       <span className="lens-comment-read-sentence">
-        {inSentence ? (
+        {word ? (
           <>
-            {body.slice(sentence.start, inSentence.start)}
-            <span className="lens-comment-read-word">{body.slice(inSentence.start, inSentence.end)}</span>
-            {body.slice(inSentence.end, sentence.end)}
+            {body.slice(sentence.start, word.start)}
+            <span className="lens-comment-read-word">{body.slice(word.start, word.end)}</span>
+            {body.slice(word.end, sentence.end)}
           </>
         ) : (
           body.slice(sentence.start, sentence.end)
         )}
       </span>
-      {body.slice(sentence.end)}
+      {body.slice(sentence.end, to)}
+    </>
+  );
+}
+
+/**
+ * A message's text with its web links clickable: bare addresses, <autolinks>
+ * and [label](address), which shows its label. The Markdown around a label or
+ * address stays in the DOM, hidden, because read-aloud counts characters of
+ * the body in this text (textOffsetAtPoint).
+ */
+function CommentText({ body, heard }: { body: string; heard: HeardInMessage | null | undefined }) {
+  const links = useMemo(() => scanExternalLinks(body), [body]);
+  const text = (from: number, to: number) => <HeardText body={body} from={from} to={to} heard={heard} />;
+  return (
+    <>
+      {links.map((link, i) => {
+        const shown = link.label?.trim() ? link.label : link.url;
+        const from = body.indexOf(shown, link.start);
+        const to = from + shown.length;
+        return (
+          <Fragment key={link.start}>
+            {text(links[i - 1]?.end ?? 0, link.start)}
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="lens-comment-link"
+              title={link.label?.trim() ? link.url : undefined}
+              // Opens the link only: not the card, nor read-aloud from here
+              onClick={(e) => e.stopPropagation()}
+            >
+              {from > link.start && <span hidden>{body.slice(link.start, from)}</span>}
+              {text(from, to)}
+              {to < link.end && <span hidden>{body.slice(to, link.end)}</span>}
+            </a>
+          </Fragment>
+        );
+      })}
+      {text(links.at(-1)?.end ?? 0, body.length)}
     </>
   );
 }
@@ -388,7 +434,7 @@ function CommentRow({ message, number, resolved, onEdit, onDelete, onReact, onRe
           if (offset != null && onReadFrom(offset)) e.stopPropagation();
         })}
       >
-        <HeardBody body={body} heard={heard} />
+        <CommentText body={body} heard={heard} />
       </p>
       {(message.reactions?.length ?? 0) > 0 && (
         <div className="lens-comment-reactions">
